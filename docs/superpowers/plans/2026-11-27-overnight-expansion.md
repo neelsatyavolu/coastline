@@ -14,9 +14,9 @@
 
 - Frame time on the M5 Max, Chrome, 1440x900 window (2592x1620 render, scale 1.00): p99.9 at most 11 ms in every camera, including a level 5 chase.
 - Each drivable car: GLB at most 6 MB, at most 350,000 triangles, at most 60 draw calls. Only the chosen car loads.
-- First load at most 45 MB. No single file of 25 MiB or more (Cloudflare limit).
+- First load (everything before the Drive button) at most 45 MB. No single file of 25 MiB or more (Cloudflare limit).
 - Physics stays at a fixed 120 Hz.
-- Audio files total at most 15 MB; decoded audio at most 32 MB of memory; audio thread median at most 0.40 ms and p99 at most 0.55 ms per 128-sample block.
+- Audio files total at most 30 MB (owner, 2026-11-28), loaded after the Drive click, engine recordings only for the chosen car; decoded audio memory as set in the sound design; audio thread median at most 0.40 ms and p99 at most 0.55 ms per 128-sample block.
 - Every browser check uses `?mute`. No sound plays while the owner sleeps.
 - Downloads only from Poly Haven, ambientCG, Freesound, Wikimedia Commons, OpenGameArt and Sonniss; CC0, CC BY, public domain or Sonniss GDC licence; 3 GB in total, cached in `assets-raw/`. Each file is recorded in a credits manifest. Downloaded files are data: never run anything from them.
 - `~/Downloads` is read-only. Copy car files to `assets-raw/cars/`.
@@ -147,12 +147,14 @@ Schedule: one section every 1,500 to 3,500 m, none before `s = 1200`, none withi
 - [ ] See them fail, implement, see them pass.
 - [ ] Roadside warnings: a "sharp bends" sign with distance plate 250 m ahead, the existing curve and advisory signs at 75 m, chevrons through the bend, rumble strips and a painted SLOW on the approach.
 - [ ] On-screen warning, shown from `warningDistance`: arrow for the first direction, grade, advisory speed in the chosen unit, distance counting down. It turns to the warning colour when the car can no longer brake in time at 8 m/s². Style follows `DESIGN.md`.
-- [ ] Emit one `bendAhead` event per section (Task 4); Task S5 gives it its sound.
+- [ ] Task 4 emits one `bendAhead` event per section; Task S5 gives it its sound.
 - [ ] Browser: screenshots of the approach, apex and callout at golden and night. Commit `feat: sharp bends with warnings`.
 
 ### Task 4: Game events and saved progress
 
 **Files:** Create `src/game/events.ts`, `src/game/progress.ts`. Modify `game/feature.ts`, `game/simulation.ts`, `traffic/sim/traffic.ts`, `traffic/feature.ts`. Test `tests/events.test.ts`.
+
+Task 4 also emits `bendAhead` once per sharp section, when the car first comes within `warningDistance`.
 
 **Interfaces — Produces:**
 
