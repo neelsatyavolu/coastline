@@ -6,6 +6,7 @@
  * In tunnels (`./shelter`) lamps are lit in every condition and weather stops.
  */
 import * as THREE from 'three';
+import { mirrorTint } from '../../car/mirrorGlass';
 import type { Stage } from '../../game/scene';
 import { atmosphere } from '../atmosphere';
 import { tunnelAt } from '../tunnels';
@@ -25,6 +26,8 @@ const LAMPS_OFF = { lamps: 0, scatter: 0, wet: 0 } as const;
 const LAMPS_IN_TUNNELS = { lamps: 0.8, scatter: 0, wet: 0, where: tunnelLamps } as const;
 /** Share of the haze that does not reach deep under a roof. */
 const HAZE_SHELTER = 0.75;
+/** What a tunnel's lamps throw on walls, road and cars, against the exposure, once the sky is too dim to. */
+const LAMPLIGHT = 1.5;
 
 type HazeKey = 'uHazeNear' | 'uHazeSun' | 'uHazeBlue' | 'uHazeGlow';
 const HAZE_KEYS: readonly HazeKey[] = ['uHazeNear', 'uHazeSun', 'uHazeBlue', 'uHazeGlow'];
@@ -58,6 +61,8 @@ interface State {
   readonly rain: Rain;
   /** Holds the lamps, the rain and the player's beams. */
   readonly effects: THREE.Group;
+  /** Fills a tunnel from above; dark in the open, and out of the scene in golden light. */
+  readonly lamplight: THREE.HemisphereLight;
   readonly panoramas: Map<ConditionsId, { readonly sky: THREE.DataTexture; readonly flat: THREE.DataTexture }>;
   readonly environments: Map<ConditionsId, THREE.Texture>;
   id: ConditionsId;
@@ -93,8 +98,9 @@ function setup(stage: Stage): State {
   stage.scene.traverse((o) => { if (!light && o instanceof THREE.DirectionalLight) light = o; });
   const effects = new THREE.Group();
   effects.name = 'conditions';
+  const lamplight = new THREE.HemisphereLight(0xfff0d8, 0x6e665a, 0);
   const state: State = {
-    golden: record(stage, light), light, lamps: createLamps(), rain: createRain(), effects,
+    golden: record(stage, light), light, lamps: createLamps(), rain: createRain(), effects, lamplight,
     panoramas: new Map(), environments: new Map(), id: 'golden', player: null,
     last: 0, time: 0, previous: new THREE.Vector3(), velocity: new THREE.Vector3(), speed: 0, braking: 0,
   };
@@ -128,6 +134,7 @@ function restore(stage: Stage, state: State): void {
   lens.uExposure.value = 1;
   lens.uGlare.value = 1;
   lens.uNight.value = 0;
+  mirrorTint.setRGB(1, 1, 1);
   skyUniforms.uCondSky.value = 0;
   wetUniforms.uWet.value = 0;
   wetUniforms.uRain.value = 0;
@@ -163,6 +170,10 @@ function dress(stage: Stage, state: State, id: ConditionsId, preset: Preset): vo
   lens.uExposure.value = preset.exposure;
   lens.uGlare.value = preset.glare;
   lens.uNight.value = preset.night;
+  // Door mirrors are painted, not reflective: as much dimmer as the sky, whatever the exposure.
+  const sky = state.golden.haze.uHazeNear;
+  const dim = (now: number, before: number): number => Math.min(1, now / Math.max(before, 1e-3) / preset.exposure);
+  mirrorTint.setRGB(dim(haze.near[0], sky.r), dim(haze.near[1], sky.g), dim(haze.near[2], sky.b));
 
   patchSkyDome(stage.sky.mesh.material as THREE.ShaderMaterial);
   setSkyLook(preset.sky, stage.sky.sunDirection);
@@ -186,6 +197,7 @@ export function applyConditions(stage: Stage, id: ConditionsId): void {
     state.lamps.set(LAMPS_OFF);
     state.rain.set(0, new THREE.Color());
     state.player?.beams.removeFromParent();
+    state.lamplight.removeFromParent();
     useLamps(state.lamps);
     return;
   }
@@ -194,6 +206,7 @@ export function applyConditions(stage: Stage, id: ConditionsId): void {
   state.lamps.set({ lamps: preset.lamps, scatter: preset.scatter, wet: preset.wet, dry: underRoof });
   state.rain.set(preset.rain, new THREE.Color().fromArray(preset.haze.near).multiplyScalar(1.3));
   useLamps(state.lamps);
+  state.effects.add(state.lamplight);
   state.player?.beams.removeFromParent();
   state.player = null;
   attachPlayer(stage, state);
@@ -288,7 +301,9 @@ function frame(stage: Stage, state: State, renderer: THREE.WebGLRenderer, camera
   if (!state.environments.has(state.id)) buildEnvironment(stage, state, renderer);
   wetUniforms.uWetTime.value = state.time;
   const preset = PRESETS[state.id];
-  atmosphere.uHazeDensity.value = preset.haze.density * (1 - HAZE_SHELTER * tunnelAt(roadS(cameraZ)));
+  const deep = tunnelAt(roadS(cameraZ));
+  atmosphere.uHazeDensity.value = preset.haze.density * (1 - HAZE_SHELTER * deep);
+  state.lamplight.intensity = (LAMPLIGHT * deep) / preset.exposure;
   lightVehicles(stage, state, player, cockpit);
   state.lamps.flush(camera, height);
 

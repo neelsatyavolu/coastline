@@ -89,6 +89,26 @@ describe('headlamps in a tunnel', () => {
   });
 });
 
+describe('the light of a tunnel’s lamps', () => {
+  const lamplight = (stage: Stage): THREE.HemisphereLight | undefined =>
+    stage.scene.getObjectByProperty('type', 'HemisphereLight') as THREE.HemisphereLight | undefined;
+
+  it('fills the bore when the sky cannot', () => {
+    for (const id of ['dusk', 'night', 'rain', 'fog'] as const) {
+      expect(lamplight(driveAt(id, INSIDE, 2))!.intensity, id).toBeGreaterThan(0.4);
+      // Out in the open the light stays in the scene, dark, so no material recompiles at a portal.
+      expect(lamplight(driveAt(id, OUTSIDE, 2))!.intensity, id).toBe(0);
+    }
+  });
+
+  it('is not needed in golden light', () => {
+    expect(lamplight(driveAt('golden', INSIDE, 2))).toBeUndefined();
+    const stage = driveAt('night', INSIDE, 2);
+    applyConditions(stage, 'golden');
+    expect(lamplight(stage)).toBeUndefined();
+  });
+});
+
 describe('rain in a tunnel', () => {
   it('stops falling and drying drops leave the windscreen', () => {
     const outside = driveAt('rain', OUTSIDE);

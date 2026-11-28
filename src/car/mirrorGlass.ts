@@ -4,6 +4,11 @@
  * Each mirror is instead shaded like a view behind: sky at the top, road below.
  */
 
+import * as THREE from 'three';
+
+/** Multiplies both colours: white in golden light, set by the conditions to follow the sky. */
+export const mirrorTint = new THREE.Color(1, 1, 1);
+
 /** Linear RGB. */
 export const MIRROR_SKY = [0.62, 0.68, 0.74];
 export const MIRROR_ROAD = [0.16, 0.17, 0.18];

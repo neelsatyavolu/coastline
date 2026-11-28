@@ -8,7 +8,7 @@ import { cabinFill, refine, texturesOf, type Refined } from './carMaterials';
 import { bodyAhead, type CarEntry, type CarLook } from './catalog/types';
 import { createContactShadow } from './contactShadow';
 import { createDashScreen, type DashReadout } from './dashScreen';
-import { mirrorColours } from './mirrorGlass';
+import { mirrorColours, mirrorTint } from './mirrorGlass';
 import { WHEELS } from './modelContract';
 import { speedOf, type CarState } from './physics';
 
@@ -83,7 +83,10 @@ export async function createCarModel(
       const point = new THREE.Vector3();
       for (let i = 0; i < position.count; i++) point.fromBufferAttribute(position, i).applyMatrix4(object.matrixWorld).toArray(placed, i * 3);
       object.geometry.setAttribute('color', new THREE.BufferAttribute(mirrorColours(placed), 3));
-      object.material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+      const glass = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+      // Shared, so the conditions can dim every mirror with the sky.
+      glass.color = mirrorTint;
+      object.material = glass;
     } else if (group === 'overhead_cover') {
       object.material = new THREE.MeshBasicMaterial({ color: 0x060708, fog: false });
     } else if (group.startsWith('lamps')) {

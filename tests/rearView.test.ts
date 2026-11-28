@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { aimMirror, createMirrorGlass } from '../src/camera/mirror';
+import { mirrorTint } from '../src/car/mirrorGlass';
 import type { Stage } from '../src/game/scene';
 import { applyConditions } from '../src/world/conditions/apply';
 import { boxIn, drawVehicleLamps, layoutLamps } from '../src/world/conditions/headlights';
@@ -50,6 +51,18 @@ describe('the mirror in bad light', () => {
     expect(glass.uniforms.uNight).toBe(lens.uNight);
     expect(glass.fragmentShader).toContain('* uExposure');
     expect(glass.fragmentShader).toContain('uNight *');
+  });
+
+  it('dims the door mirrors with the sky they stand for', () => {
+    const stage = fakeStage();
+    applyConditions(stage, 'night');
+    expect(Math.max(...mirrorTint.toArray())).toBeLessThan(0.15);
+    applyConditions(stage, 'dusk');
+    expect(mirrorTint.r).toBeLessThan(0.6);
+    applyConditions(stage, 'fog');
+    expect(Math.max(...mirrorTint.toArray())).toBeLessThanOrEqual(1);
+    applyConditions(stage, 'golden');
+    expect(mirrorTint.toArray()).toEqual([1, 1, 1]);
   });
 
   it('leaves the windscreen and the speed of the car alone', () => {
