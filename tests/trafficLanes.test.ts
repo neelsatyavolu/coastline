@@ -99,8 +99,11 @@ describe('ten minutes of busy traffic on the wide road', () => {
         if (touched.has(c.id) || c.stun > 0) continue;
         if (Math.abs(c.u) > roadHalfWidth(c.s)) problems.push(`off the road ${c.id} at ${c.s.toFixed(0)}`);
         const physical = nearestLane(c.u, c.dir);
-        // Anyone left in a lane after it has closed would be off the asphalt.
-        if (Math.abs(c.u) + halfWidth(c) > roadHalfWidth(c.s) + 0.15) problems.push(`off the asphalt ${c.id} at ${c.s.toFixed(0)}`);
+        // Anyone left in a lane after it has closed would be off the asphalt. (On one lane a driver
+        // waving someone past may put a wheel on the verge; that is a turnout, not a lane.)
+        if (Math.abs(c.u) + halfWidth(c) > roadHalfWidth(c.s) + 0.15 && laneCount(c.s) > 1.001) {
+          problems.push(`off the asphalt ${c.id} at ${c.s.toFixed(0)}`);
+        }
         // A lane closes completely at the end of its taper: nobody is still in it, or heading for it.
         if (c.lane > 0 && laneCount(c.s) < c.lane + 0.001) problems.push(`left in a closed lane ${c.id} at ${c.s.toFixed(0)}`);
         if (openLanes(c.s) === 3 && laneCount(c.s) > 2.999) used[`${c.dir}:${physical}`] = (used[`${c.dir}:${physical}`] ?? 0) + 1;

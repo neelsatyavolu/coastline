@@ -54,6 +54,17 @@ export const VEHICLES: readonly VehicleSpec[] = [
   { id: 'motorcycle', length: 2.1, width: 0.86, height: 1.59, mass: 290, accel: 3.4, cruise: [23, 31], cornering: 6, weight: 0.45, engine: 'bike', horn: 520, paints: [RED, BLACK, BLUE, ORANGE, WHITE, GREEN] },
   { id: 'coupe', length: 4.48, width: 1.96, height: 1.24, mass: 1500, accel: 3.2, cruise: [24, 31], cornering: 5.6, weight: 0.5, engine: 'sports', horn: 470, paints: [RED, YELLOW, BLACK, SILVER, BLUE, WHITE] },
   { id: 'concept', length: 4.3, width: 2.1, height: 1.15, mass: 1450, accel: 3, cruise: [23, 30], cornering: 5.4, weight: 0.4, engine: 'sports', horn: 490, paints: [BURGUNDY, PEARL, GRAPHITE, TEAL, ORANGE] },
+  { id: 'sportbike', length: 2.06, width: 0.8, height: 1.55, mass: 260, accel: 4, cruise: [25, 32], cornering: 6.2, weight: 0.3, engine: 'bike', horn: 560, paints: [RED, BLACK, BLUE, ORANGE, WHITE, GREEN, YELLOW] },
+  // Heavy vehicles, with air horns.
+  { id: 'semi', length: 15, width: 2.54, height: 4.05, mass: 30000, accel: 0.8, cruise: [19, 25], cornering: 2.2, weight: 0.3, engine: 'diesel', horn: 175, paints: [WHITE, RED, NAVY, BLACK, SILVER, GREEN, BURGUNDY] },
+  { id: 'boxtruck', length: 8.2, width: 2.44, height: 3.6, mass: 9000, accel: 1, cruise: [18, 24], cornering: 2.5, weight: 0.35, engine: 'diesel', horn: 230, paints: [WHITE, WHITE, SILVER, NAVY, RED] },
+  { id: 'tanker', length: 11, width: 2.5, height: 3.1, mass: 22000, accel: 0.8, cruise: [18, 23], cornering: 2.1, weight: 0.14, engine: 'diesel', horn: 190, paints: [WHITE, RED, NAVY, GRAPHITE] },
+  { id: 'towtruck', length: 6.8, width: 2.3, height: 2.74, mass: 7000, accel: 1.3, cruise: [19, 25], cornering: 2.8, weight: 0.12, engine: 'diesel', horn: 260, paints: [WHITE, RED, YELLOW, BLACK] },
+  { id: 'bus', length: 12.2, width: 2.54, height: 3.15, mass: 13000, accel: 0.9, cruise: [18, 23], cornering: 2.2, weight: 0.16, engine: 'diesel', horn: 210, paints: [BLUE, GREEN, RED, TEAL, ORANGE] },
+  // Rare supercars: reduced copies of the drivable ones.
+  { id: 'jesko', length: 4.6, width: 2.04, height: 1.25, mass: 1420, accel: 4, cruise: [27, 33], cornering: 6, weight: 0.06, engine: 'sports', horn: 480, paints: [WHITE, GRAPHITE, ORANGE, SILVER, BLUE] },
+  { id: '765lt', length: 4.6, width: 1.98, height: 1.24, mass: 1340, accel: 4, cruise: [26, 33], cornering: 6, weight: 0.06, engine: 'sports', horn: 500, paints: [ORANGE, YELLOW, BLACK, SILVER, RED] },
+  { id: 'nevera', length: 4.75, width: 2.0, height: 1.22, mass: 2150, accel: 4, cruise: [26, 32], cornering: 6, weight: 0.06, engine: 'sports', horn: 460, paints: [BLUE, GRAPHITE, WHITE, TEAL, SILVER] },
 ];
 
 export const specOf = (kind: number): VehicleSpec => VEHICLES[kind]!;
