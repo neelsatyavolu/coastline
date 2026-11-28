@@ -40,8 +40,8 @@ export const GT3: CarEntry = {
     finalDrive: 3.55,
     efficiency: 0.92,
     shiftSeconds: 0.075,
-    // Out of reach: top gear runs into the redline at about 81 m/s.
-    topSpeed: 90,
+    // Where top gear meets the redline, so the rev limiter acts first.
+    topSpeed: 80.65,
   },
   look: { model: 'models/car.glb' },
 };

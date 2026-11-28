@@ -57,6 +57,11 @@ export function createSimulation(startS = 0, features: readonly Feature[] = []):
   let queuedUp = false;
   let queuedDown = false;
   let stalled = 0;
+  /** Idle speed of the car last driven; unknown until the first frame. */
+  let idleRpm = 0;
+  /** A car just put on the road has not turned its engine over: shows it idling. */
+  const idling = (car: CarState): CarState =>
+    car.drivetrain.rpm >= idleRpm ? car : { ...car, drivetrain: { ...car.drivetrain, rpm: idleRpm } };
 
   return {
     get view() { return view; },
@@ -67,11 +72,9 @@ export function createSimulation(startS = 0, features: readonly Feature[] = []):
       // A tap between physics steps must not be lost.
       queuedUp ||= controls.shiftUp;
       queuedDown ||= controls.shiftDown;
-      // A car just put on the road shows its own idle speed before its first step.
-      const { idleRpm } = settings.spec;
-      if (current.drivetrain.rpm < idleRpm) {
-        current = previous = { ...current, drivetrain: { ...current.drivetrain, rpm: idleRpm } };
-      }
+      idleRpm = settings.spec.idleRpm;
+      const ready = idling(current);
+      if (ready !== current) current = previous = ready;
       const shifts: Array<'up' | 'down'> = [];
       let impact = 0;
       while (carry >= STEP) {
@@ -109,7 +112,7 @@ export function createSimulation(startS = 0, features: readonly Feature[] = []):
       return { shifts, impact, recovered };
     },
     reset(s = toRoadCoords(current.x, current.z).s) {
-      current = previous = view = spawn(s);
+      current = previous = view = idling(spawn(s));
       telemetry = AT_REST;
       carry = 0;
       stalled = 0;

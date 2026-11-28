@@ -42,7 +42,7 @@ export interface CarSpec {
   readonly finalDrive: number;
   readonly efficiency: number;
   readonly shiftSeconds: number;
-  /** Speed in m/s at which the limiter takes the power away. */
+  /** Speed in m/s past which the limiter takes the power away; top gear must reach it. */
   readonly topSpeed: number;
 }
 
