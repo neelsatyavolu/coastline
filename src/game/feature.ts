@@ -6,6 +6,7 @@
 import type * as THREE from 'three';
 import type { Audio } from '../audio/audio';
 import type { View } from '../camera/rig';
+import type { CarSpec } from '../car/catalog/types';
 import type { CarState } from '../car/physics';
 import type { Loader } from '../core/assets';
 import type { Quality } from '../render/quality';
@@ -72,8 +73,11 @@ export interface Feature {
   reset?(car: CarState): void;
   /** Height above the road a camera at this world point needs to stay out of things. */
   headroom?(x: number, z: number): number;
-  /** Runs after each fixed physics step; return null when nothing is touching. */
-  collide?(car: CarState, dt: number): CollisionResult | null;
+  /**
+   * Runs after each fixed physics step on the player's car, whose figures are
+   * `spec`; return null when nothing is touching.
+   */
+  collide?(car: CarState, dt: number, spec: CarSpec): CollisionResult | null;
 }
 
 export type FeatureFactory = (context: FeatureContext) => Promise<Feature>;

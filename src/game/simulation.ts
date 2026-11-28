@@ -67,20 +67,25 @@ export function createSimulation(startS = 0, features: readonly Feature[] = []):
       // A tap between physics steps must not be lost.
       queuedUp ||= controls.shiftUp;
       queuedDown ||= controls.shiftDown;
+      // A car just put on the road shows its own idle speed before its first step.
+      const { idleRpm } = settings.spec;
+      if (current.drivetrain.rpm < idleRpm) {
+        current = previous = { ...current, drivetrain: { ...current.drivetrain, rpm: idleRpm } };
+      }
       const shifts: Array<'up' | 'down'> = [];
       let impact = 0;
       while (carry >= STEP) {
         carry -= STEP;
         previous = current;
         const input = auto
-          ? autopilot(current, Math.min(31, ...features.map((f) => f.autopilotLimit?.(current) ?? 31)))
+          ? autopilot(settings.spec, current, Math.min(31, ...features.map((f) => f.autopilotLimit?.(current) ?? 31)))
           : { ...controls, shiftUp: queuedUp, shiftDown: queuedDown };
         queuedUp = queuedDown = false;
-        const result = stepCar(current, input, auto ? { assist: 'full', transmission: 'auto' } : settings, STEP);
+        const result = stepCar(current, input, auto ? { ...settings, assist: 'full', transmission: 'auto' } : settings, STEP);
         current = result.car;
         telemetry = result.telemetry;
         for (const feature of features) {
-          const hit = feature.collide?.(current, STEP);
+          const hit = feature.collide?.(current, STEP, settings.spec);
           if (hit) current = hit.car;
         }
         if (telemetry.shift) shifts.push(telemetry.shift);

@@ -1,4 +1,5 @@
 /** The population of the road: stepping, spawning, collisions and the self-drive limit. */
+import type { CarSpec } from '../../car/catalog/types';
 import { speedOf, type CarState } from '../../car/physics';
 import { toRoadCoords, roadHeading } from '../../world/road';
 import { collide } from './collision';
@@ -22,8 +23,8 @@ export interface Hit {
 export interface Traffic {
   readonly vehicles: readonly Vehicle[];
   level: TrafficLevel;
-  /** Advances one fixed step; returns the pushed player if anything touched. */
-  step(player: CarState, dt: number): Hit | null;
+  /** Advances one fixed step; returns the pushed player, a `spec` car, if anything touched. */
+  step(player: CarState, dt: number, spec: CarSpec): Hit | null;
   /** Takes away whatever is around a car that has just been put on the road. */
   clearAround(car: CarState): void;
   /** Speed the self-driving car should hold for what is ahead, or null. */
@@ -79,7 +80,7 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
       nextId = list.reduce((n, c) => Math.max(n, c.id + 1), nextId);
       frozen = true;
     },
-    step(car, dt) {
+    step(car, dt, spec) {
       const player = playerOn(car);
       const speed = speedOf(car);
       const moved = last === null || Math.abs(player.s - last.s) > TELEPORT;
@@ -97,7 +98,7 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
       for (let i = 0; i < cars.length; i++) {
         const other = cars[i]!;
         if (Math.abs(other.s + pushed.z) > 9) continue;
-        const contact = collide(pushed, other);
+        const contact = collide(spec, pushed, other);
         if (!contact) continue;
         touched = true;
         pushed = contact.player;

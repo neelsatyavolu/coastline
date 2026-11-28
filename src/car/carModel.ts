@@ -5,10 +5,10 @@ import { clamp, damp } from '../core/math';
 import { bindAtmosphere } from '../world/atmosphere';
 import { surfaceHeight } from '../world/terrain';
 import { toRoadCoords } from '../world/road';
+import type { CarEntry } from './catalog/types';
 import { createContactShadow } from './contactShadow';
 import { createDashScreen, type DashReadout } from './dashScreen';
 import { speedOf, type CarState } from './physics';
-import { SPEC } from './spec';
 
 export interface CarModel {
   readonly root: THREE.Group;
@@ -108,8 +108,8 @@ function refine(
   return material;
 }
 
-export async function createCarModel(loader: Loader): Promise<CarModel> {
-  const scene = await loader.model('models/car.glb');
+export async function createCarModel(loader: Loader, { spec, look }: CarEntry): Promise<CarModel> {
+  const scene = await loader.model(look.model);
   const need = (name: string): THREE.Object3D => {
     const found = scene.getObjectByName(name);
     if (!found) throw new Error(`The car model is missing "${name}". Rebuild it with scripts/assets/optimize-car.mjs.`);
@@ -161,7 +161,7 @@ export async function createCarModel(loader: Loader): Promise<CarModel> {
     const wheel = need(`wheel_${key}`);
     return {
       wheel, spin: need(`spin_${key}`), key, rest: wheel.position.clone(),
-      radius: Number(wheel.userData.radius) || SPEC.wheelRadius, front: key.startsWith('F'),
+      radius: Number(wheel.userData.radius) || spec.wheelRadius, front: key.startsWith('F'),
       angle: 0,
     };
   });
@@ -208,12 +208,12 @@ export async function createCarModel(loader: Loader): Promise<CarModel> {
         const { s, u } = toRoadCoords(x, z);
         return surfaceHeight(s, u);
       };
-      const fl = ground(SPEC.toFront, -0.86);
-      const fr = ground(SPEC.toFront, 0.86);
-      const rl = ground(-SPEC.toRear, -0.86);
-      const rr = ground(-SPEC.toRear, 0.86);
+      const fl = ground(spec.toFront, -0.86);
+      const fr = ground(spec.toFront, 0.86);
+      const rl = ground(-spec.toRear, -0.86);
+      const rr = ground(-spec.toRear, 0.86);
       const height = (fl + fr + rl + rr) / 4;
-      const slopePitch = Math.atan2((fl + fr - rl - rr) / 2, SPEC.wheelbase);
+      const slopePitch = Math.atan2((fl + fr - rl - rr) / 2, spec.wheelbase);
       const slopeRoll = Math.atan2((fr + rr - fl - rl) / 2, 1.72);
 
       root.position.set(state.x, height, state.z + originS);
@@ -234,7 +234,7 @@ export async function createCarModel(loader: Loader): Promise<CarModel> {
         item.spin.rotation.x = item.angle;
         item.wheel.rotation.y = item.front ? -state.steerAngle : 0;
         // Small independent travel so each tyre follows the surface under it.
-        const plane = height + (item.front ? 1 : -1) * Math.tan(slopePitch) * SPEC.wheelbase / 2
+        const plane = height + (item.front ? 1 : -1) * Math.tan(slopePitch) * spec.wheelbase / 2
           + (item.rest.x > 0 ? 1 : -1) * Math.tan(slopeRoll) * 0.86;
         item.wheel.position.y = item.rest.y + clamp(surface - plane, -0.07, 0.07) + rumble * 0.012;
       }
@@ -246,8 +246,8 @@ export async function createCarModel(loader: Loader): Promise<CarModel> {
       dash.draw(extras.readout);
 
       root.updateMatrixWorld();
-      rearContacts[0].set(-0.86, 0.03, SPEC.toRear).applyMatrix4(root.matrixWorld);
-      rearContacts[1].set(0.86, 0.03, SPEC.toRear).applyMatrix4(root.matrixWorld);
+      rearContacts[0].set(-0.86, 0.03, spec.toRear).applyMatrix4(root.matrixWorld);
+      rearContacts[1].set(0.86, 0.03, spec.toRear).applyMatrix4(root.matrixWorld);
     },
   };
 }

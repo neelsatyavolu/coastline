@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { wheelCameraOffset, WHEEL_CAMERA } from '../src/camera/wheelMount';
 import { contactShadowAlpha } from '../src/car/contactShadow';
+import { GT3 } from '../src/car/catalog/gt3';
 import { contactOffset } from '../src/car/sparks';
 import { staysMuted } from '../src/core/settings';
 import { BARRIER_LAND, BARRIER_SEA, LANE_CENTRE, lateralX, roadHeading, toRoadCoords } from '../src/world/road';
@@ -68,14 +69,14 @@ describe('spark contact point', () => {
   const car = (u: number, vf: number) => ({ x: lateralX(s, u), z: -s, heading: roadHeading(s), vf });
 
   it('is on the flank that meets a barrier', () => {
-    const sea = contactOffset(car(BARRIER_SEA - 1, 30), 30);
+    const sea = contactOffset(GT3.spec, car(BARRIER_SEA - 1, 30), 30);
     expect(sea.x * Math.cos(roadHeading(s)) + sea.z * Math.sin(roadHeading(s))).toBeGreaterThan(0.9);
   });
 
   it('is on the nose after running into something, the tail after being shoved', () => {
     const forward = (o: { x: number; z: number }): number =>
       o.x * Math.sin(roadHeading(s)) - o.z * Math.cos(roadHeading(s));
-    expect(forward(contactOffset(car(LANE_CENTRE, 20), 30))).toBeGreaterThan(2);
-    expect(forward(contactOffset(car(LANE_CENTRE, 12), 8))).toBeLessThan(-2);
+    expect(forward(contactOffset(GT3.spec, car(LANE_CENTRE, 20), 30))).toBeGreaterThan(2);
+    expect(forward(contactOffset(GT3.spec, car(LANE_CENTRE, 12), 8))).toBeLessThan(-2);
   });
 });

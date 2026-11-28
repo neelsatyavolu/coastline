@@ -2,7 +2,7 @@
 import { clamp, wrapAngle } from '../core/math';
 import { BARRIER_LAND, BARRIER_SEA, roadHeading, toRoadCoords } from '../world/road';
 import { cutHeight } from '../world/terrain';
-import { SPEC } from './spec';
+import type { CarSpec } from './catalog/types';
 
 /** Closing speed above which contact counts as a hit rather than a lean. */
 const HIT = 0.4;
@@ -35,25 +35,25 @@ export interface BarrierResult {
 export const landLimit = (s: number): number => BARRIER_LAND - clamp((cutHeight(s) - 2) / 3, 0, 1) * 0.9;
 
 /** How far the car reaches across the road at `relative` radians to it. */
-const reachAcross = (relative: number): number =>
-  SPEC.halfWidth * Math.abs(Math.cos(relative)) + SPEC.halfLength * Math.abs(Math.sin(relative));
+export const reachAcross = (spec: CarSpec, relative: number): number =>
+  spec.halfWidth * Math.abs(Math.cos(relative)) + spec.halfLength * Math.abs(Math.sin(relative));
 
 /** The steering direction (-1 or 1) that would push into a barrier being leant on, else 0. */
-export function leaningOn(x: number, z: number, heading: number): -1 | 0 | 1 {
+export function leaningOn(spec: CarSpec, x: number, z: number, heading: number): -1 | 0 | 1 {
   const { s, u } = toRoadCoords(x, z);
   const relative = wrapAngle(heading - roadHeading(s));
-  const extent = reachAcross(relative);
+  const extent = reachAcross(spec, relative);
   const side = u + extent > BARRIER_SEA - LEAN_MARGIN ? 1 : u - extent < landLimit(s) + LEAN_MARGIN ? -1 : 0;
   // Only when running along it: nose-on, either lock may be the way out.
   if (side === 0 || Math.abs(Math.sin(relative)) > 0.5) return 0;
   return Math.abs(relative) > Math.PI / 2 ? (-side as -1 | 1) : side;
 }
 
-export function collideWithBarriers(pose: Pose): BarrierResult {
+export function collideWithBarriers(spec: CarSpec, pose: Pose): BarrierResult {
   const { s, u } = toRoadCoords(pose.x, pose.z);
   const road = roadHeading(s);
   const relative = wrapAngle(pose.heading - road);
-  const extent = reachAcross(relative);
+  const extent = reachAcross(spec, relative);
   const over = u + extent - BARRIER_SEA;
   const under = landLimit(s) - (u - extent);
   if (over <= 0 && under <= 0) return { pose, impact: 0, scrape: 0 };

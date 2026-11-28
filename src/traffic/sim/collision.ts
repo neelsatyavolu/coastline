@@ -1,7 +1,7 @@
 /** Rigid-body contact between the player's car and a traffic vehicle. */
 import { clamp } from '../../core/math';
 import type { CarState } from '../../car/physics';
-import { SPEC } from '../../car/spec';
+import type { CarSpec } from '../../car/catalog/types';
 import { roadHeading } from '../../world/road';
 import { specOf } from '../specs';
 import { headingOf, worldX, type Vehicle } from './state';
@@ -88,8 +88,8 @@ export interface Contact {
   readonly closing: number;
 }
 
-export const playerBox = (car: CarState): Box =>
-  ({ x: car.x, z: car.z, heading: car.heading, halfLength: SPEC.halfLength, halfWidth: SPEC.halfWidth });
+export const playerBox = (spec: CarSpec, car: CarState): Box =>
+  ({ x: car.x, z: car.z, heading: car.heading, halfLength: spec.halfLength, halfWidth: spec.halfWidth });
 
 export const vehicleBox = (car: Vehicle): Box => {
   const spec = specOf(car.kind);
@@ -97,8 +97,8 @@ export const vehicleBox = (car: Vehicle): Box => {
 };
 
 /** Pushes both apart and exchanges momentum, or returns null if not touching. */
-export function collide(player: CarState, vehicle: Vehicle): Contact | null {
-  const hit = overlap(playerBox(player), vehicleBox(vehicle));
+export function collide(own: CarSpec, player: CarState, vehicle: Vehicle): Contact | null {
+  const hit = overlap(playerBox(own, player), vehicleBox(vehicle));
   if (!hit) return null;
   const spec = specOf(vehicle.kind);
   const road = roadHeading(vehicle.s);
@@ -117,9 +117,9 @@ export function collide(player: CarState, vehicle: Vehicle): Contact | null {
   let bz = tz * along + pz * vehicle.vu;
   let bw = vehicle.yawRate;
 
-  const invA = 1 / SPEC.mass;
+  const invA = 1 / own.mass;
   const invB = 1 / spec.mass;
-  const invIA = 1 / SPEC.yawInertia;
+  const invIA = 1 / own.yawInertia;
   const invIB = 12 / (spec.mass * (spec.length ** 2 + spec.width ** 2) * 1.15);
   const vehicleX = worldX(vehicle);
   // Arms from each centre to the contact, turned a quarter so a dot gives torque.

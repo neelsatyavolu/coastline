@@ -9,6 +9,7 @@ import { createRandom, createVehicle } from '../src/traffic/sim/spawn';
 import { halfLength, halfWidth, type Player, type Vehicle } from '../src/traffic/sim/state';
 import { createTraffic } from '../src/traffic/sim/traffic';
 import { BARRIER_SEA } from '../src/world/road';
+import { GT3 } from '../src/car/catalog/gt3';
 
 const random = createRandom(5);
 const car = (id: number, s: number, patch: Partial<Vehicle> = {}): Vehicle => {
@@ -79,8 +80,8 @@ describe('knocked vehicles and barriers', () => {
     traffic.place([car(1, 1004, { kind: 5, u: 3.6, v: 0, yaw: 1.45, cruise: 0.01 })], true);
     let me = { ...spawn(1000, 3), vf: 18, drivetrain: { ...initialDrivetrain, gear: 2 } };
     for (let i = 0; i < 360; i++) {
-      me = stepCar(me, { ...NO_CONTROLS, throttle: 1 }, { assist: 'full', transmission: 'auto' }, STEP).car;
-      me = traffic.step(me, STEP)?.car ?? me;
+      me = stepCar(me, { ...NO_CONTROLS, throttle: 1 }, { spec: GT3.spec, assist: 'full', transmission: 'auto' }, STEP).car;
+      me = traffic.step(me, STEP, GT3.spec)?.car ?? me;
       const c = traffic.vehicles[0]!;
       expect(c.u + reach(c)).toBeLessThanOrEqual(BARRIER_SEA + 0.01);
     }
@@ -94,8 +95,8 @@ describe('shoving a stopped camper', () => {
     let me = { ...spawn(8025), vf: 17, drivetrain: { ...initialDrivetrain, gear: 2 } };
     let hit = false;
     for (let i = 0; i < 120 * 5; i++) {
-      me = stepCar(me, { ...NO_CONTROLS, throttle: 1 }, { assist: 'full', transmission: 'auto' }, STEP).car;
-      const contact = traffic.step(me, STEP);
+      me = stepCar(me, { ...NO_CONTROLS, throttle: 1 }, { spec: GT3.spec, assist: 'full', transmission: 'auto' }, STEP).car;
+      const contact = traffic.step(me, STEP, GT3.spec);
       if (contact) { me = contact.car; hit = true; }
     }
     expect(hit).toBe(true);
@@ -122,7 +123,7 @@ describe('awkward arrangements', () => {
     traffic.place([car(1, 40, { kind: 5, u: -0.6, v: 0, yaw: Math.PI / 2, stun: 30 }), car(2, 14, { v: 10, cruise: 14 })]);
     const far = { ...spawn(400) };
     for (let i = 0; i < 600; i++) {
-      traffic.step(far, STEP);
+      traffic.step(far, STEP, GT3.spec);
       const [wreck, other] = traffic.vehicles;
       expect(overlap(vehicleBox(wreck!), vehicleBox(other!))).toBeNull();
     }
@@ -132,7 +133,7 @@ describe('awkward arrangements', () => {
     const traffic = createTraffic(() => true);
     traffic.place([car(1, 500, { u: BARRIER_SEA - 0.93, v: 0, cruise: 0.01 })], true);
     const me = { ...spawn(500, BARRIER_SEA - 0.93 - 1.75), vr: 1.5 };
-    const after = traffic.step(me, STEP)!.car;
-    expect(overlap(playerBox(after), vehicleBox(traffic.vehicles[0]!))?.depth ?? 0).toBeLessThan(0.03);
+    const after = traffic.step(me, STEP, GT3.spec)!.car;
+    expect(overlap(playerBox(GT3.spec, after), vehicleBox(traffic.vehicles[0]!))?.depth ?? 0).toBeLessThan(0.03);
   });
 });

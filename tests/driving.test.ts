@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { initialDrivetrain, stepDrivetrain, wheelRpm } from '../src/car/drivetrain';
-import { SPEC } from '../src/car/spec';
+import { GT3 } from '../src/car/catalog/gt3';
 import { NO_CONTROLS, spawn, speedOf, stepCar, type CarState, type Controls, type Settings } from '../src/car/physics';
 import { createSimulation } from '../src/game/simulation';
 import { BARRIER_SEA, roadHeading, toRoadCoords } from '../src/world/road';
 import { wrapAngle } from '../src/core/math';
 
 const DT = 1 / 120;
-const full: Settings = { assist: 'full', transmission: 'auto' };
+const full: Settings = { spec: GT3.spec, assist: 'full', transmission: 'auto' };
 
 function run(
   start: CarState, seconds: number, controls: (car: CarState, t: number) => Partial<Controls>,
@@ -31,7 +31,7 @@ describe('reversing', () => {
       for (const s of [8000, 2180]) {
         for (const steer of [1, -1]) {
           let worst = 0;
-          run(moving(s, -9, -1), 1, () => ({ steer, brake: 0.5 }), { assist, transmission: 'auto' }, (car) => {
+          run(moving(s, -9, -1), 1, () => ({ steer, brake: 0.5 }), { spec: GT3.spec, assist, transmission: 'auto' }, (car) => {
             worst = Math.max(worst, Math.abs(car.yawRate));
           });
           expect(worst, `${assist} ${s} ${steer}`).toBeLessThan(1.8);
@@ -56,7 +56,7 @@ describe('handbrake with help on', () => {
               let worst = 0;
               run(moving(s, 25, 3), 4, (_, t) => (t < hold
                 ? { steer, handbrake: true, throttle }
-                : { steer: t < hold + 0.4 ? -steer : 0, throttle: 1 }), { assist, transmission: 'auto' }, (car) => {
+                : { steer: t < hold + 0.4 ? -steer : 0, throttle: 1 }), { spec: GT3.spec, assist, transmission: 'auto' }, (car) => {
                 worst = Math.max(worst, bodySlip(car));
               });
               expect(worst, `${s} hold ${hold} steer ${steer} throttle ${throttle}`).toBeLessThan(0.75);
@@ -126,19 +126,19 @@ describe('automatic gearbox', () => {
   it('holds the gear when the throttle is lifted', () => {
     let d = { ...initialDrivetrain, gear: 4, rpm: 6500 };
     const speed = 50;
-    for (let t = 0; t < 2; t += DT) d = stepDrivetrain(d, off, speed, speed, 'auto', false, DT).drivetrain;
+    for (let t = 0; t < 2; t += DT) d = stepDrivetrain(GT3.spec, d, off, speed, speed, 'auto', false, DT).drivetrain;
     expect(d.gear).toBe(4);
   });
 
   it('still changes up off the throttle just under the redline', () => {
     const d = { ...initialDrivetrain, gear: 2, rpm: 7400 };
     const speed = (7300 / (2.12 * 3.55)) * ((Math.PI * 2) / 60) * 0.35;
-    expect(stepDrivetrain(d, off, speed, speed, 'auto', false, DT).drivetrain.gear).toBe(3);
+    expect(stepDrivetrain(GT3.spec, d, off, speed, speed, 'auto', false, DT).drivetrain.gear).toBe(3);
   });
 
   it('kicks down straight to a pulling gear', () => {
     const d = { ...initialDrivetrain, gear: 6, rpm: 3200 };
-    const step = stepDrivetrain(d, { ...off, throttle: 1 }, 30, 30, 'auto', false, DT);
+    const step = stepDrivetrain(GT3.spec, d, { ...off, throttle: 1 }, 30, 30, 'auto', false, DT);
     expect(step.drivetrain.gear).toBeLessThanOrEqual(3);
     expect(step.shift).toBe('down');
   });
@@ -177,7 +177,7 @@ describe('lifting off after a pull', () => {
       for (let t = 0; t < release; t += DT) car = stepCar(car, { ...NO_CONTROLS, throttle: 1 }, full, DT).car;
       const { gear } = car.drivetrain;
       // Right at the limiter a change up is still due.
-      if (wheelRpm(car.vf + car.wheelSpin, gear) >= SPEC.redlineRpm - 300) continue;
+      if (wheelRpm(GT3.spec, car.vf + car.wheelSpin, gear) >= GT3.spec.redlineRpm - 300) continue;
       for (let t = 0; t < 1.5; t += DT) {
         car = stepCar(car, NO_CONTROLS, full, DT).car;
         expect(car.drivetrain.gear, `released at ${release}s`).toBeLessThanOrEqual(gear);

@@ -10,6 +10,7 @@ import { halfLength, headingOf, type Player, type Vehicle } from '../src/traffic
 import { createTraffic, playerOn } from '../src/traffic/sim/traffic';
 import { VEHICLES } from '../src/traffic/specs';
 import { toRoadCoords } from '../src/world/road';
+import { GT3 } from '../src/car/catalog/gt3';
 
 const random = createRandom(3);
 const car = (id: number, s: number, patch: Partial<Vehicle> = {}): Vehicle => {
@@ -102,12 +103,12 @@ describe('collisions', () => {
   const moving = (s: number, vf: number): CarState => ({ ...spawn(s), vf });
 
   it('ignores vehicles that are apart', () => {
-    expect(collide(spawn(0), car(1, 20, { v: 0 }))).toBeNull();
-    expect(overlap(playerBox(spawn(0)), vehicleBox(car(1, 4)))).not.toBeNull();
+    expect(collide(GT3.spec, spawn(0), car(1, 20, { v: 0 }))).toBeNull();
+    expect(overlap(playerBox(GT3.spec, spawn(0)), vehicleBox(car(1, 4)))).not.toBeNull();
   });
 
   it('shares momentum in a rear-end hit and pushes the two apart', () => {
-    const hit = collide(moving(0, 30), car(1, 4.6, { v: 10 }))!;
+    const hit = collide(GT3.spec, moving(0, 30), car(1, 4.6, { v: 10 }))!;
     expect(hit.closing).toBeCloseTo(20, 0);
     expect(hit.player.vf).toBeLessThan(24);
     expect(hit.vehicle.v).toBeGreaterThan(18);
@@ -115,12 +116,12 @@ describe('collisions', () => {
     const before = 1380 * 30 + VEHICLES[0]!.mass * 10;
     const after = 1380 * hit.player.vf + VEHICLES[0]!.mass * hit.vehicle.v;
     expect(after / before).toBeCloseTo(1, 1);
-    expect(overlap(playerBox(hit.player), vehicleBox(hit.vehicle))?.depth ?? 0).toBeLessThan(0.05);
+    expect(overlap(playerBox(GT3.spec, hit.player), vehicleBox(hit.vehicle))?.depth ?? 0).toBeLessThan(0.05);
   });
 
   it('throws a motorcycle further than a van', () => {
-    const bike = collide(moving(0, 30), car(1, 3.2, { kind: 6, v: 10 }))!;
-    const van = collide(moving(0, 30), car(1, 4.8, { kind: 4, v: 10 }))!;
+    const bike = collide(GT3.spec, moving(0, 30), car(1, 3.2, { kind: 6, v: 10 }))!;
+    const van = collide(GT3.spec, moving(0, 30), car(1, 4.8, { kind: 4, v: 10 }))!;
     expect(bike.vehicle.v).toBeGreaterThan(van.vehicle.v);
   });
 
@@ -131,8 +132,8 @@ describe('collisions', () => {
     let hits = 0;
     for (let i = 0; i < 360; i++) {
       player = stepCar(player, { steer: 0, throttle: 0, brake: 0, handbrake: false, shiftUp: false, shiftDown: false },
-        { assist: 'full', transmission: 'auto' }, STEP).car;
-      const hit = traffic.step(player, STEP);
+        { spec: GT3.spec, assist: 'full', transmission: 'auto' }, STEP).car;
+      const hit = traffic.step(player, STEP, GT3.spec);
       if (hit) {
         player = hit.car;
         hits++;
@@ -163,17 +164,17 @@ describe('self-driving in traffic', () => {
     const feature = {
       autopilotLimit: (c: CarState) => traffic.limit(c),
       collide: (c: CarState, dt: number) => {
-        const hit = traffic.step(c, dt);
+        const hit = traffic.step(c, dt, GT3.spec);
         if (hit) hits++;
         return hit;
       },
     };
     const simulation = createSimulation(60, [feature]);
-    const controls = autopilot(spawn(60));
+    const controls = autopilot(GT3.spec, spawn(60));
     let seen = 0;
     let samples = 0;
     for (let frame = 0; frame < 300 * 60; frame++) {
-      simulation.advance(1 / 60, controls, { assist: 'full', transmission: 'auto' }, true);
+      simulation.advance(1 / 60, controls, { spec: GT3.spec, assist: 'full', transmission: 'auto' }, true);
       if (frame % 60) continue;
       const here = playerOn(simulation.view);
       expect(overlapping(traffic.vehicles)).toBe(false);
@@ -194,15 +195,15 @@ describe('self-driving in traffic', () => {
     const feature = {
       autopilotLimit: (c: CarState) => traffic.limit(c),
       collide: (c: CarState, dt: number) => {
-        const hit = traffic.step(c, dt);
+        const hit = traffic.step(c, dt, GT3.spec);
         expect(hit).toBeNull();
         return hit;
       },
     };
     const simulation = createSimulation(60, [feature]);
-    const controls = autopilot(spawn(60));
+    const controls = autopilot(GT3.spec, spawn(60));
     for (let frame = 0; frame < 60 * 60; frame++) {
-      simulation.advance(1 / 60, controls, { assist: 'full', transmission: 'auto' }, true);
+      simulation.advance(1 / 60, controls, { spec: GT3.spec, assist: 'full', transmission: 'auto' }, true);
     }
     const slow = traffic.vehicles[0]!;
     expect(playerOn(simulation.view).s).toBeGreaterThan(slow.s + 50);
@@ -212,19 +213,19 @@ describe('self-driving in traffic', () => {
 
   it('clears the road around a car that is put back on it', () => {
     const traffic = createTraffic(() => true);
-    traffic.step(spawn(500), STEP);
+    traffic.step(spawn(500), STEP, GT3.spec);
     traffic.clearAround(spawn(500));
     expect(traffic.vehicles.every((c) => Math.abs(c.s - 500) > 40)).toBe(true);
   });
 
   it('empties the road when switched off', () => {
     const traffic = createTraffic(() => true);
-    traffic.step(spawn(500), STEP);
+    traffic.step(spawn(500), STEP, GT3.spec);
     expect(traffic.vehicles.length).toBeGreaterThan(3);
     traffic.level = 'off';
     expect(traffic.vehicles).toHaveLength(0);
     traffic.level = 'busy';
-    traffic.step(spawn(500), STEP);
+    traffic.step(spawn(500), STEP, GT3.spec);
     expect(traffic.vehicles.length).toBeGreaterThan(8);
   });
 });

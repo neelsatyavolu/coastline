@@ -1,6 +1,7 @@
 /** Skid marks left on the road, plus tyre smoke and verge dust. */
 import * as THREE from 'three';
 import { bindAtmosphere, ATMOSPHERE_GLSL } from '../world/atmosphere';
+import type { CarSpec } from './catalog/types';
 import type { CarState } from './physics';
 import { contactOffset, createSparks } from './sparks';
 
@@ -22,6 +23,7 @@ export interface EffectsState {
   /** Car's velocity in render space. */
   readonly velocity: THREE.Vector3;
   readonly car: CarState;
+  readonly spec: CarSpec;
   /** The car's position in render space. */
   readonly position: THREE.Vector3;
   /** Closing speed of a hit this frame, m/s. */
@@ -204,12 +206,12 @@ export function createEffects(): Effects {
   let previousVf = 0;
   const side = { x: 0, z: 0 };
   const contact = new THREE.Vector3();
-  const crash = (dt: number, { car, position, velocity, impact, scrape }: EffectsState): void => {
+  const crash = (dt: number, { car, spec, position, velocity, impact, scrape }: EffectsState): void => {
     grinding = scrape > 5 ? grinding + dt * Math.min(320, scrape * 9) : 0;
     const count = Math.floor(grinding) + (impact > 0 ? Math.min(110, Math.round(16 + impact * 6)) : 0);
     grinding %= 1;
     if (count > 0) {
-      contactOffset(car, previousVf, side);
+      contactOffset(spec, car, previousVf, side);
       contact.set(position.x + side.x, position.y + 0.45, position.z + side.z);
       sparks.emit(contact, velocity, side, count);
       if (impact > 3) for (let i = 0; i < 9; i++) puffs.emit(contact, velocity, 0, Math.min(1, impact / 14));

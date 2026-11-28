@@ -1,9 +1,9 @@
 /** Sparks thrown from wherever the bodywork is being hit or dragged. */
 import * as THREE from 'three';
 import { BARRIER_SEA, roadHeading, toRoadCoords } from '../world/road';
-import { landLimit } from './barriers';
+import { landLimit, reachAcross } from './barriers';
+import type { CarSpec } from './catalog/types';
 import type { CarState } from './physics';
-import { SPEC } from './spec';
 
 const COUNT = 320;
 
@@ -18,18 +18,19 @@ export interface ContactSide {
  * nose when the hit slowed the car and the tail when it shoved it on.
  */
 export function contactOffset(
-  car: Pick<CarState, 'x' | 'z' | 'heading' | 'vf'>, previousVf: number, out: ContactSide = { x: 0, z: 0 },
+  spec: CarSpec, car: Pick<CarState, 'x' | 'z' | 'heading' | 'vf'>, previousVf: number,
+  out: ContactSide = { x: 0, z: 0 },
 ): ContactSide {
   const { s, u } = toRoadCoords(car.x, car.z);
   const road = roadHeading(s);
   const relative = car.heading - road;
-  const extent = SPEC.halfWidth * Math.abs(Math.cos(relative)) + SPEC.halfLength * Math.abs(Math.sin(relative));
+  const extent = reachAcross(spec, relative);
   const side = u + extent > BARRIER_SEA - 0.3 ? 1 : u - extent < landLimit(s) + 0.3 ? -1 : 0;
   if (side !== 0) {
-    out.x = Math.cos(road) * side * SPEC.halfWidth;
-    out.z = Math.sin(road) * side * SPEC.halfWidth;
+    out.x = Math.cos(road) * side * spec.halfWidth;
+    out.z = Math.sin(road) * side * spec.halfWidth;
   } else {
-    const end = car.vf <= previousVf ? SPEC.halfLength : -SPEC.halfLength;
+    const end = car.vf <= previousVf ? spec.halfLength : -spec.halfLength;
     out.x = Math.sin(car.heading) * end;
     out.z = -Math.cos(car.heading) * end;
   }

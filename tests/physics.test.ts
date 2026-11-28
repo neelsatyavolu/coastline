@@ -3,11 +3,12 @@ import { autopilot } from '../src/car/autopilot';
 import { collideWithBarriers, landLimit } from '../src/car/barriers';
 import { initialDrivetrain, stepDrivetrain, wheelRpm } from '../src/car/drivetrain';
 import { NO_CONTROLS, spawn, speedOf, steeringLimit, stepCar, type CarState, type Controls, type Settings } from '../src/car/physics';
-import { SPEC, engineTorque } from '../src/car/spec';
+import { GT3 } from '../src/car/catalog/gt3';
+import { engineTorque } from '../src/car/spec';
 import { BARRIER_SEA, LANE_CENTRE, roadHeading, toRoadCoords } from '../src/world/road';
 
 const DT = 1 / 120;
-const full: Settings = { assist: 'full', transmission: 'auto' };
+const full: Settings = { spec: GT3.spec, assist: 'full', transmission: 'auto' };
 
 function run(
   start: CarState, seconds: number, controls: (car: CarState, t: number) => Partial<Controls>,
@@ -24,7 +25,7 @@ function run(
 const timeTo = (target: number, settings: Settings): number => {
   let car = spawn(0);
   for (let t = 0; t < 30; t += DT) {
-    car = stepCar(car, { ...autopilot(car, 200), throttle: 1, brake: 0 }, settings, DT).car;
+    car = stepCar(car, { ...autopilot(GT3.spec, car, 200), throttle: 1, brake: 0 }, settings, DT).car;
     if (speedOf(car) >= target) return t;
   }
   return Infinity;
@@ -32,9 +33,9 @@ const timeTo = (target: number, settings: Settings): number => {
 
 describe('engine', () => {
   it('peaks near 650 Nm and about 550 hp', () => {
-    expect(engineTorque(5000)).toBeCloseTo(655, 0);
+    expect(engineTorque(GT3.spec, 5000)).toBeCloseTo(655, 0);
     const powers = Array.from({ length: 65 }, (_, i) => 1100 + i * 100)
-      .map((rpm) => (engineTorque(rpm) * rpm * Math.PI) / 30 / 745.7);
+      .map((rpm) => (engineTorque(GT3.spec, rpm) * rpm * Math.PI) / 30 / 745.7);
     expect(Math.max(...powers)).toBeGreaterThan(520);
     expect(Math.max(...powers)).toBeLessThan(600);
   });
@@ -45,21 +46,21 @@ describe('drivetrain', () => {
 
   it('selects reverse after the brake is held at a standstill, then returns to first', () => {
     let d = initialDrivetrain;
-    for (let t = 0; t < 0.5; t += DT) d = stepDrivetrain(d, demand, 0, 0, 'auto', false, DT).drivetrain;
+    for (let t = 0; t < 0.5; t += DT) d = stepDrivetrain(GT3.spec, d, demand, 0, 0, 'auto', false, DT).drivetrain;
     expect(d.gear).toBe(-1);
-    const forward = stepDrivetrain(d, { ...demand, brake: 0, throttle: 1 }, 0, 0, 'auto', false, DT);
+    const forward = stepDrivetrain(GT3.spec, d, { ...demand, brake: 0, throttle: 1 }, 0, 0, 'auto', false, DT);
     expect(forward.drivetrain.gear).toBe(1);
   });
 
   it('refuses a manual downshift that would over-rev', () => {
     const fast = { ...initialDrivetrain, gear: 4 };
-    const step = stepDrivetrain(fast, { ...demand, brake: 0, shiftDown: true }, 55, 55, 'manual', false, DT);
+    const step = stepDrivetrain(GT3.spec, fast, { ...demand, brake: 0, shiftDown: true }, 55, 55, 'manual', false, DT);
     expect(step.drivetrain.gear).toBe(4);
-    expect(wheelRpm(55, 3)).toBeGreaterThan(SPEC.redlineRpm - 250);
+    expect(wheelRpm(GT3.spec, 55, 3)).toBeGreaterThan(GT3.spec.redlineRpm - 250);
   });
 
   it('shifts manually on request', () => {
-    const step = stepDrivetrain(initialDrivetrain, { ...demand, brake: 0, shiftUp: true }, 20, 20, 'manual', false, DT);
+    const step = stepDrivetrain(GT3.spec, initialDrivetrain, { ...demand, brake: 0, shiftUp: true }, 20, 20, 'manual', false, DT);
     expect(step.drivetrain.gear).toBe(2);
     expect(step.shift).toBe('up');
   });
@@ -117,7 +118,7 @@ describe('car', () => {
         throttle: Math.sin(t * 0.7) > -0.5 ? 1 : 0,
         brake: Math.sin(t * 1.1) > 0.85 ? 1 : 0,
         handbrake: Math.sin(t * 0.9) > 0.92,
-      }), { assist, transmission: 'auto' }, (car) => {
+      }), { spec: GT3.spec, assist, transmission: 'auto' }, (car) => {
         expect(Number.isFinite(car.x + car.z + car.vf + car.vr + car.yawRate)).toBe(true);
         expect(speedOf(car)).toBeLessThan(95);
         expect(Math.abs(car.yawRate)).toBeLessThan(5);
@@ -137,7 +138,7 @@ describe('car', () => {
   it('can be provoked into a drift with the handbrake', () => {
     let worst = 0;
     run({ ...spawn(0), vf: 24 }, 1.4, () => ({ steer: 1, throttle: 0.5, handbrake: true }),
-      { assist: 'sport', transmission: 'auto' }, (car) => {
+      { spec: GT3.spec, assist: 'sport', transmission: 'auto' }, (car) => {
         worst = Math.max(worst, Math.abs(Math.atan2(car.vr, Math.abs(car.vf))));
       });
     expect(worst).toBeGreaterThan(0.2);
@@ -149,8 +150,8 @@ describe('car', () => {
   });
 
   it('offers less steering lock the faster it goes', () => {
-    expect(steeringLimit(5)).toBeGreaterThan(steeringLimit(30));
-    expect(steeringLimit(30)).toBeGreaterThan(steeringLimit(75));
+    expect(steeringLimit(GT3.spec, 5)).toBeGreaterThan(steeringLimit(GT3.spec, 30));
+    expect(steeringLimit(GT3.spec, 30)).toBeGreaterThan(steeringLimit(GT3.spec, 75));
   });
 });
 
@@ -158,7 +159,7 @@ describe('autopilot', () => {
   it('follows the lane for several kilometres without touching a barrier', () => {
     let furthest = 0;
     let worst = 0;
-    run(spawn(0), 150, (car) => autopilot(car), full, (car) => {
+    run(spawn(0), 150, (car) => autopilot(GT3.spec, car), full, (car) => {
       const { s, u } = toRoadCoords(car.x, car.z);
       furthest = Math.max(furthest, s);
       worst = Math.max(worst, Math.abs(u - LANE_CENTRE));
@@ -172,20 +173,20 @@ describe('barriers', () => {
   const pose = { ...spawn(0), x: BARRIER_SEA, heading: 0.5, vf: 20 };
 
   it('pushes the car back inside and reports the hit', () => {
-    const result = collideWithBarriers(pose);
+    const result = collideWithBarriers(GT3.spec, pose);
     expect(result.impact).toBeGreaterThan(1);
     expect(toRoadCoords(result.pose.x, result.pose.z).u).toBeLessThan(BARRIER_SEA - 1);
     expect(Math.hypot(result.pose.vf, result.pose.vr)).toBeLessThan(20);
   });
 
   it('does the same on the inland side', () => {
-    const result = collideWithBarriers({ ...pose, x: landLimit(0), heading: -0.5 });
+    const result = collideWithBarriers(GT3.spec, { ...pose, x: landLimit(0), heading: -0.5 });
     expect(result.impact).toBeGreaterThan(1);
     expect(toRoadCoords(result.pose.x, result.pose.z).u).toBeGreaterThan(landLimit(0) + 1);
   });
 
   it('leaves a car in its lane alone', () => {
     const free = spawn(0);
-    expect(collideWithBarriers(free)).toEqual({ pose: free, impact: 0, scrape: 0 });
+    expect(collideWithBarriers(GT3.spec, free)).toEqual({ pose: free, impact: 0, scrape: 0 });
   });
 });

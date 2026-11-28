@@ -1,10 +1,10 @@
 /** Drives the lane by itself, for sightseeing (and for repeatable test runs). */
 import { clamp, wrapAngle } from '../core/math';
 import { LANE_CENTRE, lateralX, roadCurvature, roadHeading, toRoadCoords } from '../world/road';
+import type { CarSpec } from './catalog/types';
 import { speedOf, steeringLimit, type CarState, type Controls } from './physics';
-import { SPEC } from './spec';
 
-export function autopilot(car: CarState, cruise = 31): Controls {
+export function autopilot(spec: CarSpec, car: CarState, cruise = 31): Controls {
   const speed = speedOf(car);
   const { s } = toRoadCoords(car.x, car.z);
   // Pure pursuit towards a point further ahead the faster we go.
@@ -12,8 +12,8 @@ export function autopilot(car: CarState, cruise = 31): Controls {
   const targetX = lateralX(s + look, LANE_CENTRE);
   const bearing = Math.atan2(targetX - car.x, -(-(s + look) - car.z));
   const error = wrapAngle(bearing - car.heading);
-  const angle = Math.atan2(2 * SPEC.wheelbase * Math.sin(error), look);
-  const steer = clamp(angle / steeringLimit(speed), -1, 1);
+  const angle = Math.atan2(2 * spec.wheelbase * Math.sin(error), look);
+  const steer = clamp(angle / steeringLimit(spec, speed), -1, 1);
 
   // Slow for the tightest bend coming up.
   let limit = cruise;

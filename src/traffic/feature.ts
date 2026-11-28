@@ -1,6 +1,6 @@
 /** Other cars on the road: simulation, drawing, sound and contact with the player. */
 import * as THREE from 'three';
-import { speedOf, type CarState } from '../car/physics';
+import { speedOf } from '../car/physics';
 import { STEP } from '../game/simulation';
 import type { Feature, FeatureFactory, FrameContext } from '../game/feature';
 import { loadTrafficAssets } from './render/assets';
@@ -74,9 +74,9 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky }) => {
       render(frame);
       listen(frame);
     },
-    collide(car: CarState, dt: number) {
+    collide(car, dt, spec) {
       before = traffic.vehicles;
-      const hit = traffic.step(car, dt);
+      const hit = traffic.step(car, dt, spec);
       steps++;
       if (hit && hit.impact > 0) crash = Math.max(crash, hit.impact);
       return hit;

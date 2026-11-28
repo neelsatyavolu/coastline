@@ -3,8 +3,9 @@ import { NO_CONTROLS } from '../src/car/physics';
 import type { Feature } from '../src/game/feature';
 import { createSimulation } from '../src/game/simulation';
 import { toRoadCoords } from '../src/world/road';
+import { GT3 } from '../src/car/catalog/gt3';
 
-const settings = { assist: 'full', transmission: 'auto' } as const;
+const settings = { spec: GT3.spec, assist: 'full', transmission: 'auto' } as const;
 
 describe('a self-driving car that cannot move', () => {
   const blocked = (): { sim: ReturnType<typeof createSimulation>; resets: () => number } => {

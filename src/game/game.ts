@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { startAudio, type Audio } from '../audio/audio';
 import { createCameraRig, VIEWS } from '../camera/rig';
 import { speedOf } from '../car/physics';
-import { SPEC } from '../car/spec';
 import { createInput, type Action } from '../core/input';
 import { savePreferences, staysMuted, type Preferences } from '../core/settings';
 import { createPost } from '../render/post';
@@ -34,6 +33,7 @@ export function createGame(
   const post = createPost(renderer);
   const rig = createCameraRig(innerWidth / innerHeight);
   const simulation = createSimulation(60, stage.features);
+  const { spec } = stage.entry;
   const stats = new URLSearchParams(location.search).has('stats') ? element('stats') : null;
   let preferences = initial;
   let governor = createGovernor(PROFILES[preferences.quality]);
@@ -147,7 +147,7 @@ export function createGame(
       hud.announce('You have the wheel');
     }
     const events = running
-      ? simulation.advance(step, controls, preferences, auto)
+      ? simulation.advance(step, controls, { ...preferences, spec }, auto)
       : { shifts: [], impact: 0 };
     const car = simulation.view;
     const telemetry = simulation.telemetry;
@@ -166,8 +166,8 @@ export function createGame(
         stage.sky.sunDirection.x, stage.sky.sunDirection.y, stage.sky.sunDirection.z,
       ]);
     }
-    const gear = car.drivetrain.gear < 0 ? 'R' : speed < 0.4 && car.drivetrain.rpm < SPEC.idleRpm + 100 ? 'N' : String(car.drivetrain.gear);
-    const revs = car.drivetrain.rpm / SPEC.redlineRpm;
+    const gear = car.drivetrain.gear < 0 ? 'R' : speed < 0.4 && car.drivetrain.rpm < spec.idleRpm + 100 ? 'N' : String(car.drivetrain.gear);
+    const revs = car.drivetrain.rpm / spec.redlineRpm;
     stage.car.update(car, originS, step, {
       sunVisibility: shade,
       offroad: telemetry.offroad,
@@ -178,7 +178,7 @@ export function createGame(
     const renderHeight = Math.round(renderer.domElement.height * governor.scale);
     stage.effects.update(step, {
       contacts: stage.car.rearContacts, slip: telemetry.slip, offroad: telemetry.offroad, speed, velocity,
-      car, position: stage.car.root.position, impact: events.impact, scrape: running ? telemetry.scrape : 0, renderHeight,
+      car, spec, position: stage.car.root.position, impact: events.impact, scrape: running ? telemetry.scrape : 0, renderHeight,
     });
     stage.car.setCockpitView(rig.view === 'cockpit');
     if (events.recovered) {
@@ -211,7 +211,7 @@ export function createGame(
         rpm: car.drivetrain.rpm, load: telemetry.load, speed, slip: telemetry.slip,
         offroad: telemetry.offroad, scrape: telemetry.scrape, rumble: telemetry.rumble,
         interior: rig.view === 'cockpit' ? 1 : rig.view === 'hood' ? 0.25 : 0,
-        seaPan: -facing.z, redline: SPEC.redlineRpm,
+        seaPan: -facing.z, redline: spec.redlineRpm,
       });
     }
 

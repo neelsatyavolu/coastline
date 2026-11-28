@@ -1,6 +1,8 @@
 /** Loads everything that is drawn and assembles the three.js scene. */
 import * as THREE from 'three';
 import { createCarModel, type CarModel } from '../car/carModel';
+import { carById } from '../car/catalog';
+import type { CarEntry } from '../car/catalog/types';
 import { createEffects, type Effects } from '../car/effects';
 import { createLoader } from '../core/assets';
 import { installAtmosphere } from '../world/atmosphere';
@@ -22,6 +24,8 @@ export interface Stage {
   readonly props: Props;
   readonly materials: WorldMaterials;
   readonly car: CarModel;
+  /** Which car that is: its figures drive the physics. */
+  readonly entry: CarEntry;
   readonly effects: Effects;
   readonly features: readonly Feature[];
   /** Keeps the shadow map centred on the car. */
@@ -41,8 +45,9 @@ export async function createStage(
     loader.texture('sky/sky-detail.jpg', { repeat: false }),
   ]);
   const sky = createSky(renderer, hdr, detail);
+  const entry = carById('gt3');
   const [materials, props, car] = await Promise.all([
-    createWorldMaterials(loader), createProps(renderer, loader, sky.sunDirection), createCarModel(loader),
+    createWorldMaterials(loader), createProps(renderer, loader, sky.sunDirection), createCarModel(loader, entry),
   ]);
   // Pulls the asphalt a hair towards the camera so it never flickers into the verge.
   Object.assign(materials.road, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -6 });
@@ -78,7 +83,7 @@ export async function createStage(
   const centre = new THREE.Vector3();
 
   return {
-    scene, sky, ocean, world, props, materials, car, effects, features,
+    scene, sky, ocean, world, props, materials, car, entry, effects, features,
     aimSun(focus) {
       // Snapping to whole shadow texels stops shadow edges from crawling.
       const texel = (SHADOW_REACH * 2) / shadow.mapSize.x;
