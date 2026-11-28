@@ -11,6 +11,7 @@ export const MAX_COMBO = 5;
 export const COMBO_LAPSE = 6;
 export const DRIFT_PER_SECOND = 10;
 export const ESCAPE_PER_LEVEL = 500;
+export const RACE_POINTS = 1000;
 /** Allows for rounding when many small steps add up to a limit. */
 const SLACK = 1e-6;
 
@@ -52,6 +53,7 @@ const hear = ({ state, awards }: ScoreStep, event: GameEvent): ScoreStep => {
     return pay(`Drift ${event.seconds.toFixed(1)} s`, Math.round(event.seconds * DRIFT_PER_SECOND));
   }
   if (event.type === 'escaped') return pay(`Escaped level ${event.level}`, ESCAPE_PER_LEVEL * event.level);
+  if (event.type === 'race' && event.outcome === 'won') return pay('Race won', RACE_POINTS);
   return { state, awards };
 };
 

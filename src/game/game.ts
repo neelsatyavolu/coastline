@@ -64,6 +64,7 @@ export function createGame(
     for (const feature of stage.features) high = Math.max(high, feature.headroom?.(x, z) ?? 0);
     return high;
   };
+  const vehicles = () => stage.features.flatMap((feature) => feature.vehicles?.() ?? []);
   if (import.meta.env.DEV) Object.assign((window as { coastline?: object }).coastline ?? {}, { simulation, rig, mirror });
 
   const resize = (): void => {
@@ -136,6 +137,8 @@ export function createGame(
       hud.announce(muted ? 'Sound off' : 'Sound on');
     } else if (action === 'hud') {
       hud.visible = !hud.visible;
+    } else if (action === 'race') {
+      for (const feature of stage.features) feature.interact?.();
     } else if (action === 'fullscreen') {
       const request = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
       request.catch((error) => console.warn('Full screen is unavailable here.', error));
@@ -214,7 +217,7 @@ export function createGame(
       feature.update?.({
         time, dt: step, carS: s, originS, camera: rig.camera, mirror: rear, car, speed, view: rig.view,
         quality: preferences.quality, traffic: preferences.traffic, audio, renderHeight, happened, selfDriving,
-        carId: spec.id, units: preferences.units,
+        carId: spec.id, units: preferences.units, vehicles,
       });
     }
 

@@ -12,6 +12,8 @@
  * - nearMiss: see `traffic/sim/encounters.ts`.
  * - drift: see `drift.ts`. Sent when the drift ends; `angle` is in radians.
  * - bendAhead: see `bendWatch.ts`. `distance` is metres to the first turn.
+ * - speedTrap, race: see `challenges/speedTrap.ts` and `challenges/race.ts`.
+ *   Never sent for the self-driving car, bar a race it cancels.
  */
 export type GameEvent =
   | { type: 'crash'; target: 'traffic' | 'police' | 'barrier' | 'person'; speed: number; id?: number }
@@ -20,7 +22,9 @@ export type GameEvent =
   | { type: 'bendAhead'; grade: 'tight' | 'severe'; direction: -1 | 1; distance: number }
   | { type: 'wanted'; level: number }
   | { type: 'busted' }
-  | { type: 'escaped'; seconds: number; level: number };
+  | { type: 'escaped'; seconds: number; level: number }
+  | { type: 'speedTrap'; speed: number }
+  | { type: 'race'; outcome: 'won' | 'lost' | 'cancelled' };
 
 export interface EventBus {
   emit(e: GameEvent): void;

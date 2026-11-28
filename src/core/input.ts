@@ -3,7 +3,7 @@ import type { Controls } from '../car/physics';
 import { browserPad, createGamepadDriver } from './gamepad';
 
 export type Action =
-  | 'camera' | 'reset' | 'autopilot' | 'mute' | 'hud' | 'fullscreen' | 'menu'
+  | 'camera' | 'reset' | 'autopilot' | 'mute' | 'hud' | 'fullscreen' | 'menu' | 'race'
   | `view${1 | 2 | 3 | 4 | 5 | 6 | 7}`;
 
 const HELD = {
@@ -16,8 +16,12 @@ const HELD = {
 
 const PRESSED: Record<string, Action> = {
   KeyC: 'camera', KeyR: 'reset', KeyP: 'autopilot', KeyM: 'mute', KeyH: 'hud', KeyF: 'fullscreen', Escape: 'menu',
+  Enter: 'race', NumpadEnter: 'race',
   Digit1: 'view1', Digit2: 'view2', Digit3: 'view3', Digit4: 'view4', Digit5: 'view5', Digit6: 'view6', Digit7: 'view7',
 };
+
+/** Controls that Enter presses itself: it is theirs while one has the focus. */
+const PRESSABLE = 'button, a[href], input, select, textarea, summary';
 
 /** Work from any screen, the pause sheet included. */
 const ALWAYS = new Set<Action>(['menu', 'fullscreen']);
@@ -65,6 +69,7 @@ export function createInput(
     if (event.metaKey) held.clear();
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const action = PRESSED[event.code];
+    if (action === 'race' && (event.target as Partial<Element> | null)?.closest?.(PRESSABLE)) return;
     if (action && (driving || ALWAYS.has(action))) {
       if (!event.repeat) on.action(action);
       event.preventDefault();

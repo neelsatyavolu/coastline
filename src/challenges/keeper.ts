@@ -4,6 +4,7 @@
  */
 import type { CarId } from '../car/catalog/types';
 import type { GameEvent } from '../game/events';
+import { speedIn } from '../ui/hud';
 import { newlyEarned, tally } from './achievements';
 import { nextPaintUnlock } from './paints';
 import { ACHIEVEMENT_SECONDS, POPUP_SECONDS, type Popup } from './popups';
@@ -32,6 +33,15 @@ export interface Scorekeeper {
 
 const NOTHING: readonly Popup[] = [];
 
+/** What each speed trap pass read, against the car's best before this frame. */
+function trapNotes(happened: readonly GameEvent[], best: number, units: 'mph' | 'kmh'): Popup[] {
+  const words = (speed: number): string => `${speedIn(units, speed)} ${units === 'mph' ? 'mph' : 'km/h'}`;
+  return happened.flatMap((event): Popup[] => (event.type !== 'speedTrap' ? [] : [{
+    kind: 'note', title: `Speed trap ${words(event.speed)}`,
+    detail: event.speed > best ? 'Your best in this car' : `Best ${words(best)}`, left: ACHIEVEMENT_SECONDS,
+  }]));
+}
+
 export function createScorekeeper(store: ProgressStore): Scorekeeper {
   let score: ScoreState = NO_SCORE;
   let sinceSave = 0;
@@ -39,7 +49,7 @@ export function createScorekeeper(store: ProgressStore): Scorekeeper {
   return {
     get points() { return store.current.points; },
     flush: () => store.flush(),
-    step({ dt, happened, selfDriving, speed, carId }) {
+    step({ dt, happened, selfDriving, speed, carId, units }) {
       if (!(dt > 0)) {
         // Paused: the menu may be about to read what is saved.
         store.flush();
@@ -52,6 +62,7 @@ export function createScorekeeper(store: ProgressStore): Scorekeeper {
       if (selfDriving) return NOTHING;
 
       const before = store.current.points;
+      const notes = trapNotes(counted, store.current.best[`trap.${carId}`] ?? 0, units);
       const gained = awards.reduce((sum, a) => sum + a.points, 0);
       store.change((p) => ({
         ...p,
@@ -63,9 +74,9 @@ export function createScorekeeper(store: ProgressStore): Scorekeeper {
         store.change((p) => ({ ...p, achievements: [...p.achievements, ...earned.map((a) => a.id)] }));
       }
 
-      const popups: Popup[] = awards.map((a) => ({
+      const popups: Popup[] = [...notes, ...awards.map((a): Popup => ({
         kind: 'points', title: `+${a.points.toLocaleString('en-US')}`, detail: a.label, left: POPUP_SECONDS,
-      }));
+      }))];
       for (const a of earned) {
         popups.push({ kind: 'achievement', title: 'Achievement', detail: a.name, left: ACHIEVEMENT_SECONDS });
       }

@@ -79,7 +79,8 @@ export function createPopups(parent: HTMLElement): Popups {
       if (key === shown) return;
       shown = key;
       const rows = visible.map(line);
-      if (rows.length) {
+      // The total follows points won, not notes or achievements on their own.
+      if (visible.some((popup) => popup.kind === 'points')) {
         const sum = document.createElement('p');
         sum.className = 'popup-total';
         sum.textContent = `${Math.round(total).toLocaleString('en-US')} points`;

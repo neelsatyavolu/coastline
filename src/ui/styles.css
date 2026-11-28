@@ -168,6 +168,14 @@ body:has(#pause:not([hidden])) :is(#hud, .rear-mirror) { visibility: hidden; }
   display: flex; flex-direction: column; align-items: center; gap: 12px;
   width: min(300px, calc(100% - 2 * var(--edge))); text-align: center; line-height: 1.2;
 }
+.race-panel {
+  order: -1; display: flex; flex-direction: column; align-items: center; padding: 8px 16px;
+  background: rgb(7 19 24 / 80%); border-radius: 6px; box-shadow: inset 0 0 0 2px var(--line); text-shadow: none;
+}
+.race-panel strong { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.race-panel span { font-size: 15px; font-weight: 500; color: var(--haze); font-variant-numeric: tabular-nums; }
+.race-panel span:empty { display: none; }
+.race-panel.big strong { font-size: 56px; line-height: 1; min-width: 2em; }
 .popups { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .popup { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; column-gap: 8px; }
 .popup strong { font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--line); }

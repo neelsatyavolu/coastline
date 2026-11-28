@@ -45,6 +45,12 @@ export function tally(stats: Stats, happened: readonly GameEvent[], { speed, dt,
     } else if (event.type === 'escaped') {
       add('escape.count', 1);
       high('escape.level', event.level);
+    } else if (event.type === 'speedTrap') {
+      add('traps.count', 1);
+      high(`trap.${carId}`, event.speed);
+    } else if (event.type === 'race' && event.outcome !== 'cancelled') {
+      add('race.count', 1);
+      if (event.outcome === 'won') add('race.wins', 1);
     }
   }
   if (speed > MOVING && dt > 0) {
@@ -82,6 +88,7 @@ const reach = (
 
 const DEGREE = Math.PI / 180;
 const topSpeed = (stats: Stats): number => bestOf(stats, 'speed.');
+const fastestTrap = (stats: Stats): number => bestOf(stats, 'trap.');
 
 export const ACHIEVEMENTS: readonly Achievement[] = [
   reach('near-1', 'Close call', 'Make a near miss', 1, 'near.count'),
@@ -104,6 +111,11 @@ export const ACHIEVEMENTS: readonly Achievement[] = [
   reach('points-10k', 'Ten thousand', 'Earn 10,000 points', 10_000, (_, points) => points),
   reach('points-50k', 'Coast legend', 'Earn 50,000 points', 50_000, (_, points) => points),
   reach('cars-5', 'Test driver', 'Drive five different cars', 5, carsTried),
+  reach('trap-1', 'On camera', 'Pass a speed trap', 1, 'traps.count'),
+  reach('trap-100', 'Triple figures', 'Pass a speed trap at 100 mph (161 km/h)', 44.7, fastestTrap),
+  reach('trap-170', 'Flying', 'Pass a speed trap at 170 mph (274 km/h)', 76, fastestTrap),
+  reach('race-1', 'First across', 'Win a race', 1, 'race.wins'),
+  reach('race-5', 'Local legend', 'Win five races', 5, 'race.wins'),
 ];
 
 const done = (achievement: Achievement, progress: Progress): boolean =>
@@ -153,5 +165,20 @@ export function bestFigures({ best }: Progress, units: 'mph' | 'kmh'): readonly 
     { label: 'Longest drift', value: `${(best['drift.longest'] ?? 0).toFixed(1)} s` },
     { label: 'Police escapes', value: count('escape.count') },
     { label: 'Highest level escaped', value: count('escape.level') },
+    { label: 'Fastest speed trap', value: speed(fastestTrap(best)) },
+    { label: 'Races won', value: count('race.wins') },
   ];
 }
+
+export interface CarRecords {
+  /** Fastest it has been driven and fastest through a speed trap, m/s; 0 for never. */
+  readonly topSpeed: number;
+  readonly trap: number;
+  /** Metres driven in it. */
+  readonly driven: number;
+}
+
+/** One car's records, for the garage. */
+export const carRecords = ({ best }: Progress, carId: CarId): CarRecords => ({
+  topSpeed: best[`speed.${carId}`] ?? 0, trap: best[`trap.${carId}`] ?? 0, driven: best[`driven.${carId}`] ?? 0,
+});
