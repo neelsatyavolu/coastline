@@ -28,3 +28,10 @@ describe('the resolution governor', () => {
     expect(governor.scale).toBe(1);
   });
 });
+
+describe('the lightest profile', () => {
+  it('still smooths edges, while drawing far fewer pixels than the others', () => {
+    expect(PROFILES.low.samples).toBeGreaterThanOrEqual(4);
+    expect(PROFILES.low.maxScale).toBeLessThanOrEqual(0.7);
+  });
+});
