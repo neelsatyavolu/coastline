@@ -183,6 +183,8 @@ body:has(#pause:not([hidden])) :is(#hud, .rear-mirror) { visibility: hidden; }
   :root { --mirror: min(240px, 60vw); }
   /* The mirror hangs under the menu button's row. */
   .rear-mirror { top: calc(var(--edge) + 44px); }
+  /* Too narrow to share the top row with the menu button. */
+  .bend-callout { top: calc(var(--edge) + 44px); }
   body.mirrored .bend-callout { top: calc(var(--edge) + var(--mirror) / 4 + 62px); }
   body.mirrored .hud-top { flex-direction: row; align-items: center; gap: 16px; }
   .minimap { bottom: calc(var(--edge) + 68px); width: 60px; height: clamp(110px, 28vh, 240px); }

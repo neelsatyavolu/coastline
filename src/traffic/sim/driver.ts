@@ -1,7 +1,7 @@
 /** How one driver moves: car following, bends, keeping to the lane and recovery. */
 import { landLimit } from '../../car/barriers';
 import { clamp, damp, wrapAngle } from '../../core/math';
-import { bendNear, safeSpeed } from '../../world/bends';
+import { bendLimit } from '../../world/bendSpeed';
 import { barrierSea } from '../../world/lanes';
 import { roadCurvature } from '../../world/road';
 import { specOf } from '../specs';
@@ -16,6 +16,12 @@ const MIN_GAP = 3;
 const PLAYER_BERTH = 8;
 const HEADWAY = 1.35;
 const COMFORT_BRAKE = 3;
+/** Braking per m/s over the speed a driver wants, 1/s. */
+const OVER_SPEED = 3;
+/** Share of its usual cornering a driver accepts in a sharp bend. */
+const SHARP_SHARE = 0.5;
+/** Sideways acceleration nobody exceeds there, m/s²: about 1.2 times the advisory sign. */
+const SHARP_MOST = 2.5;
 export const HARD_BRAKE = 9;
 /** Where on the shoulder a driver waits, and how slowly, while being passed. */
 const TURNOUT = 2.55;
@@ -59,9 +65,9 @@ export function bendSpeed(car: Vehicle): number {
     const bend = Math.abs(roadCurvature(car.s + car.dir * ahead));
     limit = Math.min(limit, Math.sqrt(cornering / Math.max(bend, 0.0004) + ahead * 3.5));
   }
-  // Sharp bends are slowed for from further off, at a comfortable rate.
-  if (bendNear(car.s, 400)) limit = Math.min(limit, safeSpeed(car.s, car.dir, COMFORT_BRAKE));
-  return limit;
+  // Sharp bends are slowed for from further off, at a comfortable rate and well
+  // inside what the vehicle could do, near the advisory speed on the signs.
+  return Math.min(limit, bendLimit(car.s, car.dir, Math.min(cornering * SHARP_SHARE, SHARP_MOST), COMFORT_BRAKE));
 }
 
 /** The nearest thing ahead that shares this driver's strip of road. */
@@ -140,6 +146,8 @@ export function drive(car: Vehicle, others: readonly Vehicle[], player: Player |
   const waiting = pulledOver({ held });
   const wanted = waiting ? Math.min(TURNOUT_SPEED, bendSpeed(car)) : bendSpeed(car);
   let accel = idm(car.v, wanted, leader?.gap ?? Infinity, leader?.speed ?? 0, spec.accel);
+  // The model alone eases off too gently to follow a falling limit into a bend.
+  if (car.v > wanted) accel = Math.min(accel, Math.max(-HARD_BRAKE, (wanted - car.v) * OVER_SPEED));
   // Easing off for the turnout is gentle, never an emergency stop.
   if (waiting && !leader) accel = Math.max(accel, -2.6);
   if (headOn && leader.gap < 90) accel = Math.min(accel, -clamp((car.v * car.v) / Math.max(leader.gap, 4), 1, HARD_BRAKE));

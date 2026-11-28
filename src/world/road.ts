@@ -58,14 +58,47 @@ export interface RoadCoords {
   readonly u: number;
 }
 
+/**
+ * Offsets are measured square to the road, so near it a metre of `u` spans
+ * 1 / cos(heading) metres of X. Far out that stretch would drag distant land
+ * hundreds of metres sideways wherever the road swings, so beyond STRETCH_FULL
+ * it eases off, and past STRETCH_NONE a metre of `u` is a metre of X.
+ */
+export const STRETCH_FULL = 60;
+export const STRETCH_NONE = 160;
+const EASE = STRETCH_NONE - STRETCH_FULL;
+
+/** X distance from the road's centre line of offset `u` where the stretch is `h`. */
+function stretched(u: number, h: number): number {
+  const a = Math.abs(u);
+  if (a <= STRETCH_FULL) return u * h;
+  const t = Math.min(a, STRETCH_NONE) - STRETCH_FULL;
+  const eased = h * STRETCH_FULL + h * t + ((1 - h) * t * t) / (2 * EASE);
+  return Math.sign(u) * (eased + Math.max(0, a - STRETCH_NONE));
+}
+
+/** The inverse of `stretched`. */
+function unstretched(dx: number, h: number): number {
+  const a = Math.abs(dx);
+  const full = h * STRETCH_FULL;
+  if (a <= full) return dx / h;
+  const none = full + ((h + 1) / 2) * EASE;
+  if (a >= none) return Math.sign(dx) * (STRETCH_NONE + a - none);
+  // Solve ((1 - h) / 2E) t² + h t = a - full for t in [0, E].
+  const q = (1 - h) / (2 * EASE);
+  const c = a - full;
+  // The root written so it stays exact as q goes to 0.
+  const t = (2 * c) / (h + Math.sqrt(Math.max(0, h * h + 4 * q * c)));
+  return Math.sign(dx) * (STRETCH_FULL + t);
+}
+
 export function toRoadCoords(x: number, z: number): RoadCoords {
   const s = -z;
-  const slope = roadSlopeX(s);
-  return { s, u: (x - roadX(s)) / Math.hypot(1, slope) };
+  return { s, u: unstretched(x - roadX(s), Math.hypot(1, roadSlopeX(s))) };
 }
 
 /** World X of the point `u` metres to the side of the road at distance `s`. */
-export const lateralX = (s: number, u: number): number => roadX(s) + u * Math.hypot(1, roadSlopeX(s));
+export const lateralX = (s: number, u: number): number => roadX(s) + stretched(u, Math.hypot(1, roadSlopeX(s)));
 
 /**
  * Outward crown plus banking into bends, so corners look and feel carved. Takes

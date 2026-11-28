@@ -1,6 +1,7 @@
 /** Where new traffic appears: always out of sight, never on top of anyone. */
 import { randomStream } from '../../core/noise';
 import { VEHICLES, specOf } from '../specs';
+import { bendSpeed } from './driver';
 import { LANE, type Direction, type Player, type TrafficLevel, type Vehicle } from './state';
 
 /** Vehicles per kilometre of each lane. */
@@ -56,6 +57,9 @@ export function createVehicle(
   };
 }
 
+/** A new vehicle already going no faster than the road ahead allows. */
+const settled = (car: Vehicle): Vehicle => ({ ...car, v: Math.min(car.v, bendSpeed(car)) });
+
 /** True if a vehicle at `s` keeps a safe distance from everything in that lane. */
 export function hasRoom(cars: readonly Vehicle[], dir: Direction, s: number, room: number): boolean {
   return cars.every((c) => c.u * dir < -0.6 || Math.abs(c.s - s) > room);
@@ -81,7 +85,7 @@ export function populate(
       // Nobody starts behind a standing player: they would only queue up.
       if (dir > 0 && offset < 0 && player.vs < 8) continue;
       if (!hasRoom(cars, dir, s, 32)) continue;
-      cars = [...cars, createVehicle(id++, dir, s, random, cars)];
+      cars = [...cars, settled(createVehicle(id++, dir, s, random, cars))];
     }
   }
   return cars;
@@ -102,7 +106,7 @@ export function replenish(
     const u = fresh.u;
     if (Math.abs(offset) < ALWAYS_HIDDEN && !hidden(s, u)) continue;
     if (!hasRoom(cars, dir, s, 55)) continue;
-    return { ...fresh, s };
+    return settled({ ...fresh, s });
   }
   return null;
 }
