@@ -202,14 +202,19 @@ export interface BusPair {
 
 export type BusBuffers = Readonly<Record<BusId, BusPair>>;
 
-/** Optional pluggable DSP module rendered inside SoundGraph (attached by S2/S4/S5). */
+/**
+ * Optional pluggable DSP module rendered inside SoundGraph (attached by S2/S4/S5).
+ * Note: SoundGraph reuses a single mutable `AudioFrame` and `ListenerState` backing store
+ * across frames for zero-allocation steady-state execution; modules should read scalar fields
+ * immediately rather than retaining object references across frames.
+ */
 export interface SoundModule {
   setCar?(id: CarId): void;
   setFrame?(frame: AudioFrame): void;
   setTraffic?(voices: readonly TrafficAudioVoice[]): void;
   setPolice?(state: PoliceAudioState): void;
   handleEvent?(event: AudioEvent): void;
-  render(buses: BusBuffers, frame: AudioFrame, count: number): void;
+  render(buses: BusBuffers, frame: AudioFrame, count: number, listener?: ListenerState): void;
 }
 
 export function defaultAudioFrame(): AudioFrame {

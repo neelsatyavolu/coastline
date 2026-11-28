@@ -1,68 +1,92 @@
-/** Unified pure-TS 7-bus SoundGraph, SidechainDucker, and TruePeakLimiter. */
+/** Unified pure-TS 7-bus SoundGraph, block-level SidechainDucker, and 4x FIR TruePeakLimiter. */
 
 import {
-  clamp,
+  besselI0,
   clamp01,
   dbToGain,
-  EnvelopeFollower,
-  lerp,
+  finiteOr,
+  flushDenormal,
+  isSubnormalNumber,
   SmoothedBiquad,
 } from '../dsp/primitives';
 import { CabinResonator, SpaceReverb } from '../dsp/reverb';
-import { ListenerTracker } from '../dsp/spatial';
+import { ListenerTracker, SpatialProcessor } from '../dsp/spatial';
 import { SamplePlayer } from '../samples/player';
 import {
   defaultAudioFrame,
   type AudioEvent,
   type AudioFrame,
   type BusId,
+  type CameraView,
   type CarId,
+  type ConditionsId,
+  type ListenerState,
   type PoliceAudioState,
   type SoundModule,
   type TrafficAudioVoice,
+  type Vec3,
 } from '../types';
 
 const LN10_OVER_20 = Math.LN10 / 20;
 const LIMITER_THRESHOLD = dbToGain(-1.5); // ~0.8414
 const LIMITER_CEILING = 0.891; // -1.0 dBTP
-const LOOKAHEAD_SAMPLES = 4;
+const COCKPIT_ISO_GAIN = dbToGain(-9);
+const PHOTO_FLOOR = dbToGain(-12);
+const TP_TAPS = 16;
+const TP_RING = 16;
+const TP_MASK = TP_RING - 1;
+const ZERO_VEC3: Vec3 = new Float64Array(3) as unknown as Vec3;
+const ALL_BUSES: readonly BusId[] = ['engine', 'chassis', 'impact', 'world', 'ambience', 'ui', 'radio'];
 
-const ALL_BUSES: readonly BusId[] = [
-  'engine',
-  'chassis',
-  'impact',
-  'world',
-  'ambience',
-  'ui',
-  'radio',
-];
+function san(v: number, lo: number, hi: number, def: number): number {
+  return v - v === 0 ? (v < lo ? lo : v > hi ? hi : v) : def;
+}
+
+function syncVec3F64(dst: Float64Array, src: Vec3, dx: number, dy: number, dz: number): boolean {
+  const x = src[0] - src[0] === 0 ? src[0] : dx;
+  const y = src[1] - src[1] === 0 ? src[1] : dy;
+  const z = src[2] - src[2] === 0 ? src[2] : dz;
+  if (dst[0] === x && dst[1] === y && dst[2] === z) return false;
+  dst[0] = x; dst[1] = y; dst[2] = z;
+  return true;
+}
+
+function buildPhaseTaps(frac: number): Float64Array {
+  const taps = new Float64Array(TP_TAPS);
+  const half = TP_TAPS / 2;
+  const beta = 4.5;
+  const denom = besselI0(beta);
+  let sum = 0;
+  for (let k = 0; k < TP_TAPS; k++) {
+    const d = k - (half - 1 + frac);
+    const sinc = Math.abs(d) < 1e-9 ? 1 : Math.sin(Math.PI * d) / (Math.PI * d);
+    const norm = d / half;
+    const win = Math.abs(norm) >= 1 ? 0 : besselI0(beta * Math.sqrt(1 - norm * norm)) / denom;
+    taps[k] = sinc * win;
+    sum += taps[k]!;
+  }
+  for (let k = 0; k < TP_TAPS; k++) taps[k] = taps[k]! / sum;
+  return taps;
+}
+
+const TP_PHASE_1 = buildPhaseTaps(0.25);
+const TP_PHASE_2 = buildPhaseTaps(0.5);
+const TP_PHASE_3 = buildPhaseTaps(0.75);
 
 /**
- * Pure-TS lookahead true-peak limiter:
- * 4-sample lookahead, 2x inter-sample Catmull-Rom peak detect, -1.5 dBFS threshold,
- * 1 ms attack / 60 ms release, hard clamp ±0.891 (-1.0 dBTP).
+ * Pure-TS lookahead true-peak limiter: 4x polyphase 16-tap Kaiser-sinc FIR peak detector (flat to 19 kHz),
+ * aligned 16-sample lookahead window, -1.5 dBFS threshold, instant lookahead gain drop / 60 ms release, ±0.891 clamp.
  */
 export class TruePeakLimiter {
-  private readonly bufL = new Float32Array(LOOKAHEAD_SAMPLES);
-  private readonly bufR = new Float32Array(LOOKAHEAD_SAMPLES);
-  private readonly peakRing = new Float32Array(LOOKAHEAD_SAMPLES);
+  private readonly bufL = new Float32Array(TP_RING);
+  private readonly bufR = new Float32Array(TP_RING);
+  private readonly peakRing = new Float32Array(TP_RING);
+  private readonly gainBox = new Float64Array(1);
   private idx = 0;
-
-  // 4-sample history per channel for 2x Catmull-Rom midpoint peak estimate
-  private l0 = 0;
-  private l1 = 0;
-  private l2 = 0;
-  private r0 = 0;
-  private r1 = 0;
-  private r2 = 0;
-
-  private gain = 1;
-  private readonly atkCoeff: number;
   private readonly relCoeff: number;
 
   constructor(sampleRate: number) {
-    // Fast attack within lookahead window (< 1 ms) and smooth 60 ms release
-    this.atkCoeff = 1 - Math.exp(-4 / (0.001 * sampleRate));
+    this.gainBox[0] = 1;
     this.relCoeff = 1 - Math.exp(-1 / (0.06 * sampleRate));
   }
 
@@ -71,175 +95,174 @@ export class TruePeakLimiter {
     this.bufR.fill(0);
     this.peakRing.fill(0);
     this.idx = 0;
-    this.l0 = this.l1 = this.l2 = 0;
-    this.r0 = this.r1 = this.r2 = 0;
-    this.gain = 1;
+    this.gainBox[0] = 1;
+  }
+
+  processBlock(inL: Float32Array, inR: Float32Array, outL: Float32Array, outR: Float32Array, count = inL.length): void {
+    const bufL = this.bufL, bufR = this.bufR, peakRing = this.peakRing;
+    const rel = this.relCoeff;
+    const p1 = TP_PHASE_1, p2 = TP_PHASE_2, p3 = TP_PHASE_3;
+    let idx = this.idx;
+    const g0 = this.gainBox[0]!;
+    let gain = g0 - g0 === 0 ? g0 : 1;
+
+    for (let i = 0; i < count; i++) {
+      const rL = inL[i]!, rR = inR[i]!;
+      const xL = rL - rL === 0 ? rL : 0;
+      const xR = rR - rR === 0 ? rR : 0;
+      const delL = bufL[idx]!, delR = bufR[idx]!, oldSlotPeak = peakRing[idx]!;
+      bufL[idx] = xL;
+      bufR[idx] = xR;
+
+      let lP1 = 0, lP2 = 0, lP3 = 0, rP1 = 0, rP2 = 0, rP3 = 0;
+      for (let k = 0; k < TP_TAPS; k++) {
+        const ringIdx = (idx + 1 + k) & TP_MASK;
+        const lv = bufL[ringIdx]!, rv = bufR[ringIdx]!;
+        const c1 = p1[k]!, c2 = p2[k]!, c3 = p3[k]!;
+        lP1 += lv * c1; lP2 += lv * c2; lP3 += lv * c3;
+        rP1 += rv * c1; rP2 += rv * c2; rP3 += rv * c3;
+      }
+
+      const centerIdx = (idx + 8) & TP_MASK;
+      const mA = Math.max(Math.max(Math.abs(xL), Math.abs(xR)), Math.max(Math.abs(bufL[centerIdx]!), Math.abs(bufR[centerIdx]!)));
+      const mL = Math.max(Math.abs(lP1), Math.max(Math.abs(lP2), Math.abs(lP3)));
+      const mR = Math.max(Math.abs(rP1), Math.max(Math.abs(rP2), Math.abs(rP3)));
+      const sp = Math.max(mA, Math.max(mL, mR));
+
+      peakRing[idx] = sp;
+      idx = (idx + 1) & TP_MASK;
+
+      let winPeak = oldSlotPeak;
+      for (let k = 0; k < TP_RING; k++) {
+        const pk = peakRing[k]!;
+        if (pk > winPeak) winPeak = pk;
+      }
+
+      const targetGain = winPeak > LIMITER_THRESHOLD ? LIMITER_THRESHOLD / winPeak : 1;
+      if (targetGain < gain) {
+        gain = targetGain;
+      } else {
+        gain += (targetGain - gain) * rel;
+      }
+
+      outL[i] = Math.max(-LIMITER_CEILING, Math.min(LIMITER_CEILING, delL * gain));
+      outR[i] = Math.max(-LIMITER_CEILING, Math.min(LIMITER_CEILING, delR * gain));
+    }
+    this.idx = idx;
+    this.gainBox[0] = gain;
+  }
+}
+
+const DUCK_TIMES: readonly (readonly [number, number])[] = [
+  [0.002, 0.04], [0.005, 0.05], [0.01, 0.28], [0.01, 0.28], [0.015, 0.6],
+  [0.08, 0.5], [0.08, 0.5], [0.03, 0.35], [0.03, 0.35], [0.15, 0.4],
+];
+
+/** Pure-TS block-level dB sidechain ducker with flat Float64Array state and zero per-sample calls. */
+export class SidechainDucker {
+  private readonly env = new Float64Array(10);
+  private readonly atk = new Float64Array(10);
+  private readonly rel = new Float64Array(10);
+  private readonly gains = new Float64Array(3);
+
+  constructor(sampleRate: number) {
+    this.gains.fill(1);
+    for (let i = 0; i < 10; i++) {
+      const [a, r] = DUCK_TIMES[i]!;
+      this.atk[i] = a > 0 ? 1 - Math.exp(-3 / (a * sampleRate)) : 1;
+      this.rel[i] = r > 0 ? 1 - Math.exp(-3 / (r * sampleRate)) : 1;
+    }
+  }
+
+  get engineGain(): number { return this.gains[0]!; }
+  get ambienceGain(): number { return this.gains[1]!; }
+  get radioGain(): number { return this.gains[2]!; }
+
+  reset(): void {
+    this.env.fill(0);
+    this.gains.fill(1);
+  }
+
+  hasSubnormalState(): boolean {
+    for (let i = 0; i < 10; i++) if (isSubnormalNumber(this.env[i]!)) return true;
+    return false;
   }
 
   processBlock(
-    inL: Float32Array,
-    inR: Float32Array,
-    outL: Float32Array,
-    outR: Float32Array,
+    impL: Float32Array, impR: Float32Array, uiL: Float32Array, uiR: Float32Array,
+    sirenBuf: Float64Array, sirenIdx: number, speedBuf: Float64Array, speedIdx: number,
+    count: number,
+    outEng: Float32Array, outAmb: Float32Array, outRad: Float32Array,
   ): void {
-    const n = inL.length;
-    const bufL = this.bufL;
-    const bufR = this.bufR;
-    const peakRing = this.peakRing;
-    const atk = this.atkCoeff;
-    const rel = this.relCoeff;
+    const rawSir = sirenBuf[sirenIdx]!;
+    const sir = rawSir - rawSir === 0 && rawSir > 0.5 ? 1 : 0;
+    const rawSpd = speedBuf[speedIdx]!;
+    const safeSpd = rawSpd - rawSpd === 0 ? rawSpd : 0;
+    const normSpd = (safeSpd - 35) / 55;
+    const spd = (normSpd < 0 ? 0 : normSpd > 1 ? 1 : normSpd) * 14.0;
+    const t5 = sir * 6.0, t6 = sir * 4.0;
+    const atk = this.atk, rel = this.rel;
+    let e0 = this.env[0]!, e1 = this.env[1]!, e2 = this.env[2]!, e3 = this.env[3]!, e4 = this.env[4]!;
+    let e5 = this.env[5]!, e6 = this.env[6]!, e7 = this.env[7]!, e8 = this.env[8]!, e9 = this.env[9]!;
+    const a0 = atk[0]!, r0 = rel[0]!, a1 = atk[1]!, r1 = rel[1]!, a2 = atk[2]!, r2 = rel[2]!;
+    const a3 = atk[3]!, r3 = rel[3]!, a4 = atk[4]!, r4 = rel[4]!, a5 = atk[5]!, r5 = rel[5]!;
+    const a6 = atk[6]!, r6 = rel[6]!, a7 = atk[7]!, r7 = rel[7]!, a8 = atk[8]!, r8 = rel[8]!, a9 = atk[9]!, r9 = rel[9]!;
 
-    for (let i = 0; i < n; i++) {
-      const xL = Number.isFinite(inL[i]!) ? inL[i]! : 0;
-      const xR = Number.isFinite(inR[i]!) ? inR[i]! : 0;
+    for (let i = 0; i < count; i++) {
+      const aIL = Math.abs(impL[i]!), aIR = Math.abs(impR[i]!), imp = aIL > aIR ? aIL : aIR;
+      const aUL = Math.abs(uiL[i]!), aUR = Math.abs(uiR[i]!), ui = aUL > aUR ? aUL : aUR;
+      e0 += (imp - e0) * (imp > e0 ? a0 : r0);
+      e1 += (ui - e1) * (ui > e1 ? a1 : r1);
+      const impAct = e0 > 0.2512 ? 1 : 0;
+      const uiAct = e1 > 0.0158 ? 1 : 0;
+      const t2 = impAct * 4.0, t3 = impAct * 8.0, t4 = impAct * 10.0, t7 = uiAct * 6.0, t8 = uiAct * 2.5;
+      e2 += (t2 - e2) * (t2 > e2 ? a2 : r2);
+      e3 += (t3 - e3) * (t3 > e3 ? a3 : r3);
+      e4 += (t4 - e4) * (t4 > e4 ? a4 : r4);
+      e5 += (t5 - e5) * (t5 > e5 ? a5 : r5);
+      e6 += (t6 - e6) * (t6 > e6 ? a6 : r6);
+      e7 += (t7 - e7) * (t7 > e7 ? a7 : r7);
+      e8 += (t8 - e8) * (t8 > e8 ? a8 : r8);
+      e9 += (spd - e9) * (spd > e9 ? a9 : r9);
+      const engDb = e2 + e8, ambDb = e3 + e6 + e9, radDb = e4 + e5 + e7;
+      outEng[i] = engDb > 1e-4 ? Math.exp(-(engDb > 24 ? 24 : engDb) * LN10_OVER_20) : 1;
+      outAmb[i] = ambDb > 1e-4 ? Math.exp(-(ambDb > 24 ? 24 : ambDb) * LN10_OVER_20) : 1;
+      outRad[i] = radDb > 1e-4 ? Math.exp(-(radDb > 24 ? 24 : radDb) * LN10_OVER_20) : 1;
+    }
 
-      // 2x inter-sample peak via 4-point Catmull-Rom midpoint between x1 and x2
-      const midL = (-this.l0 + 9 * this.l1 + 9 * this.l2 - xL) * 0.0625;
-      const midR = (-this.r0 + 9 * this.r1 + 9 * this.r2 - xR) * 0.0625;
-      this.l0 = this.l1;
-      this.l1 = this.l2;
-      this.l2 = xL;
-      this.r0 = this.r1;
-      this.r1 = this.r2;
-      this.r2 = xR;
-
-      const absL = Math.abs(xL);
-      const absR = Math.abs(xR);
-      const absMidL = Math.abs(midL);
-      const absMidR = Math.abs(midR);
-      let samplePeak = absL > absR ? absL : absR;
-      if (absMidL > samplePeak) samplePeak = absMidL;
-      if (absMidR > samplePeak) samplePeak = absMidR;
-
-      // Read delayed sample (4 samples ago) before overwriting slot
-      const slot = this.idx;
-      const delL = bufL[slot]!;
-      const delR = bufR[slot]!;
-
-      bufL[slot] = xL;
-      bufR[slot] = xR;
-      peakRing[slot] = samplePeak;
-      this.idx = (slot + 1) & 3;
-
-      // Lookahead window max peak across all 4 slots
-      let winPeak = peakRing[0]!;
-      if (peakRing[1]! > winPeak) winPeak = peakRing[1]!;
-      if (peakRing[2]! > winPeak) winPeak = peakRing[2]!;
-      if (peakRing[3]! > winPeak) winPeak = peakRing[3]!;
-
-      const targetGain = winPeak > LIMITER_THRESHOLD ? LIMITER_THRESHOLD / winPeak : 1;
-      if (targetGain < this.gain) {
-        // Immediate catch if lookahead peak would breach ceiling, otherwise smooth fast attack
-        const nextGain = this.gain + (targetGain - this.gain) * atk;
-        const maxSafe = winPeak > 1e-6 ? LIMITER_CEILING / winPeak : 1;
-        this.gain = nextGain < maxSafe ? nextGain : maxSafe;
-      } else {
-        this.gain += (targetGain - this.gain) * rel;
-      }
-
-      const g = this.gain;
-      outL[i] = clamp(delL * g, -LIMITER_CEILING, LIMITER_CEILING);
-      outR[i] = clamp(delR * g, -LIMITER_CEILING, LIMITER_CEILING);
+    this.env[0] = flushDenormal(e0); this.env[1] = flushDenormal(e1);
+    this.env[2] = flushDenormal(e2); this.env[3] = flushDenormal(e3);
+    this.env[4] = flushDenormal(e4); this.env[5] = flushDenormal(e5);
+    this.env[6] = flushDenormal(e6); this.env[7] = flushDenormal(e7);
+    this.env[8] = flushDenormal(e8); this.env[9] = flushDenormal(e9);
+    if (count > 0) {
+      this.gains[0] = outEng[count - 1]!;
+      this.gains[1] = outAmb[count - 1]!;
+      this.gains[2] = outRad[count - 1]!;
     }
   }
 }
 
-/**
- * Pure-TS dB sidechain ducker driving bus attenuations from ImpactBus, PoliceSiren,
- * UiCueBus, and high-speed aerodynamic wind.
- */
-export class SidechainDucker {
-  private readonly impactDetect: EnvelopeFollower;
-  private readonly uiDetect: EnvelopeFollower;
+// Flat Float64Array backing sanitized AudioFrame scalar fields (zero HeapNumber writes on dynamic setFrame)
+const F_DT = 0;
+const F_RPM = 1; const F_LOAD = 2; const F_BRAKE = 3; const F_ESPD = 4; const F_GEAR = 5; const F_REDLINE = 6;
+const F_CSPD = 7; const F_SLIP = 8; const F_OFFROAD = 9; const F_SCRAPE = 10; const F_RADDMG = 11; const F_WET = 12;
+const F_WALLS = 13; const F_TUNNEL = 14; const F_TOWN = 15; const F_SEAPAN = 16;
 
-  // Individual ducking envelopes (in positive dB of reduction)
-  private readonly impactToEngine: EnvelopeFollower;
-  private readonly impactToAmbience: EnvelopeFollower;
-  private readonly impactToRadio: EnvelopeFollower;
-
-  private readonly sirenToRadio: EnvelopeFollower;
-  private readonly sirenToAmbience: EnvelopeFollower;
-
-  private readonly uiToRadio: EnvelopeFollower;
-  private readonly uiToEngine: EnvelopeFollower;
-
-  private readonly speedToAmbience: EnvelopeFollower;
-
-  // Scratch output gains per sample (updated in-place, zero allocation)
-  engineGain = 1;
-  ambienceGain = 1;
-  radioGain = 1;
-
-  constructor(sampleRate: number) {
-    this.impactDetect = new EnvelopeFollower(sampleRate, 0.002, 0.04);
-    this.uiDetect = new EnvelopeFollower(sampleRate, 0.005, 0.05);
-
-    this.impactToEngine = new EnvelopeFollower(sampleRate, 0.01, 0.28);
-    this.impactToAmbience = new EnvelopeFollower(sampleRate, 0.01, 0.28);
-    this.impactToRadio = new EnvelopeFollower(sampleRate, 0.015, 0.6);
-
-    this.sirenToRadio = new EnvelopeFollower(sampleRate, 0.08, 0.5);
-    this.sirenToAmbience = new EnvelopeFollower(sampleRate, 0.08, 0.5);
-
-    this.uiToRadio = new EnvelopeFollower(sampleRate, 0.03, 0.35);
-    this.uiToEngine = new EnvelopeFollower(sampleRate, 0.03, 0.35);
-
-    this.speedToAmbience = new EnvelopeFollower(sampleRate, 0.15, 0.4);
-  }
-
-  reset(): void {
-    this.impactDetect.reset();
-    this.uiDetect.reset();
-    this.impactToEngine.reset();
-    this.impactToAmbience.reset();
-    this.impactToRadio.reset();
-    this.sirenToRadio.reset();
-    this.sirenToAmbience.reset();
-    this.uiToRadio.reset();
-    this.uiToEngine.reset();
-    this.speedToAmbience.reset();
-    this.engineGain = 1;
-    this.ambienceGain = 1;
-    this.radioGain = 1;
-  }
-
-  step(impactAbs: number, uiAbs: number, sirenProx: number, speedMps: number): void {
-    const impEnv = this.impactDetect.step(impactAbs);
-    const uiEnv = this.uiDetect.step(uiAbs);
-
-    // ImpactBus > -12 dBFS (0.2512) triggers -4 / -8 / -10 dB duck
-    const impActive = impEnv > 0.2512 ? 1 : 0;
-    const dImpEng = this.impactToEngine.step(impActive * 4.0);
-    const dImpAmb = this.impactToAmbience.step(impActive * 8.0);
-    const dImpRad = this.impactToRadio.step(impActive * 10.0);
-
-    // PoliceSiren proximity > 0.5 triggers -6 / -4 dB duck
-    const sirenActive = sirenProx > 0.5 ? 1 : 0;
-    const dSirRad = this.sirenToRadio.step(sirenActive * 6.0);
-    const dSirAmb = this.sirenToAmbience.step(sirenActive * 4.0);
-
-    // UiCueBus active (> -36 dBFS ~ 0.0158) triggers -6 / -2.5 dB duck
-    const uiActive = uiEnv > 0.0158 ? 1 : 0;
-    const dUiRad = this.uiToRadio.step(uiActive * 6.0);
-    const dUiEng = this.uiToEngine.step(uiActive * 2.5);
-
-    // Speed > 35 m/s fades AmbienceBus down to -14 dB by 90 m/s
-    const speedNorm = clamp01((speedMps - 35) / 55);
-    const dSpdAmb = this.speedToAmbience.step(speedNorm * 14.0);
-
-    const engDuckDb = Math.min(24, dImpEng + dUiEng);
-    const ambDuckDb = Math.min(24, dImpAmb + dSirAmb + dSpdAmb);
-    const radDuckDb = Math.min(24, dImpRad + dSirRad + dUiRad);
-
-    this.engineGain = engDuckDb > 1e-4 ? Math.exp(-engDuckDb * LN10_OVER_20) : 1;
-    this.ambienceGain = ambDuckDb > 1e-4 ? Math.exp(-ambDuckDb * LN10_OVER_20) : 1;
-    this.radioGain = radDuckDb > 1e-4 ? Math.exp(-radDuckDb * LN10_OVER_20) : 1;
-  }
-}
+// Float64Array indices for SoundGraph scalar mix state (zero boxing)
+const G_COCKPIT = 0;
+const G_TCOCKPIT = 1;
+const G_PHOTO = 2;
+const G_TPHOTO = 3;
+const G_TUNAMB = 4;
+const G_TTUNAMB = 5;
+const G_CINEMA = 6;
+const G_TCINEMA = 7;
+const G_SIREN = 8;
 
 /**
  * Unified 7-bus pure-TS SoundGraph running identically in AudioWorkletNode and OfflineRenderer.
- * Zero steady-state allocations per render quantum.
+ * Zero steady-state allocations per render quantum or dynamic setFrame call.
  */
 export class SoundGraph {
   readonly sampleRate: number;
@@ -251,243 +274,369 @@ export class SoundGraph {
   readonly listenerTracker = new ListenerTracker();
 
   private readonly buses: Record<BusId, { left: Float32Array; right: Float32Array }>;
-  private readonly pendingInject: Record<BusId, { left: Float32Array; right: Float32Array; dirty: boolean }>;
+  private readonly busList: Array<{ left: Float32Array; right: Float32Array }> = [];
+  private readonly pendingInject: Array<{ left: Float32Array; right: Float32Array; dirty: boolean }> = [];
   private readonly modules: SoundModule[] = [];
 
-  // Pre-allocated scratch buffers
-  private revSendL: Float32Array;
-  private revSendR: Float32Array;
-  private revWetL: Float32Array;
-  private revWetR: Float32Array;
-  private cabInL: Float32Array;
-  private cabInR: Float32Array;
-  private cabOutL: Float32Array;
-  private cabOutR: Float32Array;
-  private mixL: Float32Array;
-  private mixR: Float32Array;
+  // Unboxed Float64Array backing for frame & listener state (zero HeapNumber boxing per frame)
+  private readonly fData = new Float64Array(17);
+  private readonly camPos = new Float64Array(3);
+  private readonly camFwd = new Float64Array(3);
+  private readonly camRight = new Float64Array(3);
+  private readonly carPos = new Float64Array(3);
+  private readonly carVel = new Float64Array(3);
+  private readonly lsPos = new Float64Array(3);
+  private readonly lsVel = new Float64Array(3);
+  private readonly lsFwd = new Float64Array(3);
+  private readonly lsRight = new Float64Array(3);
+  private fLimiter = false;
+  private fRumble: -1 | 0 | 1 = 0;
+  private fTyreDamaged = false;
+  private fBridgeJoint = false;
+  private fBridge = false;
+  private fConditions: ConditionsId = 'golden';
+  private fView: CameraView = 'chase';
+  private fCut = false;
+  private fWheelSide: -1 | 1 | undefined = undefined;
+  private readonly frameStore: AudioFrame;
+  private readonly listenerState: ListenerState;
+  private readonly st = new Float64Array(9);
 
-  // Cockpit exterior isolation & firewall filters
-  private readonly cockpitLpL: SmoothedBiquad;
-  private readonly cockpitLpR: SmoothedBiquad;
-  private readonly firewallBassL: SmoothedBiquad;
-  private readonly firewallBassR: SmoothedBiquad;
+  private revSendL!: Float32Array; private revSendR!: Float32Array;
+  private revWetL!: Float32Array; private revWetR!: Float32Array;
+  private cabInL!: Float32Array; private cabInR!: Float32Array;
+  private cabOutL!: Float32Array; private cabOutR!: Float32Array;
+  private extL!: Float32Array; private extR!: Float32Array;
+  private isoL!: Float32Array; private isoR!: Float32Array;
+  private fwL!: Float32Array; private fwR!: Float32Array;
+  private cinemaMono!: Float32Array; private cinemaOutL!: Float32Array; private cinemaOutR!: Float32Array;
+  private engDuckBuf!: Float32Array; private ambDuckBuf!: Float32Array; private radDuckBuf!: Float32Array;
+  private mixL!: Float32Array; private mixR!: Float32Array;
 
-  // Camera & environment smoothing
+  private readonly cockpitLpL: SmoothedBiquad; private readonly cockpitLpR: SmoothedBiquad;
+  private readonly firewallHpL: SmoothedBiquad; private readonly firewallHpR: SmoothedBiquad;
+  private readonly firewallLpL: SmoothedBiquad; private readonly firewallLpR: SmoothedBiquad;
+  private readonly radioHpL: SmoothedBiquad; private readonly radioHpR: SmoothedBiquad;
+  private readonly radioLpL: SmoothedBiquad; private readonly radioLpR: SmoothedBiquad;
+  private readonly cinemaSpatial: SpatialProcessor;
+
   private readonly camSmoothCoeff: number;
   private readonly photoSmoothCoeff: number;
-  private cockpitMix = 0;
-  private targetCockpitMix = 0;
-  private photoDim = 1;
-  private targetPhotoDim = 1;
-  private tunnelAmbGain = 1;
-  private targetTunnelAmbGain = 1;
-
   private carId: CarId = 'gt3';
   private openTop = false;
-  private frame: AudioFrame = defaultAudioFrame();
-  private sirenProximity = 0;
-  private bufferSize: number;
+  private bufferSize = 0;
 
   constructor(sampleRate = 48_000, initialBlockSize = 128) {
     this.sampleRate = sampleRate;
-    this.bufferSize = initialBlockSize;
-
     this.samples = new SamplePlayer(sampleRate);
-    this.reverb = new SpaceReverb(sampleRate);
-    this.cabin = new CabinResonator(sampleRate);
+    this.reverb = new SpaceReverb(sampleRate, initialBlockSize);
+    this.cabin = new CabinResonator(sampleRate, initialBlockSize);
     this.ducker = new SidechainDucker(sampleRate);
     this.limiter = new TruePeakLimiter(sampleRate);
+    this.cinemaSpatial = new SpatialProcessor(sampleRate, initialBlockSize);
+
+    this.st[G_PHOTO] = 1;
+    this.st[G_TPHOTO] = 1;
+    this.st[G_TUNAMB] = 1;
+    this.st[G_TTUNAMB] = 1;
+
+    const def = defaultAudioFrame();
+    const f = this.fData;
+    f[F_DT] = def.dt; f[F_RPM] = def.engine.rpm; f[F_GEAR] = def.engine.gear; f[F_REDLINE] = def.engine.redline;
+    f[F_SEAPAN] = def.env.seaPan;
+    this.camPos.set(def.camera.pos); this.camFwd.set(def.camera.fwd); this.camRight.set(def.camera.right);
+    this.carPos.set(def.camera.carPos); this.carVel.set(def.camera.carVel);
+    this.lsPos.set(def.camera.pos); this.lsFwd.set(def.camera.fwd); this.lsRight.set(def.camera.right);
+
+    const self = this;
+    const camPosVec = this.camPos as unknown as Vec3;
+    const camFwdVec = this.camFwd as unknown as Vec3;
+    const camRightVec = this.camRight as unknown as Vec3;
+    const carPosVec = this.carPos as unknown as Vec3;
+    const carVelVec = this.carVel as unknown as Vec3;
+    this.frameStore = {
+      get dt() { return f[F_DT]!; },
+      engine: {
+        get rpm() { return f[F_RPM]!; }, get load() { return f[F_LOAD]!; }, get brake() { return f[F_BRAKE]!; },
+        get speed() { return f[F_ESPD]!; }, get gear() { return f[F_GEAR]!; }, get redline() { return f[F_REDLINE]!; },
+        get limiter() { return self.fLimiter; },
+      },
+      chassis: {
+        get speed() { return f[F_CSPD]!; }, get slip() { return f[F_SLIP]!; }, get offroad() { return f[F_OFFROAD]!; },
+        get scrape() { return f[F_SCRAPE]!; }, get rumble() { return self.fRumble; }, get tyreDamaged() { return self.fTyreDamaged; },
+        get radiatorDamage() { return f[F_RADDMG]!; }, get bridgeJoint() { return self.fBridgeJoint; }, get wet() { return f[F_WET]!; },
+      },
+      env: {
+        get walls() { return f[F_WALLS]!; }, get bridge() { return self.fBridge; }, get tunnel() { return f[F_TUNNEL]!; },
+        get town() { return f[F_TOWN]!; }, get conditions() { return self.fConditions; }, get seaPan() { return f[F_SEAPAN]!; },
+      },
+      camera: {
+        get view() { return self.fView; }, pos: camPosVec, fwd: camFwdVec, right: camRightVec,
+        carPos: carPosVec, carVel: carVelVec, get cut() { return self.fCut; }, get wheelSide() { return self.fWheelSide; },
+      },
+    };
+    this.listenerState = {
+      pos: this.lsPos as unknown as Vec3,
+      vel: this.lsVel as unknown as Vec3,
+      fwd: this.lsFwd as unknown as Vec3,
+      right: this.lsRight as unknown as Vec3,
+    };
 
     this.buses = {} as Record<BusId, { left: Float32Array; right: Float32Array }>;
-    this.pendingInject = {} as Record<BusId, { left: Float32Array; right: Float32Array; dirty: boolean }>;
-    for (const id of ALL_BUSES) {
-      this.buses[id] = {
-        left: new Float32Array(initialBlockSize),
-        right: new Float32Array(initialBlockSize),
-      };
-      this.pendingInject[id] = {
-        left: new Float32Array(initialBlockSize),
-        right: new Float32Array(initialBlockSize),
-        dirty: false,
-      };
-    }
-
-    this.revSendL = new Float32Array(initialBlockSize);
-    this.revSendR = new Float32Array(initialBlockSize);
-    this.revWetL = new Float32Array(initialBlockSize);
-    this.revWetR = new Float32Array(initialBlockSize);
-    this.cabInL = new Float32Array(initialBlockSize);
-    this.cabInR = new Float32Array(initialBlockSize);
-    this.cabOutL = new Float32Array(initialBlockSize);
-    this.cabOutR = new Float32Array(initialBlockSize);
-    this.mixL = new Float32Array(initialBlockSize);
-    this.mixR = new Float32Array(initialBlockSize);
+    this.ensureCapacity(initialBlockSize);
 
     this.cockpitLpL = new SmoothedBiquad('lowpass', sampleRate, 1_600, 0.7071, 0, 0.02);
     this.cockpitLpR = new SmoothedBiquad('lowpass', sampleRate, 1_600, 0.7071, 0, 0.02);
-    this.firewallBassL = new SmoothedBiquad('peaking', sampleRate, 100, 0.9, 4.0, 0.02);
-    this.firewallBassR = new SmoothedBiquad('peaking', sampleRate, 100, 0.9, 4.0, 0.02);
-
-    this.camSmoothCoeff = 1 - Math.exp(-3 / (0.06 * sampleRate)); // 60 ms camera crossfade
-    this.photoSmoothCoeff = 1 - Math.exp(-3 / (0.05 * sampleRate)); // 50 ms photo dim
+    this.firewallHpL = new SmoothedBiquad('highpass', sampleRate, 55, 0.7071, 0, 0.02);
+    this.firewallHpR = new SmoothedBiquad('highpass', sampleRate, 55, 0.7071, 0, 0.02);
+    this.firewallLpL = new SmoothedBiquad('lowpass', sampleRate, 145, 0.85, 0, 0.02);
+    this.firewallLpR = new SmoothedBiquad('lowpass', sampleRate, 145, 0.85, 0, 0.02);
+    this.radioHpL = new SmoothedBiquad('highpass', sampleRate, 85, 0.7071, 0, 0.02);
+    this.radioHpR = new SmoothedBiquad('highpass', sampleRate, 85, 0.7071, 0, 0.02);
+    this.radioLpL = new SmoothedBiquad('lowpass', sampleRate, 4_800, 0.7071, 0, 0.02);
+    this.radioLpR = new SmoothedBiquad('lowpass', sampleRate, 4_800, 0.7071, 0, 0.02);
+    this.camSmoothCoeff = 1 - Math.exp(-3 / (0.06 * sampleRate));
+    this.photoSmoothCoeff = 1 - Math.exp(-3 / (0.05 * sampleRate));
   }
 
   private ensureCapacity(n: number): void {
     if (n <= this.bufferSize) return;
     this.bufferSize = n;
-    for (const id of ALL_BUSES) {
-      this.buses[id].left = new Float32Array(n);
-      this.buses[id].right = new Float32Array(n);
-      this.pendingInject[id].left = new Float32Array(n);
-      this.pendingInject[id].right = new Float32Array(n);
-      this.pendingInject[id].dirty = false;
+    for (let i = 0; i < ALL_BUSES.length; i++) {
+      const pair = { left: new Float32Array(n), right: new Float32Array(n) };
+      this.buses[ALL_BUSES[i]!] = pair;
+      this.busList[i] = pair;
+      this.pendingInject[i] = { left: new Float32Array(n), right: new Float32Array(n), dirty: false };
     }
-    this.revSendL = new Float32Array(n);
-    this.revSendR = new Float32Array(n);
-    this.revWetL = new Float32Array(n);
-    this.revWetR = new Float32Array(n);
-    this.cabInL = new Float32Array(n);
-    this.cabInR = new Float32Array(n);
-    this.cabOutL = new Float32Array(n);
-    this.cabOutR = new Float32Array(n);
-    this.mixL = new Float32Array(n);
-    this.mixR = new Float32Array(n);
+    this.revSendL = new Float32Array(n); this.revSendR = new Float32Array(n);
+    this.revWetL = new Float32Array(n); this.revWetR = new Float32Array(n);
+    this.cabInL = new Float32Array(n); this.cabInR = new Float32Array(n);
+    this.cabOutL = new Float32Array(n); this.cabOutR = new Float32Array(n);
+    this.extL = new Float32Array(n); this.extR = new Float32Array(n);
+    this.isoL = new Float32Array(n); this.isoR = new Float32Array(n);
+    this.fwL = new Float32Array(n); this.fwR = new Float32Array(n);
+    this.cinemaMono = new Float32Array(n); this.cinemaOutL = new Float32Array(n); this.cinemaOutR = new Float32Array(n);
+    this.engDuckBuf = new Float32Array(n); this.ambDuckBuf = new Float32Array(n); this.radDuckBuf = new Float32Array(n);
+    this.mixL = new Float32Array(n); this.mixR = new Float32Array(n);
   }
 
   registerModule(mod: SoundModule): void {
     this.modules.push(mod);
     mod.setCar?.(this.carId);
-    mod.setFrame?.(this.frame);
+    mod.setFrame?.(this.frameStore);
+  }
+
+  getListenerState(): ListenerState {
+    return this.listenerState;
+  }
+
+  getCinemaDoppler(): number {
+    return this.st[G_CINEMA]! > 1e-4 || this.st[G_TCINEMA]! > 1e-4 ? this.cinemaSpatial.currentDoppler : 1;
+  }
+
+  hasSubnormalState(): boolean {
+    const s = this.st;
+    return (
+      isSubnormalNumber(s[G_COCKPIT]!) || isSubnormalNumber(s[G_PHOTO]!) ||
+      isSubnormalNumber(s[G_TUNAMB]!) || isSubnormalNumber(s[G_CINEMA]!) ||
+      this.samples.hasSubnormalState() || this.reverb.hasSubnormalState() ||
+      this.cabin.hasSubnormalState() || this.ducker.hasSubnormalState() ||
+      this.cockpitLpL.hasSubnormalState() || this.cockpitLpR.hasSubnormalState() ||
+      this.firewallHpL.hasSubnormalState() || this.firewallHpR.hasSubnormalState() ||
+      this.firewallLpL.hasSubnormalState() || this.firewallLpR.hasSubnormalState() ||
+      this.radioHpL.hasSubnormalState() || this.radioHpR.hasSubnormalState() ||
+      this.radioLpL.hasSubnormalState() || this.radioLpR.hasSubnormalState() ||
+      this.cinemaSpatial.hasSubnormalState()
+    );
   }
 
   setCar(id: CarId): void {
-    if (this.carId !== id) {
-      this.samples.unloadCar(this.carId);
-    }
+    if (this.carId !== id) this.samples.unloadCar(this.carId);
     this.carId = id;
     this.openTop = id === 'vanquish';
     this.cabin.setOpenTop(this.openTop);
     const lpHz = this.openTop ? 5_800 : 1_600;
     this.cockpitLpL.setTarget(lpHz, 0.7071);
     this.cockpitLpR.setTarget(lpHz, 0.7071);
-    for (let i = 0; i < this.modules.length; i++) {
-      this.modules[i]!.setCar?.(id);
-    }
+    for (let i = 0; i < this.modules.length; i++) this.modules[i]!.setCar?.(id);
   }
 
   getCar(): CarId {
     return this.carId;
   }
 
+  /** Copy and sanitise incoming frame into Float64Array-backed store (zero allocations). */
   setFrame(frame: AudioFrame): void {
-    this.frame = frame;
-    this.listenerTracker.update(frame.camera.pos, frame.dt, frame.camera.cut, frame.camera.carVel);
-    this.reverb.setEnvironment(frame.env.walls, frame.env.bridge, frame.env.tunnel, frame.camera.cut);
+    const f = this.fData;
+    const s = this.st;
+    const dt = san(frame.dt, 0, 0.25, 1 / 60);
+    f[F_DT] = dt;
 
-    const isCockpit = frame.camera.view === 'cockpit';
-    const isPhoto = frame.camera.view === 'photo';
-    this.targetCockpitMix = isCockpit ? (this.openTop ? 0.35 : 1.0) : 0;
-    this.targetPhotoDim = isPhoto ? 0 : 1;
-    // Tunnel ducks exterior ambience up to -18 dB
-    this.targetTunnelAmbGain = dbToGain(-18 * clamp01(frame.env.tunnel));
+    const fe = frame.engine;
+    f[F_RPM] = san(fe.rpm, 0, 30_000, 0);
+    f[F_LOAD] = san(fe.load, 0, 1, 0);
+    f[F_BRAKE] = san(fe.brake, 0, 1, 0);
+    f[F_ESPD] = san(fe.speed, 0, 250, 0);
+    f[F_GEAR] = san(Math.round(fe.gear - fe.gear === 0 ? fe.gear : 1), -1, 12, 1);
+    f[F_REDLINE] = san(fe.redline, 1000, 30_000, 7500);
+    this.fLimiter = Boolean(fe.limiter);
 
-    if (frame.camera.cut) {
-      this.cockpitMix = this.targetCockpitMix;
-      this.photoDim = this.targetPhotoDim;
-      this.tunnelAmbGain = this.targetTunnelAmbGain;
+    const fc = frame.chassis;
+    f[F_CSPD] = san(fc.speed, 0, 250, 0);
+    f[F_SLIP] = san(fc.slip, 0, 1, 0);
+    f[F_OFFROAD] = san(fc.offroad, 0, 1, 0);
+    f[F_SCRAPE] = san(fc.scrape, 0, 100, 0);
+    this.fRumble = fc.rumble === -1 ? -1 : fc.rumble === 1 ? 1 : 0;
+    this.fTyreDamaged = Boolean(fc.tyreDamaged);
+    f[F_RADDMG] = san(fc.radiatorDamage, 0, 1, 0);
+    this.fBridgeJoint = Boolean(fc.bridgeJoint);
+    f[F_WET] = san(fc.wet, 0, 1, 0);
+
+    const fnv = frame.env;
+    const walls = san(fnv.walls, 0, 1, 0), bridge = Boolean(fnv.bridge), tunnel = san(fnv.tunnel, 0, 1, 0);
+    const envChanged = f[F_WALLS] !== walls || this.fBridge !== bridge || f[F_TUNNEL] !== tunnel;
+    f[F_WALLS] = walls;
+    this.fBridge = bridge;
+    if (f[F_TUNNEL] !== tunnel) {
+      f[F_TUNNEL] = tunnel;
+      s[G_TTUNAMB] = dbToGain(-18 * tunnel);
+    }
+    f[F_TOWN] = san(fnv.town, 0, 1, 0);
+    this.fConditions = fnv.conditions;
+    f[F_SEAPAN] = san(fnv.seaPan, -1, 1, 0);
+
+    const fcam = frame.camera;
+    const viewChanged = this.fView !== fcam.view;
+    this.fView = fcam.view;
+    const posChanged = syncVec3F64(this.camPos, fcam.pos, 0, 2, 0);
+    syncVec3F64(this.camFwd, fcam.fwd, 0, 0, -1);
+    syncVec3F64(this.camRight, fcam.right, 1, 0, 0);
+    syncVec3F64(this.carPos, fcam.carPos, 0, 0.6, 0);
+    this.carVel[0] = san(fcam.carVel[0], -180, 180, 0);
+    this.carVel[1] = san(fcam.carVel[1], -180, 180, 0);
+    this.carVel[2] = san(fcam.carVel[2], -180, 180, 0);
+    const cut = Boolean(fcam.cut);
+    this.fCut = cut;
+    this.fWheelSide = fcam.wheelSide;
+
+    const camPosVec = this.camPos as unknown as Vec3;
+    const carVelVec = this.carVel as unknown as Vec3;
+    const lsVel = this.lsVel;
+    if (posChanged || cut || lsVel[0] !== 0 || lsVel[1] !== 0 || lsVel[2] !== 0) {
+      const vel = this.listenerTracker.updateFrom(camPosVec, f, F_DT, cut, this.fView === 'cinema' ? ZERO_VEC3 : carVelVec);
+      lsVel[0] = vel[0]; lsVel[1] = vel[1]; lsVel[2] = vel[2];
+    }
+    if (posChanged) { this.lsPos[0] = this.camPos[0]!; this.lsPos[1] = this.camPos[1]!; this.lsPos[2] = this.camPos[2]!; }
+    this.lsFwd[0] = this.camFwd[0]!; this.lsFwd[1] = this.camFwd[1]!; this.lsFwd[2] = this.camFwd[2]!;
+    this.lsRight[0] = this.camRight[0]!; this.lsRight[1] = this.camRight[1]!; this.lsRight[2] = this.camRight[2]!;
+
+    // Never snap reverb on camera.cut to avoid mid-tail clicks
+    if (envChanged) this.reverb.setEnvironmentFrom(f, F_WALLS, bridge, F_TUNNEL, false);
+
+    const isCockpit = this.fView === 'cockpit';
+    const isCinema = this.fView === 'cinema';
+    s[G_TCOCKPIT] = isCockpit ? (this.openTop ? 0.35 : 1.0) : 0;
+    s[G_TPHOTO] = this.fView === 'photo' ? 0 : 1;
+    s[G_TCINEMA] = isCinema ? 1 : 0;
+
+    if (viewChanged || cut) {
+      const radioLpHz = isCockpit ? 15_000 : 4_800;
+      if (cut) {
+        s[G_COCKPIT] = s[G_TCOCKPIT]!;
+        s[G_PHOTO] = s[G_TPHOTO]!;
+        s[G_TUNAMB] = s[G_TTUNAMB]!;
+        s[G_CINEMA] = s[G_TCINEMA]!;
+        this.radioLpL.snap(radioLpHz, 0.7071);
+        this.radioLpR.snap(radioLpHz, 0.7071);
+      } else {
+        this.radioLpL.setTarget(radioLpHz, 0.7071);
+        this.radioLpR.setTarget(radioLpHz, 0.7071);
+      }
     }
 
-    for (let i = 0; i < this.modules.length; i++) {
-      this.modules[i]!.setFrame?.(frame);
+    const carPosVec = this.carPos as unknown as Vec3;
+    const enteringCinema = isCinema && (s[G_CINEMA]! <= 1e-4 || cut);
+    if (enteringCinema) {
+      this.cinemaSpatial.reset();
+      this.cinemaSpatial.updateFrom(this.listenerState, carPosVec, carVelVec, 10, true);
+    } else if (isCinema || s[G_CINEMA]! > 1e-4) {
+      this.cinemaSpatial.updateFrom(this.listenerState, carPosVec, carVelVec, 10, cut);
     }
+
+    for (let i = 0; i < this.modules.length; i++) this.modules[i]!.setFrame?.(this.frameStore);
   }
 
   setTraffic(voices: readonly TrafficAudioVoice[]): void {
-    for (let i = 0; i < this.modules.length; i++) {
-      this.modules[i]!.setTraffic?.(voices);
-    }
+    for (let i = 0; i < this.modules.length; i++) this.modules[i]!.setTraffic?.(voices);
   }
 
   setPolice(state: PoliceAudioState): void {
-    // Compute nearest active siren proximity (0..1) for sidechain ducking
     let maxProx = 0;
-    const camPos = this.frame.camera.pos;
+    const camPos = this.frameStore.camera.pos;
     for (let i = 0; i < state.units.length; i++) {
       const u = state.units[i]!;
       if (u.siren === 'off') continue;
-      const d = Math.hypot(u.pos[0] - camPos[0], u.pos[1] - camPos[1], u.pos[2] - camPos[2]);
+      const d = Math.hypot(
+        finiteOr(u.pos[0], 0) - camPos[0],
+        finiteOr(u.pos[1], 0) - camPos[1],
+        finiteOr(u.pos[2], 0) - camPos[2],
+      );
       const prox = 1 / (1 + Math.pow(d / 22, 1.35));
       if (prox > maxProx) maxProx = prox;
     }
-    this.sirenProximity = maxProx;
-
-    for (let i = 0; i < this.modules.length; i++) {
-      this.modules[i]!.setPolice?.(state);
-    }
+    this.st[G_SIREN] = clamp01(maxProx);
+    for (let i = 0; i < this.modules.length; i++) this.modules[i]!.setPolice?.(state);
   }
 
   setSirenProximity(proximity: number): void {
-    this.sirenProximity = clamp01(proximity);
+    this.st[G_SIREN] = clamp01(proximity);
   }
 
   handleEvent(event: AudioEvent): void {
-    for (let i = 0; i < this.modules.length; i++) {
-      this.modules[i]!.handleEvent?.(event);
-    }
+    for (let i = 0; i < this.modules.length; i++) this.modules[i]!.handleEvent?.(event);
   }
 
-  /** Inject stereo signal directly into a bus for the next render quantum (zero-allocation copy). */
   injectBus(bus: BusId, left: Float32Array, right: Float32Array): void {
     const n = left.length;
     this.ensureCapacity(n);
-    const slot = this.pendingInject[bus];
+    const busIdx = ALL_BUSES.indexOf(bus);
+    if (busIdx < 0) return;
+    const slot = this.pendingInject[busIdx]!;
     if (!slot.dirty) {
-      slot.left.fill(0, 0, n);
-      slot.right.fill(0, 0, n);
+      slot.left.fill(0);
+      slot.right.fill(0);
       slot.dirty = true;
     }
+    const rLen = right.length;
     for (let i = 0; i < n; i++) {
-      slot.left[i] = slot.left[i]! + left[i]!;
-      slot.right[i] = slot.right[i]! + right[i]!;
+      const l = left[i]!, r = i < rLen ? right[i]! : l;
+      slot.left[i] = slot.left[i]! + (l - l === 0 ? l : 0);
+      slot.right[i] = slot.right[i]! + (r - r === 0 ? r : 0);
     }
   }
 
   reset(): void {
     this.samples.stopAll();
-    this.reverb.reset();
-    this.cabin.reset();
-    this.ducker.reset();
-    this.limiter.reset();
-    this.cockpitLpL.reset();
-    this.cockpitLpR.reset();
-    this.firewallBassL.reset();
-    this.firewallBassR.reset();
+    this.reverb.reset(); this.cabin.reset(); this.ducker.reset(); this.limiter.reset();
+    this.cockpitLpL.reset(); this.cockpitLpR.reset();
+    this.firewallHpL.reset(); this.firewallHpR.reset();
+    this.firewallLpL.reset(); this.firewallLpR.reset();
+    this.radioHpL.reset(); this.radioHpR.reset();
+    this.radioLpL.reset(); this.radioLpR.reset();
+    this.cinemaSpatial.reset();
     this.listenerTracker.reset();
   }
 
-  /**
-   * Render one audio quantum (`outL.length` samples, typically 128) through the full
-   * 7-bus signal path, environmental & cabin reverb, sidechain ducker, and true-peak limiter.
-   */
-  render(
-    outL: Float32Array,
-    outR: Float32Array,
-    radioInL?: Float32Array,
-    radioInR?: Float32Array,
-  ): void {
+  /** Render one audio quantum through the full 7-bus graph, reverb, ducker, cockpit/cinema/radio EQ, and 4x FIR limiter. */
+  render(outL: Float32Array, outR: Float32Array, radioInL?: Float32Array, radioInR?: Float32Array): void {
     const n = outL.length;
     this.ensureCapacity(n);
+    const s = this.st;
 
-    // 1. Clear all 7 buses and consume any pending injected test/external buffers
-    for (let b = 0; b < ALL_BUSES.length; b++) {
-      const id = ALL_BUSES[b]!;
-      const bus = this.buses[id];
-      const inj = this.pendingInject[id];
+    for (let b = 0; b < 7; b++) {
+      const bus = this.busList[b]!, inj = this.pendingInject[b]!;
       if (inj.dirty) {
-        for (let i = 0; i < n; i++) {
-          bus.left[i] = inj.left[i]!;
-          bus.right[i] = inj.right[i]!;
-        }
+        for (let i = 0; i < n; i++) { bus.left[i] = inj.left[i]!; bus.right[i] = inj.right[i]!; }
         inj.dirty = false;
       } else {
         bus.left.fill(0, 0, n);
@@ -495,131 +644,126 @@ export class SoundGraph {
       }
     }
 
-    // 2. Mix worklet input 0 (Radio Audio) into RadioBus
-    if (radioInL && radioInR) {
-      const radL = this.buses.radio.left;
-      const radR = this.buses.radio.right;
-      const rLen = Math.min(n, radioInL.length, radioInR.length);
+    if (radioInL) {
+      const radL = this.buses.radio.left, radR = this.buses.radio.right;
+      const srcR = radioInR ?? radioInL;
+      const rLen = Math.min(n, radioInL.length, srcR.length);
       for (let i = 0; i < rLen; i++) {
-        radL[i] = radL[i]! + radioInL[i]!;
-        radR[i] = radR[i]! + radioInR[i]!;
+        const l = radioInL[i]!, r = srcR[i]!;
+        radL[i] = radL[i]! + (l - l === 0 ? l : 0);
+        radR[i] = radR[i]! + (r - r === 0 ? r : 0);
       }
     }
 
-    // 3. Render SamplePlayer (32-voice pool) and registered DSP modules into the 7 buses
+    this.samples.updateSpatial(this.listenerState);
     this.samples.renderAll(this.buses, n);
     for (let i = 0; i < this.modules.length; i++) {
-      this.modules[i]!.render(this.buses, this.frame, n);
+      this.modules[i]!.render(this.buses, this.frameStore, n, this.listenerState);
     }
 
-    // 4. Build reverb send (engine + chassis + impact + world) and cabin resonator feed
-    const engL = this.buses.engine.left;
-    const engR = this.buses.engine.right;
-    const chaL = this.buses.chassis.left;
-    const chaR = this.buses.chassis.right;
-    const impL = this.buses.impact.left;
-    const impR = this.buses.impact.right;
-    const wrdL = this.buses.world.left;
-    const wrdR = this.buses.world.right;
-    const ambL = this.buses.ambience.left;
-    const ambR = this.buses.ambience.right;
-    const uiL = this.buses.ui.left;
-    const uiR = this.buses.ui.right;
-    const radL = this.buses.radio.left;
-    const radR = this.buses.radio.right;
+    for (let b = 0; b < 7; b++) {
+      const bL = this.busList[b]!.left, bR = this.busList[b]!.right;
+      for (let i = 0; i < n; i++) {
+        const vl = bL[i]!, vr = bR[i]!;
+        if (vl - vl !== 0) bL[i] = 0;
+        if (vr - vr !== 0) bR[i] = 0;
+      }
+    }
 
-    const revSendL = this.revSendL;
-    const revSendR = this.revSendR;
-    const cabInL = this.cabInL;
-    const cabInR = this.cabInR;
-    const isCockpitActive = this.cockpitMix > 1e-4 || this.targetCockpitMix > 1e-4;
+    const engL = this.buses.engine.left, engR = this.buses.engine.right;
+    const chaL = this.buses.chassis.left, chaR = this.buses.chassis.right;
+    const impL = this.buses.impact.left, impR = this.buses.impact.right;
+    const wrdL = this.buses.world.left, wrdR = this.buses.world.right;
+    const ambL = this.buses.ambience.left, ambR = this.buses.ambience.right;
+    const uiL = this.buses.ui.left, uiR = this.buses.ui.right;
+    const radL = this.buses.radio.left, radR = this.buses.radio.right;
 
+    // Smooth 60 ms cinema crossfade (keeps cinemaSpatial running while mix > 0)
+    const camC = this.camSmoothCoeff;
+    let cinemaMix = s[G_CINEMA]!;
+    const tCinemaMix = s[G_TCINEMA]!;
+    if (cinemaMix > 1e-4 || tCinemaMix > 1e-4) {
+      const mono = this.cinemaMono, cOutL = this.cinemaOutL, cOutR = this.cinemaOutR;
+      for (let i = 0; i < n; i++) mono[i] = (engL[i]! + engR[i]!) * 0.5;
+      this.cinemaSpatial.processBlock(mono, cOutL, cOutR, false, n);
+      for (let i = 0; i < n; i++) {
+        cinemaMix += (tCinemaMix - cinemaMix) * camC;
+        engL[i] = engL[i]! + (cOutL[i]! - engL[i]!) * cinemaMix;
+        engR[i] = engR[i]! + (cOutR[i]! - engR[i]!) * cinemaMix;
+      }
+      s[G_CINEMA] = flushDenormal(cinemaMix);
+    }
+
+    this.radioHpL.processBlock(radL, n); this.radioHpR.processBlock(radR, n);
+    this.radioLpL.processBlock(radL, n); this.radioLpR.processBlock(radR, n);
+
+    const revSendL = this.revSendL, revSendR = this.revSendR;
+    const cabInL = this.cabInL, cabInR = this.cabInR;
+    const isCockpitActive = s[G_COCKPIT]! > 1e-4 || s[G_TCOCKPIT]! > 1e-4;
     for (let i = 0; i < n; i++) {
       revSendL[i] = engL[i]! + chaL[i]! * 0.5 + impL[i]! * 0.8 + wrdL[i]! * 0.9;
       revSendR[i] = engR[i]! + chaR[i]! * 0.5 + impR[i]! * 0.8 + wrdR[i]! * 0.9;
-      if (isCockpitActive) {
-        cabInL[i] = engL[i]! * 0.7 + chaL[i]! * 0.5;
-        cabInR[i] = engR[i]! * 0.7 + chaR[i]! * 0.5;
-      }
     }
+    this.reverb.processBlock(revSendL, revSendR, this.revWetL, this.revWetR, false, n);
 
-    // 5. Run environmental reverb (subarray views only when n < bufferSize — avoids alloc when n === 128)
-    const revInL = n === this.bufferSize ? revSendL : revSendL.subarray(0, n);
-    const revInR = n === this.bufferSize ? revSendR : revSendR.subarray(0, n);
-    const revOutL = n === this.bufferSize ? this.revWetL : this.revWetL.subarray(0, n);
-    const revOutR = n === this.bufferSize ? this.revWetR : this.revWetR.subarray(0, n);
-    this.reverb.processBlock(revInL, revInR, revOutL, revOutR, false);
+    const engDuck = this.engDuckBuf, ambDuck = this.ambDuckBuf, radDuck = this.radDuckBuf;
+    this.ducker.processBlock(
+      impL, impR, uiL, uiR, s, G_SIREN, this.fData, F_CSPD, n, engDuck, ambDuck, radDuck,
+    );
 
-    if (isCockpitActive) {
-      const cInL = n === this.bufferSize ? cabInL : cabInL.subarray(0, n);
-      const cInR = n === this.bufferSize ? cabInR : cabInR.subarray(0, n);
-      const cOutL = n === this.bufferSize ? this.cabOutL : this.cabOutL.subarray(0, n);
-      const cOutR = n === this.bufferSize ? this.cabOutR : this.cabOutR.subarray(0, n);
-      this.cabin.processBlock(cInL, cInR, cOutL, cOutR, false);
-    }
-
-    // 6. Sidechain ducking + camera/cabin isolation + 7-bus sum into MixBus
-    const ducker = this.ducker;
-    const speed = this.frame.chassis.speed;
-    const sirenProx = this.sirenProximity;
-    const camC = this.camSmoothCoeff;
+    const extL = this.extL, extR = this.extR, revWetL = this.revWetL, revWetR = this.revWetR;
+    const fwL = this.fwL, fwR = this.fwR;
     const photoC = this.photoSmoothCoeff;
-    const mixL = this.mixL;
-    const mixR = this.mixR;
-    const cabOutL = this.cabOutL;
-    const cabOutR = this.cabOutR;
-    const revWetL = this.revWetL;
-    const revWetR = this.revWetR;
-    const cockpitIsoGain = dbToGain(-9); // -9 dB exterior attenuation in closed cockpit
+    let photoDim = s[G_PHOTO]!, tunAmb = s[G_TUNAMB]!;
+    const tPhotoDim = s[G_TPHOTO]!, tTunAmb = s[G_TTUNAMB]!;
+    const photoSpan = 1 - PHOTO_FLOOR;
 
     for (let i = 0; i < n; i++) {
-      const aImpL = Math.abs(impL[i]!);
-      const aImpR = Math.abs(impR[i]!);
-      const impactAbs = aImpL > aImpR ? aImpL : aImpR;
-
-      const aUiL = Math.abs(uiL[i]!);
-      const aUiR = Math.abs(uiR[i]!);
-      const uiAbs = aUiL > aUiR ? aUiL : aUiR;
-
-      ducker.step(impactAbs, uiAbs, sirenProx, speed);
-
-      this.cockpitMix += (this.targetCockpitMix - this.cockpitMix) * camC;
-      this.photoDim += (this.targetPhotoDim - this.photoDim) * photoC;
-      this.tunnelAmbGain += (this.targetTunnelAmbGain - this.tunnelAmbGain) * camC;
-
-      const dyn = this.photoDim;
-      const gEng = ducker.engineGain * dyn;
-      const gAmb = ducker.ambienceGain * this.tunnelAmbGain * lerp(0.5, 1.0, dyn);
-      const gRad = ducker.radioGain;
-
-      // Exterior world + engine + reverb
-      let extL =
-        engL[i]! * gEng +
-        (chaL[i]! + impL[i]! + wrdL[i]! + revWetL[i]!) * dyn +
-        ambL[i]! * gAmb;
-      let extR =
-        engR[i]! * gEng +
-        (chaR[i]! + impR[i]! + wrdR[i]! + revWetR[i]!) * dyn +
-        ambR[i]! * gAmb;
-
-      if (isCockpitActive) {
-        const cm = this.cockpitMix;
-        const isoL = this.cockpitLpL.run(extL) * cockpitIsoGain;
-        const isoR = this.cockpitLpR.run(extR) * cockpitIsoGain;
-        const fwL = this.firewallBassL.run(engL[i]! * gEng) * 0.35;
-        const fwR = this.firewallBassR.run(engR[i]! * gEng) * 0.35;
-        extL = lerp(extL, isoL + fwL + cabOutL[i]! * dyn, cm);
-        extR = lerp(extR, isoR + fwR + cabOutR[i]! * dyn, cm);
-      }
-
-      // UiCueBus is always dry (bypasses reverb and cabin filter); RadioBus joins post-ducker
-      mixL[i] = extL + uiL[i]! + radL[i]! * gRad;
-      mixR[i] = extR + uiR[i]! + radR[i]! * gRad;
+      photoDim += (tPhotoDim - photoDim) * photoC;
+      tunAmb += (tTunAmb - tunAmb) * camC;
+      const gEng = engDuck[i]! * photoDim;
+      const gAmb = ambDuck[i]! * tunAmb * (PHOTO_FLOOR + photoSpan * photoDim);
+      const eL = engL[i]! * gEng, eR = engR[i]! * gEng;
+      extL[i] = eL + (chaL[i]! + impL[i]! + wrdL[i]! + revWetL[i]!) * photoDim + ambL[i]! * gAmb;
+      extR[i] = eR + (chaR[i]! + impR[i]! + wrdR[i]! + revWetR[i]!) * photoDim + ambR[i]! * gAmb;
+      if (isCockpitActive) { fwL[i] = eL; fwR[i] = eR; }
     }
 
-    // 7. True-Peak Limiter (-1.0 dBTP ceiling <= 0.891)
-    const limInL = n === this.bufferSize ? mixL : mixL.subarray(0, n);
-    const limInR = n === this.bufferSize ? mixR : mixR.subarray(0, n);
-    this.limiter.processBlock(limInL, limInR, outL, outR);
+    const isoL = this.isoL, isoR = this.isoR;
+    if (isCockpitActive) {
+      this.cockpitLpL.processBlockTo(extL, isoL, n); this.cockpitLpR.processBlockTo(extR, isoR, n);
+      this.firewallHpL.processBlock(fwL, n); this.firewallHpR.processBlock(fwR, n);
+      this.firewallLpL.processBlock(fwL, n); this.firewallLpR.processBlock(fwR, n);
+      for (let i = 0; i < n; i++) {
+        cabInL[i] = isoL[i]! * 0.72 + fwL[i]! * 0.6;
+        cabInR[i] = isoR[i]! * 0.72 + fwR[i]! * 0.6;
+      }
+      this.cabin.processBlock(cabInL, cabInR, this.cabOutL, this.cabOutR, false, n);
+    }
+
+    const mixL = this.mixL, mixR = this.mixR, cabOutL = this.cabOutL, cabOutR = this.cabOutR;
+    const firewallGain = 1.22;
+    let cockpitMix = s[G_COCKPIT]!, pDim2 = s[G_PHOTO]!;
+    const tCockpitMix = s[G_TCOCKPIT]!;
+
+    for (let i = 0; i < n; i++) {
+      cockpitMix += (tCockpitMix - cockpitMix) * camC;
+      pDim2 += (tPhotoDim - pDim2) * photoC;
+      let sL = extL[i]!, sR = extR[i]!;
+      if (isCockpitActive) {
+        const cL = isoL[i]! * COCKPIT_ISO_GAIN + fwL[i]! * firewallGain + cabOutL[i]! * pDim2;
+        const cR = isoR[i]! * COCKPIT_ISO_GAIN + fwR[i]! * firewallGain + cabOutR[i]! * pDim2;
+        sL = sL + (cL - sL) * cockpitMix;
+        sR = sR + (cR - sR) * cockpitMix;
+      }
+      const gRad = radDuck[i]! * (PHOTO_FLOOR + photoSpan * pDim2);
+      mixL[i] = sL + uiL[i]! + radL[i]! * gRad;
+      mixR[i] = sR + uiR[i]! + radR[i]! * gRad;
+    }
+
+    s[G_COCKPIT] = flushDenormal(cockpitMix);
+    s[G_PHOTO] = flushDenormal(pDim2);
+    s[G_TUNAMB] = flushDenormal(tunAmb);
+    this.limiter.processBlock(mixL, mixR, outL, outR, n);
   }
 }
