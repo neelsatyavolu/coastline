@@ -9,6 +9,8 @@ import { SURF_TILE } from './sea/surf';
 import { WASH_LEVELS, washProfile } from './sea/wash';
 import { sunVisibility, type SunDirection } from './sunShadow';
 import { SHOULDER, bridgeInCell, canyonFactor, coastShape, cutHeight, terrainHeight } from './terrain';
+import { WALL_LAND, WALL_SEA } from './tunnel/shape';
+import { inTunnel } from './tunnels';
 import { BEACH_FOOT, FALLS_FOOT, FALLS_TOP, cliffCleft, cliffJut, coveFactor, creekS } from './geology/coast';
 
 const INLAND = [
@@ -152,7 +154,9 @@ export function buildTerrain(s0: number, lod: Lod, sun: SunDirection): MeshData 
       const lit = p.cliff > 0 ? open * (1 - 0.7 * cliffCleft(p.s, p.cliff)) : open;
       const bed = creekBed(p.s, p.u);
       const lip = p.u > 0 && p.cliff === 0 && d > 3 ? lipRock(p.s, d) : 0;
-      const loose = beach > 0.02 ? 1 + beach : Math.max(verge, foot, bed.rubble * 0.75);
+      // Between a tunnel's walls nothing grows: the floor is grit from edge to edge.
+      const paved = inTunnel(p.s) && p.u > WALL_LAND - 2 && p.u < WALL_SEA + 2 ? 1 : 0;
+      const loose = beach > 0.02 ? 1 + beach : Math.max(verge, foot, bed.rubble * 0.75, paved);
       const stony = Math.max(rock, lip, bed.rock * (1 - beach * 0.7)) * (1 - beach * smoothstep(0.55, 0.85, ny / length));
       data.set([stony, loose, dry, lit], v * 4);
     }

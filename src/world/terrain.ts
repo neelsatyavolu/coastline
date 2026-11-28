@@ -86,7 +86,9 @@ function seaSideHeight(s: number, d: number, base: number): number {
 }
 
 function landSideHeight(s: number, d: number, base: number): number {
-  const ditch = -0.5 * smoothstep(1.2, 2.6, d) * smoothstep(5, 3.2, d);
+  // No ditch inside a tunnel: the floor runs level into the foot of the wall.
+  const open = 1 - smoothstep(0.9, 1, tunnelCover(s));
+  const ditch = -0.5 * smoothstep(1.2, 2.6, d) * smoothstep(5, 3.2, d) * open;
   const cut = cutHeight(s);
   const ramp = cut * smoothstep(3.6, 5.4 + cut * 0.5, d);
   const face = cut > 1.5 ? strataLedges(s * 1.7, ramp * 1.9, smoothstep(1.5, 4, cut) * Math.sin(Math.PI * ramp / cut)) / 1.9 : ramp;

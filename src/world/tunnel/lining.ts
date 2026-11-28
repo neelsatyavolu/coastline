@@ -28,6 +28,8 @@ const PANEL_TOP = 1.7;
 const KERB_TOP = 0.28;
 const KERB_SEA = 6.85;
 const KERB_LAND = -8.6;
+/** How far the walkway faces reach below the road, so no gap shows under them. */
+const KERB_FOOT = -0.4;
 const VAULT_STEPS = 12;
 const RING_STEP: Record<Lod, number> = { 0: 3, 1: 12 };
 const LAMP_STEP = 6;
@@ -36,7 +38,7 @@ const FAN_STEP = 96;
 /** The inner surface as a chain of `[u, lift, surface]` from the seaward kerb round to the inland one. */
 function profile(): ReadonlyArray<readonly [number, number, Surface]> {
   const chain: Array<readonly [number, number, Surface]> = [
-    [KERB_SEA, -0.05, KERB], [KERB_SEA, KERB_TOP, KERB], [WALL_SEA, KERB_TOP, PANEL],
+    [KERB_SEA, KERB_FOOT, KERB], [KERB_SEA, KERB_TOP, KERB], [WALL_SEA, KERB_TOP, PANEL],
     [WALL_SEA, PANEL_TOP, SHOTCRETE], [WALL_SEA, SPRING, SHOTCRETE],
   ];
   for (let i = 1; i < VAULT_STEPS; i++) {
@@ -44,7 +46,7 @@ function profile(): ReadonlyArray<readonly [number, number, Surface]> {
     chain.push([u, lift, SHOTCRETE]);
   }
   chain.push([WALL_LAND, SPRING, SHOTCRETE], [WALL_LAND, PANEL_TOP, PANEL], [WALL_LAND, KERB_TOP, KERB],
-    [KERB_LAND, KERB_TOP, KERB], [KERB_LAND, -0.05, KERB]);
+    [KERB_LAND, KERB_TOP, KERB], [KERB_LAND, KERB_FOOT, KERB]);
   return chain;
 }
 
