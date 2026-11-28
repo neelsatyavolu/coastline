@@ -1,0 +1,99 @@
+/** Loads everything that is drawn and assembles the three.js scene. */
+import * as THREE from 'three';
+import { createCarModel, type CarModel } from '../car/carModel';
+import { createEffects, type Effects } from '../car/effects';
+import { createLoader } from '../core/assets';
+import { installAtmosphere } from '../world/atmosphere';
+import { createWorldMaterials, type WorldMaterials } from '../world/materials';
+import { createOcean, type Ocean } from '../world/ocean';
+import { createProps, type Props } from '../world/props';
+import { createSky, type Sky } from '../world/sky';
+import { createWorld, type World } from '../world/world';
+import type { Feature } from './feature';
+import { FEATURES } from './features';
+
+const SHADOW_REACH = 46;
+
+export interface Stage {
+  readonly scene: THREE.Scene;
+  readonly sky: Sky;
+  readonly ocean: Ocean;
+  readonly world: World;
+  readonly props: Props;
+  readonly materials: WorldMaterials;
+  readonly car: CarModel;
+  readonly effects: Effects;
+  readonly features: readonly Feature[];
+  /** Keeps the shadow map centred on the car. */
+  aimSun(focus: THREE.Vector3): void;
+  setShadowSize(size: number): void;
+}
+
+export async function createStage(
+  renderer: THREE.WebGLRenderer, farAhead: () => number, onProgress: (fraction: number) => void,
+): Promise<Stage> {
+  installAtmosphere();
+  const loader = createLoader(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+  loader.manager.onProgress = (_url, done, total) => onProgress(done / Math.max(total, 14));
+
+  const [hdr, detail] = await Promise.all([
+    loader.hdr('sky/sky.hdr'),
+    loader.texture('sky/sky-detail.jpg', { repeat: false }),
+  ]);
+  const sky = createSky(renderer, hdr, detail);
+  const [materials, props, car] = await Promise.all([
+    createWorldMaterials(loader), createProps(renderer, loader, sky.sunDirection), createCarModel(loader),
+  ]);
+  // Pulls the asphalt a hair towards the camera so it never flickers into the verge.
+  Object.assign(materials.road, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -6 });
+
+  const scene = new THREE.Scene();
+  // Only present so that materials compile with haze; the colour is unused.
+  scene.fog = new THREE.FogExp2(0x000000, 0.001);
+  scene.environment = sky.environment;
+  scene.environmentIntensity = 1.12;
+
+  const sunLight = new THREE.DirectionalLight(sky.sunColour, 4.9);
+  sunLight.castShadow = true;
+  const shadow = sunLight.shadow;
+  shadow.camera.left = shadow.camera.bottom = -SHADOW_REACH;
+  shadow.camera.right = shadow.camera.top = SHADOW_REACH;
+  shadow.camera.near = 10;
+  shadow.camera.far = 260;
+  shadow.bias = -0.00025;
+  shadow.normalBias = 0.035;
+  shadow.mapSize.set(2048, 2048);
+
+  const ocean = createOcean(sky);
+  const features: Feature[] = [];
+  // One at a time, so a failure names the feature that caused it.
+  for (const factory of FEATURES) features.push(await factory({ renderer, loader, sky }));
+  const world = createWorld(materials, props, sky.sunDirection, farAhead, features);
+  const effects = createEffects();
+  scene.add(sunLight, sunLight.target, sky.mesh, ocean.mesh, world.group, car.root, effects.group);
+  for (const feature of features) if (feature.group) scene.add(feature.group);
+
+  const right = new THREE.Vector3().crossVectors(THREE.Object3D.DEFAULT_UP, sky.sunDirection).normalize();
+  const above = new THREE.Vector3().crossVectors(sky.sunDirection, right).normalize();
+  const centre = new THREE.Vector3();
+
+  return {
+    scene, sky, ocean, world, props, materials, car, effects, features,
+    aimSun(focus) {
+      // Snapping to whole shadow texels stops shadow edges from crawling.
+      const texel = (SHADOW_REACH * 2) / shadow.mapSize.x;
+      const x = Math.round(focus.dot(right) / texel) * texel;
+      const y = Math.round(focus.dot(above) / texel) * texel;
+      centre.copy(sky.sunDirection).multiplyScalar(focus.dot(sky.sunDirection))
+        .addScaledVector(right, x).addScaledVector(above, y);
+      sunLight.target.position.copy(centre);
+      sunLight.position.copy(centre).addScaledVector(sky.sunDirection, 120);
+    },
+    setShadowSize(size) {
+      if (shadow.mapSize.x === size) return;
+      shadow.mapSize.set(size, size);
+      shadow.map?.dispose();
+      shadow.map = null;
+    },
+  };
+}

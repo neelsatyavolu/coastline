@@ -1,0 +1,21 @@
+/** Every optional part of the world, in the order it is loaded and updated. */
+import { geologyFeature } from '../world/geology/feature';
+import { ridgesFeature } from '../world/geology/ridgesFeature';
+import { floraFeature } from '../world/flora/feature';
+import { createSeaFeature } from '../world/sea/feature';
+import { createRoadside, createSites } from '../world/landmarks';
+import { createAir } from '../world/air/air';
+import { createTrafficFeature } from '../traffic/feature';
+import type { FeatureFactory } from './feature';
+
+export const FEATURES: readonly FeatureFactory[] = [
+  // Add one factory per line.
+  geologyFeature,
+  ridgesFeature,
+  floraFeature,
+  createSeaFeature,
+  createSites,
+  createRoadside,
+  createAir,
+  createTrafficFeature,
+];

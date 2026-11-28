@@ -1,0 +1,338 @@
+/** The frame loop: input, physics, world, cameras, sound, dials and drawing. */
+import * as THREE from 'three';
+import { startAudio, type Audio } from '../audio/audio';
+import { createCameraRig, VIEWS } from '../camera/rig';
+import { speedOf } from '../car/physics';
+import { SPEC } from '../car/spec';
+import { createInput, type Action } from '../core/input';
+import { savePreferences, staysMuted, type Preferences } from '../core/settings';
+import { createPost } from '../render/post';
+import { PROFILES, basePixelRatio, createGovernor } from '../render/quality';
+import { createHud, element, speedIn } from '../ui/hud';
+import type { Menu } from '../ui/menu';
+import { toRoadCoords } from '../world/road';
+import { cutHeight, onBridge } from '../world/terrain';
+import { sunVisibility } from '../world/sunShadow';
+import { createSimulation } from './simulation';
+import type { Stage } from './scene';
+
+/** The render origin jumps in whole texture tiles so nothing visibly moves. */
+const ORIGIN_STEP = 1920;
+
+type Phase = 'title' | 'driving' | 'paused';
+
+export interface Game {
+  readonly menu: { start(watch: boolean): void; resume(): void; pause(): void; change(next: Preferences): void };
+  run(): Promise<void>;
+}
+
+export function createGame(
+  renderer: THREE.WebGLRenderer, stage: Stage, menu: Menu, initial: Preferences,
+  setFarAhead: (value: number) => void, startMuted = false,
+): Game {
+  const hud = createHud();
+  const post = createPost(renderer);
+  const rig = createCameraRig(innerWidth / innerHeight);
+  const simulation = createSimulation(60, stage.features);
+  const stats = new URLSearchParams(location.search).has('stats') ? element('stats') : null;
+  let preferences = initial;
+  let governor = createGovernor(PROFILES[preferences.quality]);
+  let audio: Audio | null = null;
+  let phase: Phase = 'title';
+  let resumePhase: Phase = 'driving';
+  let auto = true;
+  let muted = startMuted;
+  let originS = 0;
+  /** Distance already on the clock when the drive began. */
+  let setOff = 0;
+  let shade = 1;
+  let frame = 0;
+  let last = 0;
+  let time = 0;
+  const velocity = new THREE.Vector3();
+  const headroom = (x: number, z: number): number => {
+    let high = 0;
+    for (const feature of stage.features) high = Math.max(high, feature.headroom?.(x, z) ?? 0);
+    return high;
+  };
+  if (import.meta.env.DEV) Object.assign((window as { coastline?: object }).coastline ?? {}, { simulation, rig });
+
+  const resize = (): void => {
+    const ratio = basePixelRatio(innerWidth, innerHeight, devicePixelRatio);
+    renderer.setPixelRatio(preferences.quality === 'high' ? Math.min(devicePixelRatio, 2) : ratio);
+    renderer.setSize(innerWidth, innerHeight, false);
+    rig.camera.aspect = innerWidth / innerHeight;
+    rig.camera.updateProjectionMatrix();
+    const profile = PROFILES[preferences.quality];
+    post.resize(renderer.domElement.width, renderer.domElement.height, {
+      samples: profile.samples, scale: governor.scale, glare: preferences.quality !== 'low',
+    });
+  };
+
+  const applyQuality = (): void => {
+    const profile = PROFILES[preferences.quality];
+    governor = createGovernor(profile);
+    setFarAhead(profile.farAhead);
+    stage.setShadowSize(profile.shadowSize);
+    resize();
+  };
+
+  const input = createInput(renderer.domElement, {
+    action: (a) => act(a),
+    look: (yaw, pitch) => rig.look(yaw, pitch),
+    zoom: (steps) => rig.zoom(steps),
+  });
+
+  const setView = (index: number): void => {
+    const view = VIEWS[index % VIEWS.length]!;
+    rig.view = view.id;
+    hud.announce(view.name);
+  };
+
+  const pause = (): void => {
+    if (phase !== 'driving') return;
+    resumePhase = phase;
+    phase = 'paused';
+    input.driving = false;
+    audio?.setPaused(true);
+    menu.setPaused(true);
+  };
+
+  const resume = (): void => {
+    if (phase !== 'paused') return;
+    phase = resumePhase;
+    input.driving = true;
+    audio?.setPaused(false);
+    menu.setPaused(false);
+  };
+
+  function act(action: Action): void {
+    if (action === 'menu') {
+      if (phase === 'paused') resume();
+      else pause();
+    } else if (action === 'camera') {
+      setView(VIEWS.findIndex((v) => v.id === rig.view) + 1);
+    } else if (action.startsWith('view')) {
+      setView(Number(action.slice(4)) - 1);
+    } else if (action === 'reset') {
+      simulation.reset();
+      rig.snap();
+    } else if (action === 'autopilot') {
+      auto = !auto;
+      if (!auto && rig.view === 'cinema') setView(0);
+      hud.announce(auto ? 'The car is driving. Steer to take over.' : 'You have the wheel');
+    } else if (action === 'mute') {
+      muted = !muted;
+      audio?.setVolume(muted ? 0 : preferences.volume);
+      hud.announce(muted ? 'Sound off' : 'Sound on');
+    } else if (action === 'hud') {
+      hud.visible = !hud.visible;
+    } else if (action === 'fullscreen') {
+      const request = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+      request.catch((error) => console.warn('Full screen is unavailable here.', error));
+    }
+  }
+
+  const step_ = (dt: number): void => {
+    frame++;
+    const running = phase !== 'paused';
+    const step = running ? dt : 0;
+    time += step;
+
+    const controls = input.read();
+    if (phase === 'driving' && auto && (controls.steer || controls.throttle || controls.brake || controls.handbrake)) {
+      auto = false;
+      // The director's cuts are no view to steer from.
+      if (rig.view === 'cinema') setView(0);
+      hud.announce('You have the wheel');
+    }
+    const events = running
+      ? simulation.advance(step, controls, preferences, auto)
+      : { shifts: [], impact: 0 };
+    const car = simulation.view;
+    const telemetry = simulation.telemetry;
+    const speed = speedOf(car);
+    const { s } = toRoadCoords(car.x, car.z);
+
+    const origin = Math.floor(Math.max(0, s) / ORIGIN_STEP) * ORIGIN_STEP;
+    if (origin !== originS) {
+      rig.shift(origin - originS);
+      stage.effects.shift(origin - originS);
+      originS = origin;
+    }
+    stage.world.update(s, originS);
+    if (frame % 4 === 0) {
+      shade = sunVisibility(car.x, stage.car.root.position.y + 0.8, car.z, [
+        stage.sky.sunDirection.x, stage.sky.sunDirection.y, stage.sky.sunDirection.z,
+      ]);
+    }
+    const gear = car.drivetrain.gear < 0 ? 'R' : speed < 0.4 && car.drivetrain.rpm < SPEC.idleRpm + 100 ? 'N' : String(car.drivetrain.gear);
+    const revs = car.drivetrain.rpm / SPEC.redlineRpm;
+    stage.car.update(car, originS, step, {
+      sunVisibility: shade,
+      offroad: telemetry.offroad,
+      readout: { speed: speedIn(preferences.units, speed), unit: preferences.units === 'mph' ? 'mph' : 'km/h', gear, revs },
+    });
+    velocity.set(Math.sin(car.heading) * car.vf, 0, -Math.cos(car.heading) * car.vf);
+    // The scene is drawn smaller than the canvas, so pixel-sized things follow that.
+    const renderHeight = Math.round(renderer.domElement.height * governor.scale);
+    stage.effects.update(step, {
+      contacts: stage.car.rearContacts, slip: telemetry.slip, offroad: telemetry.offroad, speed, velocity,
+      car, position: stage.car.root.position, impact: events.impact, scrape: running ? telemetry.scrape : 0, renderHeight,
+    });
+    stage.car.setCockpitView(rig.view === 'cockpit');
+    if (events.recovered) {
+      rig.snap();
+      hud.announce('Back on the road');
+    }
+    if (events.impact) {
+      rig.impact(events.impact);
+      hud.jolt(events.impact);
+    }
+    rig.update(car, stage.car, originS, dt, headroom);
+    stage.aimSun(stage.car.root.position);
+    stage.ocean.update(time, rig.camera);
+    stage.props.time.value = time;
+    stage.materials.foam.uniforms.uTime!.value = time;
+    for (const feature of stage.features) {
+      feature.update?.({
+        time, dt: step, carS: s, originS, camera: rig.camera, car, speed, view: rig.view,
+        quality: preferences.quality, traffic: preferences.traffic, audio, renderHeight,
+      });
+    }
+
+    if (audio) {
+      for (const shift of events.shifts) audio.shift(shift);
+      if (events.impact) audio.impact(events.impact);
+      audio.surroundings(Math.min(1, cutHeight(s) / 6), onBridge(s));
+      // The ocean's direction relative to where the camera looks.
+      const facing = rig.camera.getWorldDirection(velocity);
+      audio.update({
+        rpm: car.drivetrain.rpm, load: telemetry.load, speed, slip: telemetry.slip,
+        offroad: telemetry.offroad, scrape: telemetry.scrape, rumble: telemetry.rumble,
+        interior: rig.view === 'cockpit' ? 1 : rig.view === 'hood' ? 0.25 : 0,
+        seaPan: -facing.z, redline: SPEC.redlineRpm,
+      });
+    }
+
+    hud.update({
+      speed, distance: phase === 'title' ? 0 : simulation.distance - setOff, gear, revs, units: preferences.units,
+      flag: auto ? 'Self-driving' : preferences.assist === 'off' ? 'Help off' : '',
+    });
+
+    // Nothing but the picture while the director has the camera and the wheel.
+    hud.quiet = auto && rig.view === 'cinema';
+
+    renderer.info.reset();
+    const blurView = rig.view === 'cinema' || rig.view === 'cockpit' ? 0.35 : 1;
+    post.render(stage.scene, rig.camera, {
+      blur: THREE.MathUtils.smoothstep(speed, 25, 85) * 0.05 * blurView, time, shafts: rig.view === 'cockpit' ? 0.22 : 1,
+    });
+
+    if (stats && frame % 20 === 0) {
+      const info = renderer.info.render;
+      stats.hidden = false;
+      stats.textContent = `${governor.fps.toFixed(0)} fps\nscale ${governor.scale.toFixed(2)}  ${renderer.domElement.width}x${renderer.domElement.height}\n`
+        + `${info.calls} calls  ${(info.triangles / 1e6).toFixed(2)}M triangles\n${(s / 1000).toFixed(2)} km`;
+    }
+  };
+
+  const tick = (now: number): void => {
+    const elapsed = Math.max(0, (now - last) / 1000);
+    last = now;
+    step_(Math.min(0.1, elapsed));
+    // Unclamped, so the governor can tell a stall from a slow frame.
+    const scale = governor.sample(elapsed);
+    if (scale !== null) resize();
+  };
+
+  /**
+   * Renders frames back to back, waiting for the GPU after each, to measure what
+   * a frame really costs without the display's refresh limit.
+   */
+  const bench = async (s: number, view: (typeof VIEWS)[number]['id'], frames = 90): Promise<object> => {
+    renderer.setAnimationLoop(null);
+    const gl = renderer.getContext();
+    const pixel = new Uint8Array(4);
+    const settle = async (): Promise<void> => {
+      for (let i = 0; i < 200; i++) {
+        step_(1 / 120);
+        await new Promise((r) => setTimeout(r, 8));
+      }
+    };
+    simulation.reset(s);
+    rig.view = view;
+    auto = true;
+    await settle();
+    const times: number[] = [];
+    for (let i = 0; i < frames; i++) {
+      const started = performance.now();
+      step_(1 / 120);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      times.push(performance.now() - started);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    times.sort((a, b) => a - b);
+    const info = renderer.info.render;
+    const result = {
+      s, view, medianMs: +times[times.length >> 1]!.toFixed(2), p95Ms: +times[Math.floor(times.length * 0.95)]!.toFixed(2),
+      calls: info.calls, triangles: info.triangles,
+      size: `${renderer.domElement.width}x${renderer.domElement.height}`, scale: +governor.scale.toFixed(2),
+    };
+    last = performance.now();
+    renderer.setAnimationLoop(tick);
+    return result;
+  };
+  if (import.meta.env.DEV) Object.assign((window as { coastline?: object }).coastline ?? {}, { bench });
+
+  return {
+    menu: {
+      start(watch) {
+        if (phase !== 'title') return;
+        phase = 'driving';
+        auto = watch;
+        // Driving starts from rest; watching carries on from where the tour is.
+        if (!watch) simulation.reset(20);
+        setOff = simulation.distance;
+        input.driving = true;
+        hud.visible = true;
+        menu.hideStart();
+        setView(watch ? 6 : 0);
+        startAudio(muted ? 0 : preferences.volume).then((started) => {
+          audio = started;
+          // The volume may have been moved or muted while sound was loading.
+          audio.setVolume(muted ? 0 : preferences.volume);
+          if (phase === 'paused') audio.setPaused(true);
+        }, (error) => console.error('Sound could not start.', error));
+      },
+      resume,
+      pause,
+      change(next) {
+        const quality = next.quality !== preferences.quality;
+        muted = staysMuted(muted, preferences.volume, next.volume);
+        preferences = next;
+        savePreferences(next);
+        audio?.setVolume(muted ? 0 : next.volume);
+        if (quality) applyQuality();
+      },
+    },
+    async run() {
+      setFarAhead(PROFILES[preferences.quality].farAhead);
+      await stage.world.ready(60, (f) => menu.progress(0.6 + f * 0.4, 'Shaping the cliffs'));
+      applyQuality();
+      addEventListener('resize', resize);
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) pause();
+      });
+      rig.view = 'cinema';
+      stage.car.update(simulation.view, 0, 1 / 60, {
+        sunVisibility: 1, offroad: 0, readout: { speed: 0, unit: preferences.units, gear: 'N', revs: 0 },
+      });
+      // Compile shaders before the first visible frame to avoid a stutter.
+      await renderer.compileAsync(stage.scene, rig.camera);
+      last = performance.now();
+      renderer.setAnimationLoop(tick);
+      menu.ready();
+    },
+  };
+}

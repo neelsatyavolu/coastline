@@ -1,0 +1,277 @@
+/**
+ * Planar two-axle vehicle model with load transfer, a Pacejka-style tyre curve,
+ * a friction circle at the driven axle and optional driver aids. Heading 0
+ * faces -Z and increases turning right; `vr` is speed to the right.
+ */
+import { approach, clamp, damp, smoothstep, wrapAngle } from '../core/math';
+import { LANE_CENTRE, roadGrade, roadHeading, lateralX, toRoadCoords } from '../world/road';
+import { SHOULDER, onBridge } from '../world/terrain';
+import { collideWithBarriers, leaningOn } from './barriers';
+import { initialDrivetrain, stepDrivetrain, type Drivetrain, type ShiftEvent, type Transmission } from './drivetrain';
+import { SPEC } from './spec';
+
+const GRAVITY = 9.81;
+/** Where the rumble strips lie either side of the centre, and how near a tyre must be. */
+const STRIP = 4.2;
+const STRIP_REACH = 0.3;
+const HALF_TRACK = 0.84;
+const AIR = 1.2;
+
+export type Assist = 'full' | 'sport' | 'off';
+
+export interface Controls {
+  /** -1 full left to 1 full right; digital from the keyboard. */
+  readonly steer: number;
+  readonly throttle: number;
+  readonly brake: number;
+  readonly handbrake: boolean;
+  readonly shiftUp: boolean;
+  readonly shiftDown: boolean;
+}
+
+export const NO_CONTROLS: Controls = {
+  steer: 0, throttle: 0, brake: 0, handbrake: false, shiftUp: false, shiftDown: false,
+};
+
+export interface Settings {
+  readonly assist: Assist;
+  readonly transmission: Transmission;
+}
+
+export interface CarState {
+  readonly x: number;
+  readonly z: number;
+  readonly heading: number;
+  readonly vf: number;
+  readonly vr: number;
+  readonly yawRate: number;
+  /** Smoothed steering position, -1..1. */
+  readonly steerPosition: number;
+  /** Front wheel angle in radians. */
+  readonly steerAngle: number;
+  readonly throttle: number;
+  readonly brake: number;
+  /** Rear tyre surface speed in excess of road speed. */
+  readonly wheelSpin: number;
+  /** 1 while the handbrake is on, easing back to 0 as the rear tyres bite again. */
+  readonly rearRelease: number;
+  readonly drivetrain: Drivetrain;
+  /** Body-frame accelerations, used for weight transfer and body motion. */
+  readonly accelForward: number;
+  readonly accelRight: number;
+}
+
+export interface Telemetry {
+  /** 0..1 how hard the tyres are sliding. */
+  readonly slip: number;
+  readonly offroad: number;
+  readonly impact: number;
+  readonly scrape: number;
+  /** A wheel on a rumble strip: -1 the left side, 1 the right, 0 neither. */
+  readonly rumble: number;
+  readonly shift: ShiftEvent;
+  /** Throttle actually reaching the engine. */
+  readonly load: number;
+}
+
+export function spawn(s: number, u = LANE_CENTRE): CarState {
+  return {
+    x: lateralX(s, u), z: -s, heading: roadHeading(s), vf: 0, vr: 0, yawRate: 0,
+    steerPosition: 0, steerAngle: 0, throttle: 0, brake: 0, wheelSpin: 0, rearRelease: 0,
+    drivetrain: initialDrivetrain, accelForward: 0, accelRight: 0,
+  };
+}
+
+export const speedOf = (car: CarState): number => Math.hypot(car.vf, car.vr);
+
+const tyreCurve = (slipAngle: number): number =>
+  Math.sin(SPEC.tyreShape * Math.atan(SPEC.tyreStiffness * slipAngle));
+
+/** Seconds the rear tyres take to bite again after the handbrake is let go. */
+const REGRIP_SECONDS = 0.3;
+/** How far, in radians, the aids let the car point away from where it is going. */
+const SLIP_LIMIT = { full: 0.55, sport: 0.65 } as const;
+/** How firmly yaw is corrected as the slip angle nears that limit, 1/s. */
+const SLIP_CATCH = 5;
+
+/**
+ * Keeps a sliding car from swapping ends: the nose may fall behind the direction
+ * of travel only as fast as the room left under the slip limit allows.
+ */
+function limitSlip(car: CarState, yawRate: number, limit: number, dt: number): number {
+  const speed = speedOf(car);
+  // Angle from the nose to the velocity; reversing is left alone.
+  const slip = Math.atan2(car.vr, car.vf);
+  if (speed < 3 || car.drivetrain.gear < 1 || Math.abs(slip) > 2.2) return yawRate;
+  // How fast the direction of travel is itself turning.
+  const path = (car.accelRight * car.vf - car.accelForward * car.vr) / (speed * speed);
+  const side = Math.sign(slip);
+  const needed = path + SLIP_CATCH * (slip - side * limit);
+  return side * (needed - yawRate) > 0 ? damp(yawRate, needed, 30, dt) : yawRate;
+}
+
+/** Share of the steering that still works towards a barrier the car is against. */
+const LEAN_STEER = 0.08;
+
+/** Which side of the car has a tyre on a rumble strip: -1 left, 1 right, 0 neither. */
+function rumbleSide(u: number, relative: number): -1 | 0 | 1 {
+  const across = HALF_TRACK * Math.cos(relative);
+  const lean = Math.sin(relative);
+  for (const side of [1, -1] as const) {
+    for (const axle of [SPEC.toFront, -SPEC.toRear]) {
+      if (Math.abs(Math.abs(u + axle * lean + side * across) - STRIP) < STRIP_REACH) return side;
+    }
+  }
+  return 0;
+}
+
+/** Largest steering angle offered at a given speed, so a key press stays usable. */
+export function steeringLimit(speed: number): number {
+  const downforce = (0.5 * AIR * SPEC.downforceArea * speed * speed) / SPEC.mass;
+  const cornering = SPEC.grip * (GRAVITY + downforce);
+  return Math.min(0.56, Math.atan((SPEC.wheelbase * cornering * 0.86) / (speed * speed + 1)) + 0.052);
+}
+
+function steer(car: CarState, input: number, settings: Settings, dt: number): [number, number] {
+  const reversing = input !== 0 && Math.sign(input) !== Math.sign(car.steerPosition) && car.steerPosition !== 0;
+  const rate = input === 0 ? 5.5 : reversing ? 8 : 3.1;
+  const position = approach(car.steerPosition, clamp(input, -1, 1), rate * dt);
+  const speed = speedOf(car);
+  let angle = position * steeringLimit(speed);
+  // Counter-steer help: follow the direction the car is actually travelling.
+  const slide = Math.atan2(car.vr, Math.abs(car.vf) + 0.5);
+  const help = settings.assist === 'full' ? 0.75 : settings.assist === 'sport' ? 0.6 : 0;
+  if (car.vf > 5 && Math.abs(slide) > 0.05) angle += (slide - Math.sign(slide) * 0.05) * help;
+  return [position, clamp(angle, -0.62, 0.62)];
+}
+
+export function stepCar(
+  car: CarState, controls: Controls, settings: Settings, dt: number,
+): { car: CarState; telemetry: Telemetry } {
+  const { s, u } = toRoadCoords(car.x, car.z);
+  const offroad = onBridge(s) ? 0 : smoothstep(SHOULDER - 0.4, SHOULDER + 1.1, Math.abs(u));
+  const grip = SPEC.grip * (1 - 0.42 * offroad);
+  const throttle = damp(car.throttle, controls.throttle, controls.throttle > car.throttle ? 11 : 18, dt);
+  const brakeInput = damp(car.brake, controls.brake, controls.brake > car.brake ? 13 : 20, dt);
+  // Tyres cranked into a rail would only grind the car to a halt against it.
+  const into = leaningOn(car.x, car.z, car.heading);
+  const wheel = into * controls.steer > 0 ? into * Math.min(Math.abs(controls.steer), LEAN_STEER) : controls.steer;
+  const [steerPosition, steerAngle] = steer(car, wheel, settings, dt);
+
+  const speed = speedOf(car);
+  const downforce = 0.5 * AIR * SPEC.downforceArea * speed * speed;
+  const transfer = (SPEC.mass * car.accelForward * SPEC.cgHeight) / SPEC.wheelbase;
+  const weight = SPEC.mass * GRAVITY;
+  const loadFront = Math.max(900, (weight * SPEC.toRear) / SPEC.wheelbase - transfer + downforce * 0.44);
+  const loadRear = Math.max(900, (weight * SPEC.toFront) / SPEC.wheelbase + transfer + downforce * 0.56);
+
+  const power = stepDrivetrain(
+    car.drivetrain,
+    {
+      throttle, brake: brakeInput, pedal: controls.throttle,
+      shiftUp: controls.shiftUp, shiftDown: controls.shiftDown,
+    },
+    car.vf, car.vf + car.wheelSpin, settings.transmission, car.wheelSpin > 1.5, dt,
+  );
+
+  const forwardSign = Math.abs(car.vf) < 0.05 ? 0 : Math.sign(car.vf);
+  // Tyre side forces only mean something once the car is rolling (see below).
+  const gripping = smoothstep(1.2, 7, Math.abs(car.vf) + Math.abs(car.vr) * 0.6);
+  const brakeForce = power.brake * Math.min(SPEC.brakeForce, grip * (loadFront + loadRear)) * forwardSign;
+  const handbrake = controls.handbrake;
+
+  // Rear friction circle: drive and braking use up cornering grip.
+  const rearLimit = grip * loadRear * 1.04;
+  const rearRelease = handbrake ? 1 : Math.max(0, car.rearRelease - dt / REGRIP_SECONDS);
+  // With help on, half the engine stays connected so the throttle can hold a slide.
+  const assisted = settings.assist !== 'off';
+  let drive = handbrake ? (assisted ? power.force * 0.5 : 0) : power.force;
+  if (assisted) {
+    const lateralUse = clamp((gripping * Math.abs(car.accelRight)) / (grip * GRAVITY + downforce / SPEC.mass), 0, 0.94);
+    const room = settings.assist === 'full' ? 0.9 : 1.12;
+    drive = clamp(drive, -rearLimit, rearLimit * Math.sqrt(1 - lateralUse * lateralUse) * room);
+  }
+  const excess = Math.max(0, Math.abs(drive) - rearLimit);
+  const wheelSpin = clamp(car.wheelSpin + ((excess / 160) - car.wheelSpin * (excess > 0 ? 1.2 : 7)) * dt, 0, 22);
+  if (excess > 0) drive = Math.sign(drive) * rearLimit * 0.88;
+
+  const rearBrake = brakeForce * (1 - SPEC.brakeBias)
+    + (handbrake ? forwardSign * rearLimit * 0.34 : 0);
+  const used = clamp(Math.abs(drive - rearBrake) / rearLimit, 0, 1);
+  const circle = Math.max(settings.assist === 'full' ? 0.72 : 0.46, Math.sqrt(1 - used * used * 0.85));
+  const rearGrip = rearLimit * circle * (1 - 0.54 * rearRelease) * (1 - clamp(wheelSpin / 40, 0, 0.35));
+  const frontCircle = Math.sqrt(1 - Math.min(0.55, (brakeForce * SPEC.brakeBias / (grip * loadFront)) ** 2 * 0.5));
+
+  const rolling = Math.abs(car.vf);
+  // Rolling backwards mirrors what the wheel angle does, but not the damping.
+  const slipFront = (car.vf < -0.5 ? -steerAngle : steerAngle)
+    - Math.atan2(car.vr + SPEC.toFront * car.yawRate, rolling + 0.8);
+  const slipRear = -Math.atan2(car.vr - SPEC.toRear * car.yawRate, rolling + 0.8);
+  const lateralFront = tyreCurve(slipFront) * grip * loadFront * frontCircle;
+  const lateralRear = tyreCurve(slipRear) * rearGrip;
+
+  const resist = 0.5 * AIR * SPEC.dragArea * speed * car.vf
+    + forwardSign * SPEC.mass * GRAVITY * (SPEC.rollingResistance + offroad * 0.09)
+    + offroad * car.vf * 85;
+  const slope = SPEC.mass * GRAVITY * roadGrade(s) * Math.cos(car.heading - roadHeading(s));
+  const forceForward = drive - brakeForce - rearBrake * (handbrake ? 1 : 0)
+    - gripping * lateralFront * Math.sin(steerAngle) - resist - slope * smoothstep(0.1, 1.5, rolling + throttle);
+  const forceRight = lateralFront * Math.cos(steerAngle) + lateralRear;
+  let torque = SPEC.toFront * lateralFront * Math.cos(steerAngle) - SPEC.toRear * lateralRear;
+
+  // Stability control steers the yaw rate towards what the wheel is asking for.
+  const stability = (1 - rearRelease)
+    * (settings.assist === 'full' ? 5.5 : settings.assist === 'sport' ? 1.6 : 0);
+  if (stability > 0 && Math.abs(car.vf) > 4) {
+    const wanted = (car.vf * Math.tan(steerPosition * steeringLimit(speed))) / (SPEC.wheelbase * (1 + 0.0006 * speed * speed));
+    const possible = (grip * (GRAVITY + downforce / SPEC.mass)) / speed;
+    torque += (clamp(wanted, -possible, possible) - car.yawRate) * stability * SPEC.yawInertia;
+  }
+
+  const accelForward = forceForward / SPEC.mass;
+  const accelRight = forceRight / SPEC.mass;
+  let vf = car.vf + (accelForward + car.yawRate * car.vr) * dt;
+  let vr = car.vr + (accelRight - car.yawRate * car.vf) * dt;
+  let yawRate = car.yawRate + (torque / SPEC.yawInertia) * dt;
+  if (settings.assist !== 'off') yawRate = limitSlip(car, yawRate, SLIP_LIMIT[settings.assist], dt);
+  // Brakes and rolling resistance stop the car; they never push it backwards.
+  if (power.brake > 0.05 && forwardSign !== 0 && Math.sign(vf) !== forwardSign) vf = 0;
+  if (speed < 0.35 && power.throttle < 0.03) vf = damp(vf, 0, 8, dt);
+
+  // Slip angles are meaningless near zero speed, so roll without slipping there.
+  const dynamic = smoothstep(1.2, 7, Math.abs(vf) + Math.abs(vr) * 0.6);
+  const kinematicYaw = (vf * Math.tan(steerAngle)) / SPEC.wheelbase;
+  yawRate = kinematicYaw + (yawRate - kinematicYaw) * dynamic;
+  vr = kinematicYaw * SPEC.toRear + (vr - kinematicYaw * SPEC.toRear) * dynamic;
+
+  const heading = wrapAngle(car.heading + yawRate * dt);
+  const moved = {
+    x: car.x + (Math.sin(heading) * vf + Math.cos(heading) * vr) * dt,
+    z: car.z + (-Math.cos(heading) * vf + Math.sin(heading) * vr) * dt,
+    heading, vf, vr, yawRate,
+  };
+  const contact = collideWithBarriers(moved);
+
+  const slide = Math.max(
+    smoothstep(0.11, 0.34, Math.abs(slipRear)) * smoothstep(4, 12, speed),
+    smoothstep(0.16, 0.4, Math.abs(slipFront)) * smoothstep(6, 16, speed),
+    smoothstep(0.8, 7, wheelSpin),
+    handbrake && speed > 4 ? 0.75 : 0,
+  );
+
+  const rumble = speed > 1 ? rumbleSide(u, car.heading - roadHeading(s)) : 0;
+
+  return {
+    car: {
+      ...contact.pose,
+      steerPosition, steerAngle, throttle, brake: brakeInput, wheelSpin, rearRelease,
+      drivetrain: power.drivetrain,
+      accelForward: damp(car.accelForward, accelForward, 22, dt),
+      accelRight: damp(car.accelRight, accelRight, 22, dt),
+    },
+    telemetry: {
+      slip: slide * (1 - offroad * 0.7), offroad, impact: contact.impact, scrape: contact.scrape,
+      shift: power.shift, load: power.throttle, rumble,
+    },
+  };
+}

@@ -1,0 +1,175 @@
+@import '@fontsource/barlow-semi-condensed/400.css';
+@import '@fontsource/barlow-semi-condensed/500.css';
+@import '@fontsource/barlow-semi-condensed/600.css';
+@import '@fontsource/barlow-semi-condensed/600-italic.css';
+
+:root {
+  --sea: #071318;
+  --fog: #f1f4f0;
+  --haze: #a9bbc0;
+  --line: #ffb22e;
+  --redline: #ff4a32;
+  --sign: #0f5e49;
+  --edge: clamp(16px, 3vw, 40px);
+  font-family: 'Barlow Semi Condensed', system-ui, sans-serif;
+  font-size: 18px;
+  line-height: 1.45;
+  color: var(--fog);
+  background: var(--sea);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; overflow: hidden; }
+
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+#view:active { cursor: grabbing; }
+
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--line); outline-offset: 3px; }
+a { color: var(--fog); text-underline-offset: 2px; }
+
+kbd {
+  display: inline-block; min-width: 1.75em; padding: 0 0.4em;
+  border: 1px solid rgb(241 244 240 / 45%); border-bottom-width: 2px; border-radius: 4px;
+  font: 500 14px/1.5 'Barlow Semi Condensed', sans-serif; text-align: center;
+}
+
+/* Start and pause: one column at the left edge, the drive still visible. */
+.sheet {
+  position: fixed; inset: 0; display: flex; overflow-y: auto;
+  background: linear-gradient(90deg, rgb(7 19 24 / 90%) 0, rgb(7 19 24 / 70%) 34%, rgb(7 19 24 / 0%) 66%);
+  transition: opacity 0.5s ease, visibility 0.5s;
+}
+.sheet.gone { opacity: 0; visibility: hidden; pointer-events: none; }
+.column { display: flex; flex-direction: column; gap: 24px; align-items: flex-start; width: min(460px, 100%); margin: auto 0; padding: 40px var(--edge); }
+
+h1 { font-size: clamp(64px, 9vw, 112px); font-weight: 600; line-height: 0.9; letter-spacing: -0.012em; }
+h2 { font-size: 48px; font-weight: 600; line-height: 1; }
+.lede { font-size: 22px; max-width: 24ch; margin-top: -8px; }
+
+.sign {
+  min-width: 220px; padding: 12px 40px; cursor: pointer;
+  background: var(--sign); border: 2px solid var(--fog); border-radius: 6px;
+  box-shadow: 0 0 0 4px var(--sign);
+  font-size: 30px; font-weight: 600; line-height: 1.2;
+}
+.sign:hover { background: #147a5f; box-shadow: 0 0 0 4px #147a5f; }
+#drive { margin: 4px; }
+.plain { display: block; margin-top: 16px; padding: 4px 0; background: none; border: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 4px; }
+.touch-note { display: none; color: var(--haze); max-width: 32ch; }
+
+.keys { display: grid; gap: 8px; width: 100%; font-size: 16px; font-weight: 500; }
+.keys div { display: grid; grid-template-columns: 168px 1fr; align-items: center; gap: 12px; }
+.keys dd { color: var(--haze); }
+#ready .keys { margin-top: 24px; }
+
+#loading { width: 100%; }
+.road-bar {
+  height: 8px; width: min(320px, 100%); overflow: hidden;
+  background: repeating-linear-gradient(90deg, rgb(241 244 240 / 22%) 0 22px, transparent 22px 34px);
+}
+.road-bar i {
+  /* Revealed by clipping, so its dashes stay in register with the grey ones. */
+  display: block; height: 100%; width: 100%; clip-path: inset(0 calc(100% - var(--done, 0%)) 0 0); transition: clip-path 0.2s linear;
+  background: repeating-linear-gradient(90deg, var(--line) 0 22px, transparent 22px 34px);
+}
+#loading-text { margin-top: 12px; color: var(--haze); }
+#error { max-width: 36ch; padding: 12px 16px; border-left: 4px solid var(--redline); background: rgb(7 19 24 / 80%); }
+
+/* Settings */
+#settings { display: grid; gap: 12px; width: 100%; }
+fieldset { border: 0; display: flow-root; }
+legend { float: left; width: 120px; padding-top: 7px; color: var(--haze); font-size: 16px; font-weight: 500; }
+fieldset label { display: inline-block; position: relative; margin-right: 8px; cursor: pointer; }
+fieldset input { position: absolute; opacity: 0; }
+fieldset span { display: block; padding: 4px 16px; border: 2px solid rgb(241 244 240 / 28%); border-radius: 6px; font-weight: 500; }
+fieldset input:checked + span { background: var(--sign); border-color: var(--fog); }
+fieldset input:focus-visible + span { outline: 3px solid var(--line); outline-offset: 2px; }
+.volume { display: flex; align-items: center; gap: 16px; color: var(--haze); font-size: 16px; font-weight: 500; }
+.volume input { width: 220px; accent-color: var(--line); }
+#pause .column { width: min(560px, 100%); }
+#pause .keys { grid-template-columns: 1fr 1fr; column-gap: 24px; }
+#pause .keys div { grid-template-columns: 64px 1fr; }
+/* The dials step back while the menu is open. */
+body:has(#pause:not([hidden])) #hud { visibility: hidden; }
+#resume { margin: 4px; }
+.credits { font-size: 14px; color: var(--haze); max-width: 46ch; }
+
+/* Dials */
+#hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 10px rgb(7 19 24 / 75%), 0 0 2px rgb(7 19 24 / 60%); }
+.hud-top { position: absolute; top: var(--edge); right: var(--edge); display: flex; align-items: center; gap: 24px; font-weight: 500; }
+#camera-name { opacity: 0; transition: opacity 0.4s; }
+#camera-name.shown { opacity: 1; }
+#menu-button { pointer-events: auto; cursor: pointer; padding: 4px 12px; background: rgb(7 19 24 / 48%); border: 0; border-radius: 6px; }
+
+.postmile {
+  position: absolute; left: var(--edge); bottom: var(--edge);
+  display: flex; flex-direction: column; align-items: center; min-width: 68px; padding: 8px 8px 12px;
+  background: var(--fog); color: var(--sea); border-radius: 4px; text-shadow: none; line-height: 1.1;
+}
+.postmile span { font-size: 16px; font-weight: 600; }
+.postmile strong { font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.cluster { position: absolute; right: var(--edge); bottom: var(--edge); display: flex; flex-direction: column; align-items: flex-end; }
+#revs { display: flex; gap: 5px; height: 26px; padding-right: 6px; }
+#revs i { width: 8px; background: rgb(7 19 24 / 50%); border: 1px solid rgb(241 244 240 / 55%); transform: skewX(-24deg); }
+#revs i.on { background: var(--fog); border-color: var(--fog); }
+#revs i.on.high { background: var(--line); border-color: var(--line); }
+#revs i.on.top { background: var(--redline); border-color: var(--redline); }
+#revs.shift i.on { animation: flash 0.12s steps(2) infinite; }
+@keyframes flash { 50% { opacity: 0.35; } }
+.speed { display: flex; align-items: baseline; gap: 12px; margin-top: 4px; }
+.speed strong { font-size: clamp(72px, 8vw, 112px); font-weight: 600; font-style: italic; line-height: 1; font-variant-numeric: tabular-nums; }
+.speed span { font-size: 24px; font-weight: 500; min-width: 2.4em; }
+.gear-row { display: flex; align-items: center; gap: 16px; }
+#assist-flag { font-size: 16px; font-weight: 500; color: var(--line); }
+.gear { display: grid; place-items: center; width: 60px; height: 60px; background: rgb(7 19 24 / 55%); border: 2px solid var(--fog); border-radius: 6px; }
+.gear strong { font-size: 44px; font-weight: 600; line-height: 1; }
+
+/* Watching the director's cut: only the way out stays on screen. */
+#hud.quiet :is(.postmile, .cluster) { visibility: hidden; }
+
+/* A hit darkens and reddens the edges for a moment. */
+#jolt {
+  position: fixed; inset: 0; opacity: 0; pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 52%, rgb(120 22 10 / 62%) 100%);
+}
+
+#stats { position: fixed; top: var(--edge); left: var(--edge); padding: 8px 12px; background: rgb(7 19 24 / 70%); font: 12px/1.5 ui-monospace, monospace; pointer-events: none; }
+
+@media (max-width: 720px) {
+  #start { background: linear-gradient(0deg, rgb(7 19 24 / 92%) 0, rgb(7 19 24 / 74%) 32%, rgb(7 19 24 / 0%) 56%); }
+  #pause { background: rgb(7 19 24 / 82%); }
+  #start .column { margin: auto 0 0; padding-top: 32px; padding-bottom: 32px; }
+  .keys div { grid-template-columns: 140px 1fr; }
+  #pause .column { margin: auto 0 0; }
+  #pause .keys { display: none; }
+  legend { float: none; width: auto; margin-bottom: 4px; padding-top: 0; }
+  fieldset label { margin-bottom: 4px; }
+  #revs { gap: 3px; }
+  #revs i { width: 5px; }
+  .speed strong { font-size: 60px; }
+  .postmile strong { font-size: 22px; }
+}
+
+@media (max-height: 760px) {
+  .column { gap: 16px; padding-top: 24px; padding-bottom: 24px; }
+  #ready .keys { margin-top: 12px; }
+  .keys { gap: 4px; }
+  h1 { font-size: 64px; }
+  h2 { font-size: 40px; }
+  #settings { gap: 8px; }
+  #resume { padding-block: 8px; font-size: 26px; }
+}
+
+@media (pointer: coarse) {
+  #drive, .keys, #menu-button kbd { display: none; }
+  .touch-note { display: block; margin-top: 12px; }
+  .plain { margin-top: 0; font-size: 22px; font-weight: 600; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}

@@ -1,0 +1,79 @@
+/**
+ * The seam for adding things to the world. A feature may keep its own objects
+ * in the scene, add objects to each terrain chunk, animate per frame, and push
+ * back against the player's car. Register new features in `features.ts`.
+ */
+import type * as THREE from 'three';
+import type { Audio } from '../audio/audio';
+import type { View } from '../camera/rig';
+import type { CarState } from '../car/physics';
+import type { Loader } from '../core/assets';
+import type { Quality } from '../render/quality';
+import type { TrafficLevel } from '../traffic/sim/state';
+import type { Lod } from '../world/chunkTypes';
+import type { Sky } from '../world/sky';
+
+export interface FeatureContext {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly loader: Loader;
+  readonly sky: Sky;
+}
+
+export interface FrameContext {
+  /** Seconds of unpaused play. */
+  readonly time: number;
+  /** Seconds since the last frame; 0 while paused. */
+  readonly dt: number;
+  /** The player's distance down the road. */
+  readonly carS: number;
+  /**
+   * Render origin as a distance down the road: a point at distance `s` is drawn
+   * at `z = -(s - originS)`. It jumps in steps of 1920.
+   */
+  readonly originS: number;
+  readonly camera: THREE.PerspectiveCamera;
+  /** The player's car in world space (`z = -s`, not shifted by the origin). */
+  readonly car: CarState;
+  readonly speed: number;
+  readonly view: View;
+  /** Height in pixels of the target the scene is drawn into. */
+  readonly renderHeight: number;
+  readonly quality: Quality;
+  /** How much other traffic the player asked for. */
+  readonly traffic: TrafficLevel;
+  /** Present once sound has started. */
+  readonly audio: Audio | null;
+}
+
+export interface ChunkContent {
+  /** Objects in chunk-local space: X and Y as in the world, `z = -(s - s0)`. */
+  readonly objects: readonly THREE.Object3D[];
+  /** Hide when the chunk is more than this many chunks from the car. */
+  readonly reach?: number;
+  /** Frees whatever this chunk's objects own (not shared templates). */
+  dispose(): void;
+}
+
+export interface CollisionResult {
+  readonly car: CarState;
+  /** Closing speed of a fresh hit in m/s, for sound and camera. */
+  readonly impact: number;
+}
+
+export interface Feature {
+  /** Added to the scene once. The feature positions its children itself. */
+  readonly group?: THREE.Object3D;
+  /** Called when a chunk is shown. Must be deterministic in `index` and cheap. */
+  buildChunk?(index: number, lod: Lod): ChunkContent | null;
+  update?(frame: FrameContext): void;
+  /** Top speed in m/s the self-driving car should hold, e.g. behind another car. */
+  autopilotLimit?(car: CarState): number | null;
+  /** The player's car has just been put back on the road, here. */
+  reset?(car: CarState): void;
+  /** Height above the road a camera at this world point needs to stay out of things. */
+  headroom?(x: number, z: number): number;
+  /** Runs after each fixed physics step; return null when nothing is touching. */
+  collide?(car: CarState, dt: number): CollisionResult | null;
+}
+
+export type FeatureFactory = (context: FeatureContext) => Promise<Feature>;

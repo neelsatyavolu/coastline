@@ -1,0 +1,106 @@
+/** Other cars on the road: simulation, drawing, sound and contact with the player. */
+import * as THREE from 'three';
+import { speedOf, type CarState } from '../car/physics';
+import { STEP } from '../game/simulation';
+import type { Feature, FeatureFactory, FrameContext } from '../game/feature';
+import { loadTrafficAssets } from './render/assets';
+import { createFleet } from './render/fleet';
+import { blend } from './render/pose';
+import { createTrafficSound } from './sound';
+import { createTraffic, playerOn } from './sim/traffic';
+import { createVehicle, createRandom } from './sim/spawn';
+import { headroom } from './sim/headroom';
+import type { Vehicle } from './sim/state';
+
+export const createTrafficFeature: FeatureFactory = async ({ loader, sky }) => {
+  const assets = await loadTrafficAssets(loader);
+  const fleet = createFleet(assets, [sky.sunDirection.x, sky.sunDirection.y, sky.sunDirection.z]);
+  const traffic = createTraffic((s, u) => fleet.hidden(s, u));
+  const sound = createTrafficSound();
+  const forward = new THREE.Vector3();
+  const right = new THREE.Vector3();
+  /** The vehicles as they were one step ago. */
+  let before: readonly Vehicle[] = [];
+  const shown: Vehicle[] = [];
+  let steps = 0;
+  let carry = 0;
+  let crash = 0;
+  let sinceSound = 0;
+
+  const render = (frame: FrameContext): void => {
+    // Mirrors the simulation's accumulator, so cars blend between steps like the player.
+    carry = Math.max(0, Math.min(STEP, carry + frame.dt - steps * STEP));
+    const t = steps === 0 && frame.dt === 0 ? 1 : carry / STEP;
+    steps = 0;
+    shown.length = 0;
+    const now = traffic.vehicles;
+    for (let i = 0; i < now.length; i++) {
+      const car = now[i]!;
+      // The order rarely changes, so the same index is almost always the match.
+      const old = before[i]?.id === car.id ? before[i] : before.find((c) => c.id === car.id);
+      shown.push(old ? blend(old, car, t) : car);
+    }
+    fleet.update(shown, frame.camera, frame.originS, frame.time, frame.dt, frame.quality);
+  };
+
+  const listen = (frame: FrameContext): void => {
+    const { audio, camera, car } = frame;
+    if (!audio) return;
+    if (crash > 0) {
+      audio.crash(crash);
+      crash = 0;
+    }
+    sinceSound += frame.dt;
+    // Thirty updates a second is plenty; the synthesiser smooths between them.
+    if (sinceSound < 1 / 32) return;
+    camera.getWorldDirection(forward);
+    right.crossVectors(forward, camera.up).normalize();
+    const speed = speedOf(car);
+    const track = sound.update(shown, {
+      x: camera.position.x, z: camera.position.z - frame.originS, rightX: right.x, rightZ: right.z,
+      vx: frame.view === 'cinema' ? 0 : Math.sin(car.heading) * speed,
+      vz: frame.view === 'cinema' ? 0 : -Math.cos(car.heading) * speed,
+      interior: frame.view === 'cockpit' ? 1 : frame.view === 'hood' ? 0.2 : 0,
+    }, playerOn(car), sinceSound);
+    sinceSound = 0;
+    audio.traffic(track.voices);
+    if (track.whoosh) audio.whoosh(track.whoosh.strength, track.whoosh.pan);
+  };
+
+  const feature: Feature = {
+    group: fleet.group,
+    update(frame) {
+      traffic.level = frame.traffic;
+      render(frame);
+      listen(frame);
+    },
+    collide(car: CarState, dt: number) {
+      before = traffic.vehicles;
+      const hit = traffic.step(car, dt);
+      steps++;
+      if (hit && hit.impact > 0) crash = Math.max(crash, hit.impact);
+      return hit;
+    },
+    autopilotLimit: (car) => traffic.limit(car),
+    reset: (car) => traffic.clearAround(car),
+    headroom: (x, z) => headroom(shown, x, z),
+  };
+
+  if (import.meta.env.DEV) {
+    // For arranging scenes from the console: `coastlineTraffic.place([...])`.
+    const random = createRandom(7);
+    Object.assign(window, {
+      coastlineTraffic: {
+        sim: traffic,
+        fleet,
+        place: (list: Array<{ kind: number; s: number; dir?: 1 | -1; u?: number; v?: number; paint?: number }>) =>
+          traffic.place(list.map((item, i) => {
+            const base = createVehicle(i + 1, item.dir ?? 1, item.s, random, [], item.kind);
+            return { ...base, u: item.u ?? base.u, v: item.v ?? 0, cruise: item.v ?? 0.01, paint: item.paint ?? base.paint };
+          }), true),
+      },
+    });
+  }
+
+  return feature;
+};

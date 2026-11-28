@@ -1,0 +1,9 @@
+node_modules/
+dist/
+assets-raw/
+coverage/
+.DS_Store
+.wrangler/
+.superpowers/
+.impeccable/
+.worktrees/

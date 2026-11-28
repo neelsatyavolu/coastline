@@ -1,0 +1,114 @@
+/** Runs the car at a fixed rate and blends between steps for smooth frames. */
+import { autopilot } from '../car/autopilot';
+import { spawn, speedOf, stepCar, type CarState, type Controls, type Settings, type Telemetry } from '../car/physics';
+import { lerp, wrapAngle } from '../core/math';
+import { LANE_CENTRE, toRoadCoords } from '../world/road';
+import type { Feature } from './feature';
+
+export const STEP = 1 / 120;
+const MAX_STEPS = 10;
+/**
+ * How long the self-driving car may stand still before it is put back on the
+ * road: soon when it is out of its lane (nose to nose with oncoming traffic,
+ * where neither can move), much later when it may only be queuing.
+ */
+const STUCK_OUT_OF_LANE = 6;
+const STUCK_IN_LANE = 25;
+const OUT_OF_LANE = 1.2;
+
+export interface Events {
+  readonly shifts: ReadonlyArray<'up' | 'down'>;
+  /** Hardest barrier hit this frame, m/s. Features voice their own collisions. */
+  readonly impact: number;
+  /** The self-driving car was stuck and has been put back on the road. */
+  readonly recovered?: boolean;
+}
+
+export interface Simulation {
+  /** State blended to the current instant, for drawing. */
+  readonly view: CarState;
+  readonly telemetry: Telemetry;
+  readonly distance: number;
+  advance(dt: number, controls: Controls, settings: Settings, auto: boolean): Events;
+  /** Puts the car back in its lane, stationary. */
+  reset(s?: number): void;
+}
+
+export function interpolate(a: CarState, b: CarState, t: number): CarState {
+  return {
+    ...b,
+    x: lerp(a.x, b.x, t),
+    z: lerp(a.z, b.z, t),
+    heading: a.heading + wrapAngle(b.heading - a.heading) * t,
+    steerAngle: lerp(a.steerAngle, b.steerAngle, t),
+    vf: lerp(a.vf, b.vf, t),
+  };
+}
+
+const AT_REST: Telemetry = { slip: 0, offroad: 0, impact: 0, scrape: 0, shift: null, load: 0, rumble: 0 };
+
+export function createSimulation(startS = 0, features: readonly Feature[] = []): Simulation {
+  let current = spawn(startS);
+  let previous = current;
+  let view = current;
+  let telemetry = AT_REST;
+  let carry = 0;
+  let distance = 0;
+  let queuedUp = false;
+  let queuedDown = false;
+  let stalled = 0;
+
+  return {
+    get view() { return view; },
+    get telemetry() { return telemetry; },
+    get distance() { return distance; },
+    advance(dt, controls, settings, auto) {
+      carry = Math.min(carry + dt, STEP * MAX_STEPS);
+      // A tap between physics steps must not be lost.
+      queuedUp ||= controls.shiftUp;
+      queuedDown ||= controls.shiftDown;
+      const shifts: Array<'up' | 'down'> = [];
+      let impact = 0;
+      while (carry >= STEP) {
+        carry -= STEP;
+        previous = current;
+        const input = auto
+          ? autopilot(current, Math.min(31, ...features.map((f) => f.autopilotLimit?.(current) ?? 31)))
+          : { ...controls, shiftUp: queuedUp, shiftDown: queuedDown };
+        queuedUp = queuedDown = false;
+        const result = stepCar(current, input, auto ? { assist: 'full', transmission: 'auto' } : settings, STEP);
+        current = result.car;
+        telemetry = result.telemetry;
+        for (const feature of features) {
+          const hit = feature.collide?.(current, STEP);
+          if (hit) current = hit.car;
+        }
+        if (telemetry.shift) shifts.push(telemetry.shift);
+        impact = Math.max(impact, telemetry.impact);
+        distance += Math.hypot(current.x - previous.x, current.z - previous.z);
+        stalled = auto && speedOf(current) < 1 ? stalled + STEP : 0;
+      }
+      let recovered = false;
+      if (stalled > STUCK_OUT_OF_LANE) {
+        const { u } = toRoadCoords(current.x, current.z);
+        if (stalled > STUCK_IN_LANE || Math.abs(u - LANE_CENTRE) > OUT_OF_LANE) {
+          this.reset();
+          recovered = true;
+        }
+      }
+      if (!Number.isFinite(current.x + current.z + current.vf)) {
+        console.error('The physics produced an invalid position; putting the car back on the road.');
+        this.reset(toRoadCoords(previous.x, previous.z).s || 0);
+      }
+      view = interpolate(previous, current, carry / STEP);
+      return { shifts, impact, recovered };
+    },
+    reset(s = toRoadCoords(current.x, current.z).s) {
+      current = previous = view = spawn(s);
+      telemetry = AT_REST;
+      carry = 0;
+      stalled = 0;
+      for (const feature of features) feature.reset?.(current);
+    },
+  };
+}

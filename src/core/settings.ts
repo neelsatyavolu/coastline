@@ -1,0 +1,58 @@
+import type { Assist } from '../car/physics';
+import type { Transmission } from '../car/drivetrain';
+import type { Quality } from '../render/quality';
+import type { TrafficLevel } from '../traffic/sim/state';
+import { clamp01 } from './math';
+
+export interface Preferences {
+  readonly assist: Assist;
+  readonly transmission: Transmission;
+  readonly units: 'mph' | 'kmh';
+  readonly quality: Quality;
+  readonly volume: number;
+  readonly traffic: TrafficLevel;
+}
+
+export const DEFAULTS: Preferences = {
+  assist: 'full', transmission: 'auto', units: 'mph', quality: 'auto', volume: 0.8, traffic: 'light',
+};
+
+const KEY = 'coastline.preferences';
+
+const oneOf = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
+  allowed.includes(value as T) ? (value as T) : fallback;
+
+/** Accepts anything (stored data is untrusted) and returns valid preferences. */
+export function parsePreferences(raw: unknown): Preferences {
+  const data = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  const volume = Number(data.volume);
+  return {
+    assist: oneOf(data.assist, ['full', 'sport', 'off'], DEFAULTS.assist),
+    transmission: oneOf(data.transmission, ['auto', 'manual'], DEFAULTS.transmission),
+    units: oneOf(data.units, ['mph', 'kmh'], DEFAULTS.units),
+    quality: oneOf(data.quality, ['auto', 'high', 'low'], DEFAULTS.quality),
+    volume: Number.isFinite(volume) ? clamp01(volume) : DEFAULTS.volume,
+    traffic: oneOf(data.traffic, ['off', 'light', 'busy'], DEFAULTS.traffic),
+  };
+}
+
+/** Mute outlasts changes to other settings; only moving the sound slider ends it. */
+export const staysMuted = (muted: boolean, previousVolume: number, nextVolume: number): boolean =>
+  muted && previousVolume === nextVolume;
+
+export function loadPreferences(): Preferences {
+  try {
+    return parsePreferences(JSON.parse(localStorage.getItem(KEY) ?? 'null'));
+  } catch (error) {
+    console.warn('Saved settings were unreadable; using the defaults.', error);
+    return DEFAULTS;
+  }
+}
+
+export function savePreferences(preferences: Preferences): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(preferences));
+  } catch (error) {
+    console.warn("Settings couldn't be saved in this browser.", error);
+  }
+}

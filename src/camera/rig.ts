@@ -1,0 +1,286 @@
+/** The camera views: two chase, three on board, a wheel view and a director. */
+import * as THREE from 'three';
+import { speedOf, type CarState } from '../car/physics';
+import type { CarModel } from '../car/carModel';
+import { clamp, damp, smoothstep, wrapAngle } from '../core/math';
+import { BARRIER_SEA, lateralX, roadHeading, toRoadCoords } from '../world/road';
+import { terrainHeight } from '../world/terrain';
+import { landLimit } from '../car/barriers';
+import { WHEEL_CAMERA, wheelCameraOffset } from './wheelMount';
+
+export const VIEWS = [
+  { id: 'chase', name: 'Chase' },
+  { id: 'far', name: 'Wide chase' },
+  { id: 'cockpit', name: 'Cockpit' },
+  { id: 'hood', name: 'Bonnet' },
+  { id: 'bumper', name: 'Front splitter' },
+  { id: 'wheel', name: 'Wheel' },
+  { id: 'cinema', name: 'Cinematic' },
+] as const;
+
+export type View = (typeof VIEWS)[number]['id'];
+
+export type Headroom = (x: number, z: number) => number;
+
+export interface CameraRig {
+  readonly camera: THREE.PerspectiveCamera;
+  view: View;
+  /** Mouse drag in radians. */
+  look(yaw: number, pitch: number): void;
+  zoom(steps: number): void;
+  /** `headroom` says how high a lens at a world point must be to clear the traffic. */
+  update(car: CarState, model: CarModel, originS: number, dt: number, headroom?: Headroom): void;
+  shift(dz: number): void;
+  /** Forget smoothing, e.g. after a reset. */
+  snap(): void;
+  /** Jolts the camera for a collision at this closing speed in m/s. */
+  impact(speed: number): void;
+}
+
+interface Mounted {
+  readonly eye: readonly [number, number, number];
+  readonly aim: readonly [number, number, number];
+  readonly fov: number;
+}
+
+/** Positions in the car's own frame: +X right, -Z forward. */
+const MOUNTS: Partial<Record<View, Mounted>> = {
+  cockpit: { eye: [-0.36, 1.02, 0.5], aim: [-0.33, 0.6, -3], fov: 70 },
+  // Ahead of the open bonnet vent, which is only a dark hole from above.
+  hood: { eye: [0, 1.15, -1.34], aim: [0, 0.82, -7], fov: 66 },
+  bumper: { eye: [0, 0.46, -2.5], aim: [0, 0.46, -8], fov: 70 },
+  wheel: { eye: [WHEEL_CAMERA.x, 0.62, 2.25], aim: [0.85, 0.42, -2], fov: 62 },
+};
+
+const SHOT_SECONDS = 6.5;
+const SHOTS = ['roadside', 'orbit', 'lead', 'drone', 'tracking', 'sea'] as const;
+
+export function createCameraRig(aspect: number): CameraRig {
+  const camera = new THREE.PerspectiveCamera(62, aspect, 0.08, 16000);
+  const position = new THREE.Vector3();
+  const target = new THREE.Vector3();
+  const eye = new THREE.Vector3();
+  const aim = new THREE.Vector3();
+  const roadside = new THREE.Vector3();
+  let view: View = 'chase';
+  let followYaw = 0;
+  let orbitYaw = 0;
+  let orbitPitch = 0;
+  let idle = 99;
+  let distance = 1;
+  let settled = false;
+  let shot = 0;
+  let shotTime = SHOT_SECONDS;
+  let time = 0;
+  let roadsideS = 0;
+  let wheelSide: 1 | -1 = 1;
+  let kick = 0;
+  let lift = 0;
+  let clearance: Headroom | undefined;
+  const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
+  /** Keeps free cameras out of the hillside. */
+  const aboveGround = (v: THREE.Vector3, originS: number, clearance: number): void => {
+    const { s, u } = toRoadCoords(v.x, v.z - originS);
+    v.y = Math.max(v.y, terrainHeight(s, u) + clearance, 0.8);
+  };
+
+  /** Cranes the free cameras up and over a vehicle instead of through it. */
+  const overTraffic = (v: THREE.Vector3, originS: number, road: number, dt: number): void => {
+    const need = Math.max(0, road + (clearance?.(v.x, v.z - originS) ?? 0) - v.y);
+    lift = settled ? damp(lift, need, need > lift ? 16 : 2.5, dt) : need;
+    v.y += lift;
+  };
+
+  const chase = (car: CarState, model: CarModel, originS: number, dt: number, back: number, up: number): void => {
+    const speed = speedOf(car);
+    // Lean towards the direction of travel, so drifts show the car's flank.
+    const travel = car.vf > 3 ? car.heading + Math.atan2(car.vr, car.vf) * 0.55 : car.heading;
+    followYaw = settled ? followYaw + wrapAngle(travel - followYaw) * (1 - Math.exp(-7.5 * dt)) : travel;
+    const yaw = followYaw + orbitYaw;
+    const reach = back * distance * (1 + smoothstep(15, 80, speed) * 0.07);
+    const lift = up * distance + Math.sin(orbitPitch) * reach;
+    const flat = Math.cos(orbitPitch) * reach;
+    const car3 = model.root.position;
+    eye.set(car3.x - Math.sin(yaw) * flat, car3.y + lift, car3.z + Math.cos(yaw) * flat);
+    aim.set(car3.x + Math.sin(yaw) * 2.6, car3.y + 0.92, car3.z - Math.cos(yaw) * 2.6);
+    aboveGround(eye, originS, 0.45);
+    overTraffic(eye, originS, car3.y, dt);
+    if (!settled) {
+      position.copy(eye);
+      target.copy(aim);
+    } else {
+      // Horizontal position tracks tightly; height floats a little.
+      position.x = eye.x;
+      position.z = eye.z;
+      position.y = damp(position.y, eye.y, 9, dt);
+      target.set(aim.x, damp(target.y, aim.y, 14, dt), aim.z);
+    }
+    camera.position.copy(position);
+    camera.lookAt(target);
+    camera.fov = 55 + smoothstep(8, 82, speed) * 19;
+  };
+
+  const mounted = (car: CarState, model: CarModel, originS: number, mount: Mounted): void => {
+    const g = view === 'cockpit' ? 1 : 0;
+    // The driver's head sways against acceleration.
+    eye.set(
+      mount.eye[0] - clamp(car.accelRight * 0.0011, -0.025, 0.025) * g,
+      mount.eye[1],
+      mount.eye[2] + clamp(car.accelForward * 0.0016, -0.03, 0.03) * g,
+    );
+    aim.set(...mount.aim);
+    if (view === 'wheel') {
+      const { s, u } = toRoadCoords(car.x, car.z);
+      const relative = car.heading - roadHeading(s);
+      const facing = Math.cos(relative) >= 0 ? 1 : -1;
+      // Where the car's centre line is level with the camera, behind the middle.
+      const level = u - mount.eye[2] * Math.sin(relative);
+      const toSea = BARRIER_SEA - level;
+      const toLand = landLimit(s) - level;
+      const offset = wheelCameraOffset(wheelSide, facing > 0 ? toSea : -toLand, facing > 0 ? toLand : -toSea);
+      wheelSide = offset.side;
+      eye.x = offset.side * offset.x;
+      aim.x *= offset.side;
+    }
+    const yaw = orbitYaw + (view === 'cockpit' ? -car.steerAngle * 0.22 : 0);
+    aim.sub(eye).applyAxisAngle(THREE.Object3D.DEFAULT_UP, -yaw);
+    aim.y += Math.sin(-orbitPitch) * 3;
+    aim.add(eye);
+    model.body.updateWorldMatrix(true, false);
+    camera.position.copy(eye).applyMatrix4(model.body.matrixWorld);
+    if (view === 'wheel') {
+      // A car sideways to the road can still swing the lens past a barrier.
+      const { s, u } = toRoadCoords(camera.position.x, camera.position.z - originS);
+      const inside = clamp(u, landLimit(s) + 0.15, BARRIER_SEA - 0.15);
+      if (inside !== u) camera.position.x = lateralX(s, inside);
+    }
+    camera.up.set(0, 1, 0).transformDirection(model.body.matrixWorld);
+    camera.lookAt(aim.applyMatrix4(model.body.matrixWorld));
+    camera.up.set(0, 1, 0);
+    camera.fov = mount.fov + smoothstep(10, 82, speedOf(car)) * 7;
+  };
+
+  const cinema = (car: CarState, model: CarModel, originS: number, dt: number): void => {
+    shotTime += dt;
+    const here = toRoadCoords(car.x, car.z).s;
+    const passed = SHOTS[shot] === 'roadside' && here > roadsideS + 45;
+    if (shotTime >= SHOT_SECONDS || passed || !settled) {
+      if (settled) shot = (shot + 1) % SHOTS.length;
+      shotTime = 0;
+      roadsideS = here + clamp(speedOf(car) * 2.4, 22, 110);
+      const u = shot % 2 ? 6.1 : -7;
+      roadside.set(lateralX(roadsideS, u), terrainHeight(roadsideS, u) + 1.15, -roadsideS);
+    }
+    const p = model.root.position;
+    const sin = Math.sin(car.heading);
+    const cos = Math.cos(car.heading);
+    const place = (forward: number, right: number, up: number): void => {
+      eye.set(p.x + sin * forward + cos * right, p.y + up, p.z - cos * forward + sin * right);
+    };
+    // A place in road terms: metres ahead of the car and across the road (negative is inland).
+    const placeRoad = (ahead: number, u: number, up: number): void => {
+      eye.set(lateralX(here + ahead, u), p.y + up, originS - here - ahead);
+    };
+    const t = shotTime / SHOT_SECONDS;
+    let fov = 45;
+    aim.copy(p).y += 0.7;
+    switch (SHOTS[shot]!) {
+      case 'roadside':
+        eye.set(roadside.x, roadside.y, roadside.z + originS);
+        fov = clamp(900 / (eye.distanceTo(p) + 12), 16, 55);
+        break;
+      case 'orbit': {
+        // Swings round the inland side, so the sea is behind the car.
+        const angle = roadHeading(here) + 3.55 + t * 1.9;
+        eye.set(p.x + Math.sin(angle) * 6.4, p.y + 1.25 + t * 0.6, p.z - Math.cos(angle) * 6.4);
+        fov = 42;
+        break;
+      }
+      case 'lead':
+        place(8.5 - t * 2, -2.6 + t * 1.4, 0.75);
+        fov = 40;
+        break;
+      case 'drone':
+        placeRoad(-17 + t * 7, -7.2 + t * 2.4, 7.5 - t * 2.5);
+        fov = 48;
+        break;
+      case 'tracking':
+        place(1.4 - t * 2.4, -4.4, 0.62);
+        fov = 44;
+        break;
+      case 'sea':
+        // Tracks past on the inland shoulder, looking out to sea.
+        placeRoad(15 - t * 26, -7.3, 2.7);
+        fov = 36;
+        break;
+    }
+    aboveGround(eye, originS, 0.5);
+    overTraffic(eye, originS, p.y, dt);
+    camera.position.copy(eye);
+    camera.lookAt(aim);
+    camera.fov = fov;
+  };
+
+  return {
+    camera,
+    get view() { return view; },
+    set view(next: View) {
+      view = next;
+      settled = false;
+      orbitYaw = orbitPitch = 0;
+      shotTime = SHOT_SECONDS;
+      wheelSide = 1;
+    },
+    look(yaw, pitch) {
+      orbitYaw = wrapAngle(orbitYaw + yaw);
+      orbitPitch = clamp(orbitPitch + pitch, -0.25, 1.1);
+      idle = 0;
+    },
+    zoom(steps) {
+      distance = clamp(distance * Math.pow(1.1, steps), 0.7, 2.4);
+    },
+    update(car, model, originS, dt, headroom) {
+      clearance = headroom;
+      time += dt;
+      idle += dt;
+      // Drift back to the default angle after the mouse is let go.
+      if (idle > 2.5) {
+        orbitYaw = damp(orbitYaw, 0, 2.4, dt);
+        orbitPitch = damp(orbitPitch, 0, 2.4, dt);
+      }
+      const mount = MOUNTS[view];
+      if (mount) mounted(car, model, originS, mount);
+      else if (view === 'cinema') cinema(car, model, originS, dt);
+      else chase(car, model, originS, dt, view === 'far' ? 10.5 : 5.9, view === 'far' ? 3.1 : 1.72);
+      settled = true;
+      // A fine high-speed tremor, stronger nearer the road.
+      const shake = smoothstep(30, 85, speedOf(car)) * (view === 'cinema' ? 0 : mount ? 0.006 : 0.012);
+      camera.position.x += Math.sin(time * 57.3) * Math.sin(time * 13.7) * shake;
+      camera.position.y += Math.sin(time * 71.9 + 1) * Math.sin(time * 9.1) * shake;
+      if (kick > 0.002) {
+        const weight = view === 'cinema' ? 0.35 : 1;
+        const reach = kick * weight * (mount ? 0.045 : 0.17);
+        camera.position.x += Math.sin(time * 83) * reach;
+        camera.position.y += Math.sin(time * 61 + 2) * reach * 0.7;
+        camera.rotateZ(Math.sin(time * 47 + 1) * kick * weight * 0.022);
+        camera.fov += kick * weight * 5;
+        kick *= Math.exp(-6 * dt);
+      }
+      // Tall screens widen the lens so the car still fits across.
+      if (camera.aspect < 1) camera.fov = Math.min(96, camera.fov * (1 + (1 - camera.aspect) * 0.75));
+      camera.updateProjectionMatrix();
+    },
+    shift(dz) {
+      position.z += dz;
+      target.z += dz;
+    },
+    snap() {
+      settled = false;
+      kick = 0;
+    },
+    impact(speed) {
+      if (!calm) kick = Math.max(kick, clamp(speed / 16, 0.12, 1));
+    },
+  };
+}
