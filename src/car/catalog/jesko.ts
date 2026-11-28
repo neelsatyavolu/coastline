@@ -68,8 +68,9 @@ export const JESKO: CarEntry = {
       { match: /^(material|Tela_Int|PLASTICO_OPCAO|phong2)$|mm_cab1$/, role: 'cabin' },
       { match: /./, role: 'trim' },
     ],
+    dash: 'race',
     mounts: {
-      cockpit: { eye: [-0.32, 0.98, 0.1], aim: [-0.3, 0.6, -3.4], fov: 70 },
+      cockpit: { eye: [-0.32, 0.95, 0.1], aim: [-0.3, 0.6, -3.4], fov: 70 },
       hood: { eye: [0, 1.12, -1.2], aim: [0, 0.8, -7], fov: 66 },
       bumper: { eye: [0, 0.42, -2.62], aim: [0, 0.42, -8], fov: 70 },
       wheel: { eye: [1.64, 0.62, 2.25], aim: [0.86, 0.42, -2], fov: 62 },

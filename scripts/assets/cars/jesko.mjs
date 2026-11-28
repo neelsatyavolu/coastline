@@ -13,11 +13,9 @@ export default {
   groups: [
     // A camera rig's copy of the bonnet and body, drawn over the real ones.
     { group: 'hidden', node: /BONNETCAM/ },
-    // Cabin copies of the door mirror glass, overlapping the outer ones.
-    { group: 'hidden', node: /INT_MIRROR_GLASS/ },
     { group: 'spin', node: /LOD_A_(TYRE|WHEEL|ROTOR)_/ },
     { group: 'hub', node: /BRAKE_CALIPER_(FRONT|REAR)_(LEFT|RIGHT)/ },
-    { group: 'mirrors', node: /LOD_A_MIRROR_GLASS_(LEFT|RIGHT)_mm_ext/ },
+    { group: 'mirrors', node: /LOD_A_(INT_)?MIRROR_GLASS_(LEFT|RIGHT)_mm_(ext|int)/ },
     // The dials behind the wheel show the game's dash; the centre screen keeps its picture.
     { group: 'screen', node: /INT_LED_EMISSIVE_mm_int/, box: { min: [0.2, 0.73, -1], max: [0.42, 0.86, 1] } },
     { group: 'steering', node: /INT_STEERING_WHEEL/ },

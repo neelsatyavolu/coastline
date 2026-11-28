@@ -70,6 +70,7 @@ export const NEVERA: CarEntry = {
       { match: /InteriorA|motteed_int|grey_Mot_Int|emiss_int/, role: 'cabin' },
       { match: /./, role: 'trim' },
     ],
+    dash: 'electric',
     mounts: {
       cockpit: { eye: [-0.38, 1.02, 0.2], aim: [-0.35, 0.62, -3.3], fov: 70 },
       hood: { eye: [0, 1.1, -1.25], aim: [0, 0.8, -7], fov: 66 },

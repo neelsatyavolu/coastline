@@ -70,6 +70,7 @@ export const GT3: CarEntry = {
       { match: /Lights|Interactive_Lights/, role: 'lamp' },
       { match: /./, role: 'trim', shadow: false },
     ],
+    dash: 'race',
     mounts: {
       cockpit: { eye: [-0.36, 1.02, 0.5], aim: [-0.33, 0.6, -3], fov: 70 },
       // Ahead of the open bonnet vent, which is only a dark hole from above.

@@ -8,6 +8,7 @@ import { refine, texturesOf, type Refined } from './carMaterials';
 import { bodyAhead, type CarEntry, type CarLook } from './catalog/types';
 import { createContactShadow } from './contactShadow';
 import { createDashScreen, type DashReadout } from './dashScreen';
+import { mirrorColours } from './mirrorGlass';
 import { WHEELS } from './modelContract';
 import { speedOf, type CarState } from './physics';
 
@@ -59,7 +60,7 @@ export async function createCarModel(
     return found;
   };
   const sun = { value: 1 };
-  const dash = createDashScreen(spec.redlineRpm);
+  const dash = createDashScreen(look.dash, spec);
   const lamps: { head: THREE.MeshStandardMaterial[]; brake: THREE.MeshStandardMaterial[] } = { head: [], brake: [] };
   const cache = new Map<THREE.Material, Refined>();
   const owned = new Set<THREE.Material>();
@@ -73,7 +74,13 @@ export async function createCarModel(
     if (group === 'screen') {
       object.material = new THREE.MeshBasicMaterial({ map: dash.texture, toneMapped: false, fog: false, side: THREE.DoubleSide });
     } else if (group === 'mirrors') {
-      object.material = new THREE.MeshStandardMaterial({ color: 0xaab4bb, metalness: 1, roughness: 0.04, side: THREE.DoubleSide });
+      object.updateWorldMatrix(true, false);
+      const position = object.geometry.getAttribute('position');
+      const placed = new Float32Array(position.count * 3);
+      const point = new THREE.Vector3();
+      for (let i = 0; i < position.count; i++) point.fromBufferAttribute(position, i).applyMatrix4(object.matrixWorld).toArray(placed, i * 3);
+      object.geometry.setAttribute('color', new THREE.BufferAttribute(mirrorColours(placed), 3));
+      object.material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
     } else if (group === 'overhead_cover') {
       object.material = new THREE.MeshBasicMaterial({ color: 0x060708, fog: false });
     } else if (group.startsWith('lamps')) {

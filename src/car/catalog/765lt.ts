@@ -64,6 +64,7 @@ export const LT765: CarEntry = {
       { match: /LightA_Material$/, role: 'lamp' },
       { match: /./, role: 'trim' },
     ],
+    dash: 'race',
     mounts: {
       cockpit: { eye: [-0.32, 0.96, 0.12], aim: [-0.3, 0.6, -3], fov: 70 },
       hood: { eye: [0, 1.0, -1.3], aim: [0, 0.72, -7], fov: 66 },

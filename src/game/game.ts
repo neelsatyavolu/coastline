@@ -34,6 +34,7 @@ export function createGame(
   const bendCallout = createBendCallout(element('hud'));
   const post = createPost(renderer);
   const rig = createCameraRig(innerWidth / innerHeight);
+  rig.setCar(stage.entry);
   const simulation = createSimulation(60, stage.features);
   const { spec } = stage.entry;
   const stats = new URLSearchParams(location.search).has('stats') ? element('stats') : null;

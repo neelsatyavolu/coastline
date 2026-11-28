@@ -66,6 +66,7 @@ export const W1: CarEntry = {
       { match: /(LightA_Material1|^red_glass)$/, role: 'lamp' },
       { match: /./, role: 'trim' },
     ],
+    dash: 'gt',
     mounts: {
       cockpit: { eye: [-0.3, 0.91, 0.0], aim: [-0.28, 0.62, -3], fov: 70 },
       hood: { eye: [0, 0.99, -1.3], aim: [0, 0.71, -7], fov: 66 },

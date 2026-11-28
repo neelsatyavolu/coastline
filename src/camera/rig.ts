@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { speedOf, type CarState } from '../car/physics';
 import type { CarModel } from '../car/carModel';
-import type { CarLook, Mounted } from '../car/catalog/types';
+import type { CarEntry, CarLook, Mounted } from '../car/catalog/types';
 import { clamp, damp, smoothstep, wrapAngle } from '../core/math';
 import { barrierSea, narrow, sceneX } from '../world/lanes';
 import { lateralX, roadHeading, toRoadCoords } from '../world/road';
@@ -27,6 +27,8 @@ export type Headroom = (x: number, z: number) => number;
 export interface CameraRig {
   readonly camera: THREE.PerspectiveCamera;
   view: View;
+  /** The car the cameras are fixed to: its mounts and chase distance. */
+  setCar(entry: CarEntry): void;
   /** Mouse drag in radians. */
   look(yaw: number, pitch: number): void;
   zoom(steps: number): void;
@@ -69,6 +71,7 @@ export function createCameraRig(aspect: number): CameraRig {
   let kick = 0;
   let lift = 0;
   let clearance: Headroom | undefined;
+  let look: CarLook | null = null;
   const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
   /** Keeps free cameras out of the hillside. */
@@ -224,6 +227,10 @@ export function createCameraRig(aspect: number): CameraRig {
       shotTime = SHOT_SECONDS;
       wheelSide = 1;
     },
+    setCar(entry) {
+      look = entry.look;
+      settled = false;
+    },
     look(yaw, pitch) {
       orbitYaw = wrapAngle(orbitYaw + yaw);
       orbitPitch = clamp(orbitPitch + pitch, -0.25, 1.1);
@@ -241,11 +248,12 @@ export function createCameraRig(aspect: number): CameraRig {
         orbitYaw = damp(orbitYaw, 0, 2.4, dt);
         orbitPitch = damp(orbitPitch, 0, 2.4, dt);
       }
-      const mount = MOUNTED.has(view) ? model.look.mounts[view as keyof CarLook['mounts']] : undefined;
+      const { mounts, chase: behind } = look ?? model.look;
+      const mount = MOUNTED.has(view) ? mounts[view as keyof CarLook['mounts']] : undefined;
       if (mount) mounted(car, model, originS, mount);
       else if (view === 'cinema') cinema(car, model, originS, dt);
       else {
-        const { distance, height } = model.look.chase;
+        const { distance, height } = behind;
         chase(car, model, originS, dt, distance * (view === 'far' ? FAR.distance : 1), height * (view === 'far' ? FAR.height : 1));
       }
       settled = true;

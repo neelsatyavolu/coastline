@@ -69,6 +69,7 @@ export const ONE1: CarEntry = {
       { match: /^KOP_(TailGlass|SteelLens|Slats)$/, role: 'trim', shadow: false },
       { match: /./, role: 'trim' },
     ],
+    dash: 'race',
     mounts: {
       cockpit: { eye: [-0.33, 0.92, 0.12], aim: [-0.31, 0.58, -3.4], fov: 70 },
       hood: { eye: [0, 1.08, -1.2], aim: [0, 0.78, -7], fov: 66 },

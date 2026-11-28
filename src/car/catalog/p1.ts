@@ -65,6 +65,7 @@ export const P1: CarEntry = {
       { match: /^(Taillights|Headlights)$/, role: 'lamp' },
       { match: /./, role: 'trim' },
     ],
+    dash: 'gt',
     mounts: {
       cockpit: { eye: [-0.32, 0.97, 0.1], aim: [-0.3, 0.6, -3], fov: 70 },
       hood: { eye: [0, 1.0, -1.3], aim: [0, 0.72, -7], fov: 66 },

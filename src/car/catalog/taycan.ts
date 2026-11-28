@@ -70,6 +70,7 @@ export const TAYCAN: CarEntry = {
       { match: /headlight_white|red_headlight/, role: 'lamp' },
       { match: /./, role: 'trim' },
     ],
+    dash: 'electric',
     mounts: {
       cockpit: { eye: [-0.47, 1.19, -0.05], aim: [-0.45, 0.86, -3.5], fov: 70 },
       hood: { eye: [0, 1.17, -1.15], aim: [0, 0.86, -7], fov: 66 },

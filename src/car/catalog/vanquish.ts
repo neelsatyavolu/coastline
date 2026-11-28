@@ -65,6 +65,7 @@ export const VANQUISH: CarEntry = {
       { match: /^Light/, role: 'lamp' },
       { match: /./, role: 'trim' },
     ],
+    dash: 'gt',
     mounts: {
       cockpit: { eye: [-0.37, 1.115, 0.4], aim: [-0.35, 0.76, -3], fov: 70 },
       hood: { eye: [0, 1.16, -0.95], aim: [0, 0.86, -7], fov: 66 },

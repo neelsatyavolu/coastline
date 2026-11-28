@@ -68,6 +68,7 @@ export const EMIRA: CarEntry = {
       { match: /MAT_Lights1/, role: 'lamp' },
       { match: /./, role: 'trim' },
     ],
+    dash: 'gt',
     mounts: {
       cockpit: { eye: [-0.33, 1.055, -0.11], aim: [-0.31, 0.75, -3.5], fov: 70 },
       hood: { eye: [0, 1.1, -1.05], aim: [0, 0.76, -7], fov: 66 },

@@ -90,6 +90,9 @@ export interface MaterialRule {
   readonly tune?: MaterialTune;
 }
 
+/** How the live dash display is laid out. */
+export type DashStyle = 'race' | 'gt' | 'electric';
+
 export interface CarLook {
   /** Path of the model under the public assets, e.g. `models/cars/gt3.glb`. */
   readonly model: string;
@@ -97,6 +100,7 @@ export interface CarLook {
   readonly paints: ReadonlyArray<{ readonly name: string; readonly colour: number }>;
   /** Unmatched materials are `trim`. */
   readonly materials: ReadonlyArray<MaterialRule>;
+  readonly dash: DashStyle;
   readonly mounts: Readonly<Record<'cockpit' | 'hood' | 'bumper' | 'wheel', Mounted>>;
   /** Chase camera: metres behind and above the car. The wide chase scales from these. */
   readonly chase: { readonly distance: number; readonly height: number };

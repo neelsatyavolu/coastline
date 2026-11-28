@@ -45,7 +45,8 @@ export async function createStage(
     loader.texture('sky/sky-detail.jpg', { repeat: false }),
   ]);
   const sky = createSky(renderer, hdr, detail);
-  const entry = carById('gt3');
+  // `?car=<id>` picks the car until the menu has a picker; unknown ids give the GT3.
+  const entry = carById(new URLSearchParams(location.search).get('car') ?? 'gt3');
   const [materials, props, car] = await Promise.all([
     createWorldMaterials(loader), createProps(renderer, loader, sky.sunDirection), createCarModel(loader, entry),
   ]);
