@@ -1,7 +1,7 @@
 /** 3D spatialiser: zero-alloc Doppler/pan/ITD/pinna/elevation/air-LPF + stateful stereo processor. */
 
 import type { ListenerState, SpatialInput, SpatialParams, Vec3 } from '../types';
-import { clamp, clamp01, DelayLine, finiteOr, lerp, SmoothedBiquad } from './primitives';
+import { clamp, DelayLine, SmoothedBiquad } from './primitives';
 
 const SPEED_OF_SOUND = 343;
 const MAX_ITD_MS = 0.5;
@@ -49,17 +49,19 @@ export function computeSpatialRaw(
   dRef: number,
   out: Float64Array,
 ): void {
-  const lpx = finiteOr(listener.pos[0], 0);
-  const lpy = finiteOr(listener.pos[1], 0);
-  const lpz = finiteOr(listener.pos[2], 0);
-  const spx = finiteOr(sourcePos[0], lpx);
-  const spy = finiteOr(sourcePos[1], lpy);
-  const spz = finiteOr(sourcePos[2], lpz);
+  const lp0 = listener.pos[0], lp1 = listener.pos[1], lp2 = listener.pos[2];
+  const lpx = lp0 - lp0 === 0 ? lp0 : 0;
+  const lpy = lp1 - lp1 === 0 ? lp1 : 0;
+  const lpz = lp2 - lp2 === 0 ? lp2 : 0;
+  const sp0 = sourcePos[0], sp1 = sourcePos[1], sp2 = sourcePos[2];
+  const spx = sp0 - sp0 === 0 ? sp0 : lpx;
+  const spy = sp1 - sp1 === 0 ? sp1 : lpy;
+  const spz = sp2 - sp2 === 0 ? sp2 : lpz;
 
   const dx = spx - lpx;
   const dy = spy - lpy;
   const dz = spz - lpz;
-  const distance = Math.hypot(dx, dy, dz);
+  const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
 
   let nx = 0, ny = 0, nz = -1;
   if (distance > 1e-5) {
@@ -67,47 +69,66 @@ export function computeSpatialRaw(
     nx = dx * inv; ny = dy * inv; nz = dz * inv;
   }
 
-  const fx = finiteOr(listener.fwd[0], 0);
-  const fy = finiteOr(listener.fwd[1], 0);
-  const fz = finiteOr(listener.fwd[2], -1);
-  const rx = finiteOr(listener.right[0], 1);
-  const ry = finiteOr(listener.right[1], 0);
-  const rz = finiteOr(listener.right[2], 0);
+  const f0 = listener.fwd[0], f1 = listener.fwd[1], f2 = listener.fwd[2];
+  const fx = f0 - f0 === 0 ? f0 : 0;
+  const fy = f1 - f1 === 0 ? f1 : 0;
+  const fz = f2 - f2 === 0 ? f2 : -1;
+  const r0 = listener.right[0], r1 = listener.right[1], r2 = listener.right[2];
+  const rx = r0 - r0 === 0 ? r0 : 1;
+  const ry = r1 - r1 === 0 ? r1 : 0;
+  const rz = r2 - r2 === 0 ? r2 : 0;
 
   const ux = ry * fz - rz * fy;
   const uy = rz * fx - rx * fz;
   const uz = rx * fy - ry * fx;
 
-  const frontDot = clamp(fx * nx + fy * ny + fz * nz, -1, 1);
-  const rightDot = clamp(rx * nx + ry * ny + rz * nz, -1, 1);
-  const upDot = clamp(ux * nx + uy * ny + uz * nz, -1, 1);
+  const fDotRaw = fx * nx + fy * ny + fz * nz;
+  const frontDot = fDotRaw < -1 ? -1 : fDotRaw > 1 ? 1 : fDotRaw;
+  const rDotRaw = rx * nx + ry * ny + rz * nz;
+  const rightDot = rDotRaw < -1 ? -1 : rDotRaw > 1 ? 1 : rDotRaw;
+  const uDotRaw = ux * nx + uy * ny + uz * nz;
+  const upDot = uDotRaw < -1 ? -1 : uDotRaw > 1 ? 1 : uDotRaw;
 
-  const collapse = clamp01(distance / 3);
-  const pan = clamp(rightDot * collapse, -1, 1);
-  const ref = Math.max(0.5, finiteOr(dRef, 10));
+  const collapse = distance >= 3 ? 1 : distance <= 0 ? 0 : distance / 3;
+  const panRaw = rightDot * collapse;
+  const pan = panRaw < -1 ? -1 : panRaw > 1 ? 1 : panRaw;
+  const safeRef = dRef - dRef === 0 ? dRef : 10;
+  const ref = safeRef > 0.5 ? safeRef : 0.5;
 
-  const lvx = finiteOr(listener.vel[0], 0);
-  const lvy = finiteOr(listener.vel[1], 0);
-  const lvz = finiteOr(listener.vel[2], 0);
-  const svx = finiteOr(sourceVel[0], 0);
-  const svy = finiteOr(sourceVel[1], 0);
-  const svz = finiteOr(sourceVel[2], 0);
+  const lv0 = listener.vel[0], lv1 = listener.vel[1], lv2 = listener.vel[2];
+  const lvx = lv0 - lv0 === 0 ? lv0 : 0;
+  const lvy = lv1 - lv1 === 0 ? lv1 : 0;
+  const lvz = lv2 - lv2 === 0 ? lv2 : 0;
+  const sv0 = sourceVel[0], sv1 = sourceVel[1], sv2 = sourceVel[2];
+  const svx = sv0 - sv0 === 0 ? sv0 : 0;
+  const svy = sv1 - sv1 === 0 ? sv1 : 0;
+  const svz = sv2 - sv2 === 0 ? sv2 : 0;
 
   const vL = lvx * nx + lvy * ny + lvz * nz;
   const vS = svx * nx + svy * ny + svz * nz;
-  const denom = Math.max(40, SPEED_OF_SOUND + vS);
+  const rawDen = SPEED_OF_SOUND + vS;
+  const denom = rawDen > 40 ? rawDen : 40;
+  const doppRaw = (SPEED_OF_SOUND + vL) / denom;
+  const doppler = doppRaw < 0.65 ? 0.65 : doppRaw > 1.55 ? 1.55 : doppRaw;
+
+  const distRatio = distance > 0 ? distance / ref : 0;
+  const distNorm = distance >= 140 ? 1 : distance <= 0 ? 0 : distance / 140;
+  const airLp = 18_000 + (1_100 - 18_000) * Math.pow(distNorm, 0.7);
+  const rearAmt = frontDot < 0 ? -frontDot : 0;
+  const overRaw = (upDot - 0.25) / 0.75;
+  const over = overRaw < 0 ? 0 : overRaw > 1 ? 1 : overRaw;
 
   out[P_DIST] = distance;
   out[P_AZ] = Math.atan2(rightDot, frontDot);
   out[P_EL] = Math.asin(upDot);
   out[P_FDOT] = frontDot;
-  out[P_DOPP] = clamp((SPEED_OF_SOUND + vL) / denom, 0.65, 1.55);
-  out[P_GAIN] = 1 / (1 + Math.pow(distance / ref, 1.35));
+  out[P_DOPP] = doppler;
+  out[P_GAIN] = 1 / (1 + Math.pow(distRatio, 1.35));
   out[P_PAN] = pan;
   out[P_ITD] = pan * MAX_ITD_MS;
-  out[P_REAR] = -3.5 * clamp01(-frontDot);
-  out[P_LP] = lerp(18_000, 1_100, Math.pow(clamp01(distance / 140), 0.7));
-  out[P_OVER] = clamp01((upDot - 0.25) / 0.75);
+  out[P_REAR] = -3.5 * rearAmt;
+  out[P_LP] = airLp;
+  out[P_OVER] = over;
 }
 
 const SHARED_RAW = new Float64Array(11);

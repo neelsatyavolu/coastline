@@ -38,19 +38,6 @@ const TP_MASK = TP_RING - 1;
 const ZERO_VEC3: Vec3 = new Float64Array(3) as unknown as Vec3;
 const ALL_BUSES: readonly BusId[] = ['engine', 'chassis', 'impact', 'world', 'ambience', 'ui', 'radio'];
 
-function san(v: number, lo: number, hi: number, def: number): number {
-  return v - v === 0 ? (v < lo ? lo : v > hi ? hi : v) : def;
-}
-
-function syncVec3F64(dst: Float64Array, src: Vec3, dx: number, dy: number, dz: number): boolean {
-  const x = src[0] - src[0] === 0 ? src[0] : dx;
-  const y = src[1] - src[1] === 0 ? src[1] : dy;
-  const z = src[2] - src[2] === 0 ? src[2] : dz;
-  if (dst[0] === x && dst[1] === y && dst[2] === z) return false;
-  dst[0] = x; dst[1] = y; dst[2] = z;
-  return true;
-}
-
 function buildPhaseTaps(frac: number): Float64Array {
   const taps = new Float64Array(TP_TAPS);
   const half = TP_TAPS / 2;
@@ -469,52 +456,64 @@ export class SoundGraph {
   setFrame(frame: AudioFrame): void {
     const f = this.fData;
     const s = this.st;
-    const dt = san(frame.dt, 0, 0.25, 1 / 60);
-    f[F_DT] = dt;
+    const rawDt = frame.dt;
+    f[F_DT] = rawDt - rawDt === 0 ? (rawDt < 0 ? 0 : rawDt > 0.25 ? 0.25 : rawDt) : 1 / 60;
 
     const fe = frame.engine;
-    f[F_RPM] = san(fe.rpm, 0, 30_000, 0);
-    f[F_LOAD] = san(fe.load, 0, 1, 0);
-    f[F_BRAKE] = san(fe.brake, 0, 1, 0);
-    f[F_ESPD] = san(fe.speed, 0, 250, 0);
-    f[F_GEAR] = san(Math.round(fe.gear - fe.gear === 0 ? fe.gear : 1), -1, 12, 1);
-    f[F_REDLINE] = san(fe.redline, 1000, 30_000, 7500);
+    const rpm = fe.rpm; f[F_RPM] = rpm - rpm === 0 ? (rpm < 0 ? 0 : rpm > 30_000 ? 30_000 : rpm) : 0;
+    const ld = fe.load; f[F_LOAD] = ld - ld === 0 ? (ld < 0 ? 0 : ld > 1 ? 1 : ld) : 0;
+    const brk = fe.brake; f[F_BRAKE] = brk - brk === 0 ? (brk < 0 ? 0 : brk > 1 ? 1 : brk) : 0;
+    const espd = fe.speed; f[F_ESPD] = espd - espd === 0 ? (espd < 0 ? 0 : espd > 250 ? 250 : espd) : 0;
+    const gear = fe.gear - fe.gear === 0 ? Math.round(fe.gear) : 1;
+    f[F_GEAR] = gear < -1 ? -1 : gear > 12 ? 12 : gear;
+    const rl = fe.redline; f[F_REDLINE] = rl - rl === 0 ? (rl < 1000 ? 1000 : rl > 30_000 ? 30_000 : rl) : 7500;
     this.fLimiter = Boolean(fe.limiter);
 
     const fc = frame.chassis;
-    f[F_CSPD] = san(fc.speed, 0, 250, 0);
-    f[F_SLIP] = san(fc.slip, 0, 1, 0);
-    f[F_OFFROAD] = san(fc.offroad, 0, 1, 0);
-    f[F_SCRAPE] = san(fc.scrape, 0, 100, 0);
+    const cspd = fc.speed; f[F_CSPD] = cspd - cspd === 0 ? (cspd < 0 ? 0 : cspd > 250 ? 250 : cspd) : 0;
+    const slp = fc.slip; f[F_SLIP] = slp - slp === 0 ? (slp < 0 ? 0 : slp > 1 ? 1 : slp) : 0;
+    const off = fc.offroad; f[F_OFFROAD] = off - off === 0 ? (off < 0 ? 0 : off > 1 ? 1 : off) : 0;
+    const scr = fc.scrape; f[F_SCRAPE] = scr - scr === 0 ? (scr < 0 ? 0 : scr > 100 ? 100 : scr) : 0;
     this.fRumble = fc.rumble === -1 ? -1 : fc.rumble === 1 ? 1 : 0;
     this.fTyreDamaged = Boolean(fc.tyreDamaged);
-    f[F_RADDMG] = san(fc.radiatorDamage, 0, 1, 0);
+    const rad = fc.radiatorDamage; f[F_RADDMG] = rad - rad === 0 ? (rad < 0 ? 0 : rad > 1 ? 1 : rad) : 0;
     this.fBridgeJoint = Boolean(fc.bridgeJoint);
-    f[F_WET] = san(fc.wet, 0, 1, 0);
+    const wet = fc.wet; f[F_WET] = wet - wet === 0 ? (wet < 0 ? 0 : wet > 1 ? 1 : wet) : 0;
 
     const fnv = frame.env;
-    const walls = san(fnv.walls, 0, 1, 0), bridge = Boolean(fnv.bridge), tunnel = san(fnv.tunnel, 0, 1, 0);
+    const rw = fnv.walls; const walls = rw - rw === 0 ? (rw < 0 ? 0 : rw > 1 ? 1 : rw) : 0;
+    const bridge = Boolean(fnv.bridge);
+    const rt = fnv.tunnel; const tunnel = rt - rt === 0 ? (rt < 0 ? 0 : rt > 1 ? 1 : rt) : 0;
     const envChanged = f[F_WALLS] !== walls || this.fBridge !== bridge || f[F_TUNNEL] !== tunnel;
     f[F_WALLS] = walls;
     this.fBridge = bridge;
     if (f[F_TUNNEL] !== tunnel) {
       f[F_TUNNEL] = tunnel;
-      s[G_TTUNAMB] = dbToGain(-18 * tunnel);
+      s[G_TTUNAMB] = Math.exp(-18 * tunnel * LN10_OVER_20);
     }
-    f[F_TOWN] = san(fnv.town, 0, 1, 0);
+    const rtw = fnv.town; f[F_TOWN] = rtw - rtw === 0 ? (rtw < 0 ? 0 : rtw > 1 ? 1 : rtw) : 0;
     this.fConditions = fnv.conditions;
-    f[F_SEAPAN] = san(fnv.seaPan, -1, 1, 0);
+    const rsp = fnv.seaPan; f[F_SEAPAN] = rsp - rsp === 0 ? (rsp < -1 ? -1 : rsp > 1 ? 1 : rsp) : 0;
 
     const fcam = frame.camera;
     const viewChanged = this.fView !== fcam.view;
     this.fView = fcam.view;
-    const posChanged = syncVec3F64(this.camPos, fcam.pos, 0, 2, 0);
-    syncVec3F64(this.camFwd, fcam.fwd, 0, 0, -1);
-    syncVec3F64(this.camRight, fcam.right, 1, 0, 0);
-    syncVec3F64(this.carPos, fcam.carPos, 0, 0.6, 0);
-    this.carVel[0] = san(fcam.carVel[0], -180, 180, 0);
-    this.carVel[1] = san(fcam.carVel[1], -180, 180, 0);
-    this.carVel[2] = san(fcam.carVel[2], -180, 180, 0);
+    const cp = this.camPos, sp = fcam.pos;
+    const cpx = sp[0] - sp[0] === 0 ? sp[0] : 0;
+    const cpy = sp[1] - sp[1] === 0 ? sp[1] : 2;
+    const cpz = sp[2] - sp[2] === 0 ? sp[2] : 0;
+    const posChanged = cp[0] !== cpx || cp[1] !== cpy || cp[2] !== cpz;
+    if (posChanged) { cp[0] = cpx; cp[1] = cpy; cp[2] = cpz; }
+    const cf = this.camFwd, sf = fcam.fwd;
+    cf[0] = sf[0] - sf[0] === 0 ? sf[0] : 0; cf[1] = sf[1] - sf[1] === 0 ? sf[1] : 0; cf[2] = sf[2] - sf[2] === 0 ? sf[2] : -1;
+    const cr = this.camRight, sr = fcam.right;
+    cr[0] = sr[0] - sr[0] === 0 ? sr[0] : 1; cr[1] = sr[1] - sr[1] === 0 ? sr[1] : 0; cr[2] = sr[2] - sr[2] === 0 ? sr[2] : 0;
+    const kp = this.carPos, skp = fcam.carPos;
+    kp[0] = skp[0] - skp[0] === 0 ? skp[0] : 0; kp[1] = skp[1] - skp[1] === 0 ? skp[1] : 0.6; kp[2] = skp[2] - skp[2] === 0 ? skp[2] : 0;
+    const kv = this.carVel, skv = fcam.carVel;
+    const vx = skv[0]; kv[0] = vx - vx === 0 ? (vx < -180 ? -180 : vx > 180 ? 180 : vx) : 0;
+    const vy = skv[1]; kv[1] = vy - vy === 0 ? (vy < -180 ? -180 : vy > 180 ? 180 : vy) : 0;
+    const vz = skv[2]; kv[2] = vz - vz === 0 ? (vz < -180 ? -180 : vz > 180 ? 180 : vz) : 0;
     const cut = Boolean(fcam.cut);
     this.fCut = cut;
     this.fWheelSide = fcam.wheelSide;
@@ -576,11 +575,10 @@ export class SoundGraph {
     for (let i = 0; i < state.units.length; i++) {
       const u = state.units[i]!;
       if (u.siren === 'off') continue;
-      const d = Math.hypot(
-        finiteOr(u.pos[0], 0) - camPos[0],
-        finiteOr(u.pos[1], 0) - camPos[1],
-        finiteOr(u.pos[2], 0) - camPos[2],
-      );
+      const ux = finiteOr(u.pos[0], 0) - camPos[0];
+      const uy = finiteOr(u.pos[1], 0) - camPos[1];
+      const uz = finiteOr(u.pos[2], 0) - camPos[2];
+      const d = Math.sqrt(ux * ux + uy * uy + uz * uz);
       const prox = 1 / (1 + Math.pow(d / 22, 1.35));
       if (prox > maxProx) maxProx = prox;
     }
@@ -691,7 +689,7 @@ export class SoundGraph {
         engL[i] = engL[i]! + (cOutL[i]! - engL[i]!) * cinemaMix;
         engR[i] = engR[i]! + (cOutR[i]! - engR[i]!) * cinemaMix;
       }
-      s[G_CINEMA] = flushDenormal(cinemaMix);
+      s[G_CINEMA] = cinemaMix > -1e-24 && cinemaMix < 1e-24 ? 0 : cinemaMix;
     }
 
     this.radioHpL.processBlock(radL, n); this.radioHpR.processBlock(radR, n);
@@ -761,9 +759,9 @@ export class SoundGraph {
       mixR[i] = sR + uiR[i]! + radR[i]! * gRad;
     }
 
-    s[G_COCKPIT] = flushDenormal(cockpitMix);
-    s[G_PHOTO] = flushDenormal(pDim2);
-    s[G_TUNAMB] = flushDenormal(tunAmb);
+    s[G_COCKPIT] = cockpitMix > -1e-24 && cockpitMix < 1e-24 ? 0 : cockpitMix;
+    s[G_PHOTO] = pDim2 > -1e-24 && pDim2 < 1e-24 ? 0 : pDim2;
+    s[G_TUNAMB] = tunAmb > -1e-24 && tunAmb < 1e-24 ? 0 : tunAmb;
     this.limiter.processBlock(mixL, mixR, outL, outR, n);
   }
 }

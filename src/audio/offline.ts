@@ -328,12 +328,13 @@ export function measureRt60(ir: Float32Array, sampleRate = 48_000): number {
 }
 
 /**
- * Measure loop-seam discontinuity (dBFS) relative to the signal's own interior predictability:
- * trains an order-12 Levinson-Durbin linear predictor on the loop interior and compares the
- * residual RMS across the wrap boundary against the 98th-percentile interior residual RMS,
- * plus a 16-sample local-mean step check for pure white noise.
- * Passes mathematically periodic high-frequency sines and periodic broadband noise (<= -50 dBFS),
- * while catching phase flips, non-periodic splices, and DC/step discontinuities.
+ * Measure loop-seam discontinuity (dBFS) relative to the signal's local interior predictability:
+ * 1. Trains an order-12 Levinson-Durbin LPC using biased autocorrelation (guaranteed PSD) with
+ *    reflection coefficients clamped to [-0.999, 0.999] for strict numerical stability on pure
+ *    quantized Int16 sines and dense harmonic combs, and compares seam residual RMS against the
+ *    local interior collar around the seam (catching defects in quiet sections of varying loops).
+ * 2. Checks multi-scale local mean steps (16, 64, 128 samples) flush against the seam using a
+ *    robust MAD/percentile threshold, catching DC ramps/steps even on white noise.
  */
 export function measureLoopSeamDbfs(
   samples: Int16Array | Float32Array,
@@ -354,19 +355,17 @@ export function measureLoopSeamDbfs(
   const x = new Float64Array(len);
   for (let i = 0; i < len; i++) x[i] = samples[s + i]! * scale;
 
-  // 1. Order-12 autocorrelation LPC trained strictly on loop interior [P .. len-1]
+  // 1. Order-12 biased autocorrelation LPC (Toeplitz PSD -> strictly stable Levinson-Durbin)
   const P = Math.min(12, Math.floor(len / 8));
   const R = new Float64Array(P + 1);
   for (let lag = 0; lag <= P; lag++) {
     let sum = 0;
-    for (let i = P; i < len; i++) sum += x[i]! * x[i - lag]!;
-    R[lag] = sum;
+    for (let i = lag; i < len; i++) sum += x[i]! * x[i - lag]!;
+    R[lag] = sum / len;
   }
   if (R[0]! <= 1e-24) return dbfs(0);
-  // Small diagonal ridge prevents singularity on pure sinusoids
-  R[0] = R[0]! * (1 + 1e-7);
+  R[0] = R[0]! * (1 + 1e-5) + 1e-12;
 
-  // Levinson-Durbin recursion: x_hat[i] = -sum_{k=1..P} a[k] * x[i - k]
   const a = new Float64Array(P + 1);
   const aPrev = new Float64Array(P + 1);
   a[0] = 1;
@@ -374,19 +373,22 @@ export function measureLoopSeamDbfs(
   for (let m = 1; m <= P; m++) {
     let acc = R[m]!;
     for (let k = 1; k < m; k++) acc += a[k]! * R[m - k]!;
-    const kRefl = err > 1e-24 ? -acc / err : 0;
+    let kRefl = err > 1e-18 ? -acc / err : 0;
+    if (kRefl > 0.999) kRefl = 0.999;
+    else if (kRefl < -0.999) kRefl = -0.999;
     aPrev.set(a);
     a[m] = kRefl;
     for (let k = 1; k < m; k++) a[k] = aPrev[k]! + kRefl * aPrev[m - k]!;
-    err *= Math.max(1e-12, 1 - kRefl * kRefl);
+    err *= Math.max(1e-6, 1 - kRefl * kRefl);
   }
 
-  // Interior 4-sample residual RMS windows (robust 98th percentile ignores isolated interior glitches)
+  // Local interior 4-sample residual RMS windows in a collar around the seam (up to 640 samples/side)
+  // Using local collar max matches genuine periodic transients (e.g. 100 Hz 60-harmonic sawtooth)
+  // while remaining tiny in quiet edges of amplitude-varying loops.
   const W = 4;
-  const intCount = Math.floor((len - P) / W);
-  const intWindows = new Float64Array(intCount);
-  for (let w = 0; w < intCount; w++) {
-    const base = P + w * W;
+  const collar = Math.min(640, Math.floor((len - P) / 2));
+  let refLpc = 0;
+  const evalInteriorWin = (base: number): number => {
     let sq = 0;
     for (let j = 0; j < W; j++) {
       const idx = base + j;
@@ -394,10 +396,18 @@ export function measureLoopSeamDbfs(
       for (let k = 1; k <= P; k++) r += a[k]! * x[idx - k]!;
       sq += r * r;
     }
-    intWindows[w] = Math.sqrt(sq / W);
+    return Math.sqrt(sq / W);
+  };
+
+  for (let base = P; base + W <= P + collar; base += W) {
+    const v = evalInteriorWin(base);
+    if (v > refLpc) refLpc = v;
   }
-  intWindows.sort();
-  const refLpc = intWindows[Math.min(intCount - 1, Math.floor(intCount * 0.98))]!;
+  const tailStart = Math.max(P + collar, len - collar);
+  for (let base = tailStart; base + W <= len; base += W) {
+    const v = evalInteriorWin(base);
+    if (v > refLpc) refLpc = v;
+  }
 
   // Seam residual RMS across the wrap boundary m = 0..P-1
   let seamLpc = 0;
@@ -412,26 +422,52 @@ export function measureLoopSeamDbfs(
     const val = Math.sqrt(sq / W);
     if (val > seamLpc) seamLpc = val;
   }
-  const excessLpc = Math.max(0, seamLpc - refLpc * 1.15);
+  const excessLpc = Math.max(0, seamLpc - refLpc * 1.2 - 1e-4);
 
-  // 2. Local 16-sample mean step check (catches DC/step breaks even in unpredictable white noise)
+  // 2. Multi-scale local mean step check flush against the seam (catches DC steps/ramps on white noise)
   let excessDc = 0;
-  const MW = 16;
-  const mBlocks = Math.floor(len / MW);
-  if (mBlocks >= 8) {
-    const means = new Float64Array(mBlocks);
-    for (let b = 0; b < mBlocks; b++) {
-      let sum = 0;
-      const base = b * MW;
-      for (let j = 0; j < MW; j++) sum += x[base + j]!;
-      means[b] = sum / MW;
+  const scales = [16, 64, 128];
+  for (let si = 0; si < scales.length; si++) {
+    const mw = scales[si]!;
+    const mBlocks = Math.floor(len / mw);
+    if (mBlocks < 6) continue;
+    let sumHead = 0;
+    let sumTail = 0;
+    for (let j = 0; j < mw; j++) {
+      sumHead += x[j]!;
+      sumTail += x[len - mw + j]!;
     }
-    const diffs = new Float64Array(mBlocks - 1);
-    for (let b = 0; b < mBlocks - 1; b++) diffs[b] = Math.abs(means[b + 1]! - means[b]!);
-    diffs.sort();
-    const refDc = diffs[Math.min(diffs.length - 1, Math.floor(diffs.length * 0.98))]!;
-    const seamDc = Math.abs(means[0]! - means[mBlocks - 1]!);
-    excessDc = Math.max(0, seamDc - refDc * 1.35);
+    const seamDc = Math.abs(sumHead / mw - sumTail / mw);
+
+    // Adjacent block-mean diffs in a local collar (>= 640 samples/side so periodic waveforms repeat inside)
+    const sideBlocks = Math.min(Math.max(16, Math.ceil(640 / mw)), Math.floor(mBlocks / 2));
+    const diffs: number[] = [];
+    const blockMean = (offset: number): number => {
+      let sum = 0;
+      for (let j = 0; j < mw; j++) sum += x[offset + j]!;
+      return sum / mw;
+    };
+    let prev = blockMean(0);
+    for (let b = 1; b < sideBlocks; b++) {
+      const cur = blockMean(b * mw);
+      diffs.push(Math.abs(cur - prev));
+      prev = cur;
+    }
+    const tailBlocksStart = Math.max(sideBlocks * mw, len - sideBlocks * mw);
+    let prevT = blockMean(tailBlocksStart);
+    for (let off = tailBlocksStart + mw; off + mw <= len; off += mw) {
+      const cur = blockMean(off);
+      diffs.push(Math.abs(cur - prevT));
+      prevT = cur;
+    }
+    if (diffs.length < 4) continue;
+    diffs.sort((u, v) => u - v);
+    const medianDiff = diffs[Math.floor(diffs.length * 0.5)]!;
+    const maxDiff = diffs[diffs.length - 1]!;
+    const madThresh = (medianDiff / 0.6745) * 4.3;
+    const refDc = Math.max(maxDiff * 1.15, madThresh);
+    const ex = Math.max(0, seamDc - refDc);
+    if (ex > excessDc) excessDc = ex;
   }
 
   return dbfs(Math.max(excessLpc, excessDc));

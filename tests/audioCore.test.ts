@@ -571,38 +571,70 @@ describe('SoundGraph ducking, reverb, cockpit, cinema, photo, radio, and limitin
     expect(decoded.sampleRate).toBe(RATE);
     expect(decoded.channels).toBe(2);
     expect(decoded.left.length).toBe(1024);
+    expect(decoded.right?.length).toBe(1024);
     expect(Math.abs(decoded.left[12]! / 32768 - toneL[12]!)).toBeLessThan(1e-3);
 
-    // I8: Periodic sines (1 kHz, 10 kHz, 16 kHz) AND periodic noise (band-limited + white) pass <= -50 dBFS
+    // Numerically stable seam checks: Float32 AND Int16 periodic 1/3/9/10/16 kHz sines, 100 Hz 60-harmonic, band-limited & white noise
     const N = 4800, s = 480;
     const per = (fn: (i: number) => number) => Float32Array.from({ length: N * 2 }, (_, i) => fn(((i - s) % N + N) % N));
-    for (const hz of [1_000, 10_000, 16_000]) {
-      expect(measureLoopSeamDbfs(per((i) => 0.5 * Math.sin((2 * Math.PI * hz * i) / RATE)), s, s + N)).toBeLessThanOrEqual(-50);
+    const toI16 = (f: Float32Array) => Int16Array.from(f, (v) => Math.max(-32768, Math.min(32767, Math.round(v * 32767))));
+    for (const hz of [1_000, 3_000, 9_000, 10_000, 16_000]) {
+      const f = per((i) => 0.5 * Math.sin((2 * Math.PI * hz * i) / RATE));
+      expect(measureLoopSeamDbfs(f, s, s + N)).toBeLessThanOrEqual(-50);
+      expect(measureLoopSeamDbfs(toI16(f), s, s + N)).toBeLessThanOrEqual(-50);
     }
-    let seed = 7;
-    const rnd = () => { seed = (seed * 48271) % 2147483647; return seed / 1073741823.5 - 1; };
-    const white = Float32Array.from({ length: N }, () => rnd() * 0.2);
-    expect(measureLoopSeamDbfs(per((i) => white[i]!), s, s + N)).toBeLessThanOrEqual(-50);
+    const harm60 = per((i) => {
+      let acc = 0;
+      for (let h = 1; h <= 60; h++) acc += (0.5 / h) * Math.sin((2 * Math.PI * 100 * h * i) / RATE);
+      return acc * 0.4;
+    });
+    expect(measureLoopSeamDbfs(harm60, s, s + N)).toBeLessThanOrEqual(-50);
+    expect(measureLoopSeamDbfs(toI16(harm60), s, s + N)).toBeLessThanOrEqual(-50);
 
+    const mkRnd = (seed0: number) => {
+      let seed = seed0;
+      return () => { seed = (seed * 48271) % 2147483647; return seed / 1073741823.5 - 1; };
+    };
+    const rnd = mkRnd(7);
     const comps = Array.from({ length: 120 }, () => [Math.round(1 + Math.abs(rnd()) * 400), rnd() * Math.PI] as const);
     const blNoise = per((i) => comps.reduce((a, [k, ph]) => a + 0.015 * Math.sin((2 * Math.PI * k * i) / N + ph), 0));
     expect(measureLoopSeamDbfs(blNoise, s, s + N)).toBeLessThanOrEqual(-50);
+    expect(measureLoopSeamDbfs(toI16(blNoise), s, s + N)).toBeLessThanOrEqual(-50);
 
-    // Broken loops of each (1 kHz phase-flipped, 10 kHz non-periodic cut, broken band-limited noise, stepped white noise) fail (> -30 dBFS)
+    // 60 seeds: periodic white noise passes <= -50 dBFS; 0.2 DC ramp on white noise fails (> -30 dBFS) 60/60
+    for (let sd = 1; sd <= 60; sd++) {
+      const r = mkRnd(sd * 997 + 13);
+      const w = Float32Array.from({ length: N }, () => r() * 0.2);
+      const pW = per((i) => w[i]!);
+      expect(measureLoopSeamDbfs(pW, s, s + N)).toBeLessThanOrEqual(-50);
+      if (sd <= 10) expect(measureLoopSeamDbfs(toI16(pW), s, s + N)).toBeLessThanOrEqual(-50);
+      const rampW = Float32Array.from({ length: N * 2 }, (_, i) => {
+        const k = ((i - s) % N + N) % N;
+        return w[k]! + (0.2 * k) / N;
+      });
+      expect(measureLoopSeamDbfs(rampW, s, s + N)).toBeGreaterThan(-30);
+    }
+
+    // Broken loops: phase-flipped 1 kHz (> -25 dBFS), non-periodic 10 kHz, broken band-limited noise, quiet 0.2 step in varying loop
     const flip1k = makeSine(1_000, 4800, 0.5);
     for (let i = 2400; i < 4800; i++) flip1k[i] = -flip1k[i]!;
-    expect(measureLoopSeamDbfs(flip1k, 480, 4320)).toBeGreaterThan(-30);
+    expect(measureLoopSeamDbfs(flip1k, 480, 4320)).toBeGreaterThan(-25);
 
-    const broken10k = makeSine(10_000, N * 2, 0.5); // cut at non-matching phase (s + N - 1)
+    const broken10k = makeSine(10_000, N * 2, 0.5);
     expect(measureLoopSeamDbfs(broken10k, s, s + N - 1)).toBeGreaterThan(-30);
 
     const brokenBl = blNoise.slice();
     for (let i = s + Math.floor(N / 2); i < brokenBl.length; i++) brokenBl[i] = -brokenBl[i]!;
     expect(measureLoopSeamDbfs(brokenBl, s, s + N)).toBeGreaterThan(-30);
 
-    const brokenWhite = per((i) => white[i]!);
-    for (let i = s + Math.floor(N / 2); i < brokenWhite.length; i++) brokenWhite[i] = brokenWhite[i]! + 0.35;
-    expect(measureLoopSeamDbfs(brokenWhite, s, s + N)).toBeGreaterThan(-30);
+    // Amplitude-varying loop (loud middle, quiet edges) with a 0.2 step at the seam
+    const varyingStep = Float32Array.from({ length: N * 2 }, (_, i) => {
+      const k = ((i - s) % N + N) % N;
+      const env = 0.03 + 0.5 * Math.sin((Math.PI * k) / N) ** 2;
+      return env * Math.sin((2 * Math.PI * 200 * k) / RATE) + (k >= N / 2 ? 0.2 : 0);
+    });
+    expect(measureLoopSeamDbfs(varyingStep, s, s + N)).toBeGreaterThan(-30);
+    expect(measureLoopSeamDbfs(toI16(varyingStep), s, s + N)).toBeGreaterThan(-30);
   });
 });
 
@@ -678,6 +710,19 @@ describe('SamplePlayer (handles, priority, fades, de-click, spatial onset & Dopp
     const settledRmsR = rms(spOut.right.subarray(2500, 4500));
     expect(20 * Math.log10(onsetPeakR / Math.max(settledRmsR, 1e-12))).toBeLessThan(2.0);
     expect(peak(spOut.left.subarray(0, 600))).toBeLessThan(settledRmsR * 0.25);
+
+    // Calling setVoiceSpatial on an ALREADY-AUDIBLE non-spatial voice must ramp smoothly without a click
+    const sgMid = new SoundGraph(RATE);
+    sgMid.samples.loadSample({ id: 'mid_dc', sampleRate: RATE, channels: 1, left: new Int16Array(9600).fill(16_000), loopStart: 480, loopEnd: 9120, crossfadeSamples: 480 });
+    const hMid = sgMid.samples.play('mid_dc', { bus: 'ui', loop: true, gain: 0.8 });
+    const midOut = renderBlocks(sgMid, 40, (g, b) => {
+      if (b === 15) g.samples.setVoiceSpatial(hMid, [80, 1.2, 0], [0, 0, 0], 10);
+    });
+    let maxSpatialJump = 0;
+    for (let i = 14 * BLOCK; i < 20 * BLOCK; i++) {
+      maxSpatialJump = Math.max(maxSpatialJump, Math.abs(midOut.left[i]! - midOut.left[i - 1]!), Math.abs(midOut.right[i]! - midOut.right[i - 1]!));
+    }
+    expect(maxSpatialJump).toBeLessThan(0.02);
 
     // Spatial-voice Doppler: approaching 400 Hz tone at 60 m/s shifts pitch > 1.15x (to ~485 Hz)
     const dopG = new SoundGraph(RATE);
@@ -763,9 +808,13 @@ describe('SoundGraph CPU, dynamic zero-allocation driving, and denormal safety',
     const outL = new Float32Array(BLOCK), outR = new Float32Array(BLOCK);
     const radioL = makeSine(440, BLOCK, 0.2), radioR = makeSine(554, BLOCK, 0.2);
 
-    // Warmup JIT thoroughly (including setFrame/setEnvironmentFrom/updateFrom tier-up)
-    for (let q = 0; q < 18_000; q++) {
-      if (q % 6 === 0) graph.setFrame(frames[(q / 6) & 63]!);
+    // Warmup JIT thoroughly (including setFrame/setEnvironmentFrom/updateFrom/computeSpatialRaw tier-up)
+    const cinemaFrames = frames.map((fr) => ({ ...fr, camera: { ...fr.camera, view: 'cinema' as const } }));
+    for (let k = 0; k < 4_000; k++) {
+      graph.setFrame((k & 1 ? frames : cinemaFrames)[k & 63]!);
+    }
+    for (let q = 0; q < 6_000; q++) {
+      if (q % 6 === 0) graph.setFrame((q & 64 ? frames : cinemaFrames)[(q / 6) & 63]!);
       graph.render(outL, outR, radioL, radioR);
     }
 
@@ -781,48 +830,62 @@ describe('SoundGraph CPU, dynamic zero-allocation driving, and denormal safety',
     expect(outL.every((v) => Number.isFinite(v) && Math.abs(v) <= 0.891)).toBe(true);
     expect(outR.every((v) => Number.isFinite(v) && Math.abs(v) <= 0.891)).toBe(true);
 
-    // 2. Strict Inspector HeapProfiler + GC count check under continuous moving/varying frames
-    let gcCount = 0;
-    const obs = new PerformanceObserver((list) => { gcCount += list.getEntries().length; });
-    obs.observe({ entryTypes: ['gc'] });
-
-    const session = new Session();
-    session.connect();
-    await session.post('HeapProfiler.enable');
-    await session.post('HeapProfiler.startSampling', {
-      samplingInterval: 256,
-      includeObjectsCollectedByMajorGC: true,
-      includeObjectsCollectedByMinorGC: true,
-    } as Record<string, unknown>);
-
-    const sampleQuanta = 10_000;
-    for (let q = 0; q < sampleQuanta; q++) {
-      if (q % 6 === 0) graph.setFrame(frames[(q / 6) & 63]!);
-      graph.render(outL, outR, radioL, radioR);
-    }
-
-    const { profile } = (await session.post('HeapProfiler.stopSampling')) as {
-      profile: { head: { callFrame: { url: string; functionName: string; lineNumber?: number }; selfSize?: number; children?: unknown[] } };
+    // 2. Strict Inspector HeapProfiler (counting src/audio AND all builtin child frames!) + differential env-change check
+    type ProfNode = { callFrame: { url: string; functionName: string; lineNumber?: number }; selfSize?: number; children?: unknown[] };
+    const measureAlloc = async (runFn: () => void, quanta: number): Promise<{ bytesPerQ: number; gcCount: number; topSites: string }> => {
+      let gcCount = 0;
+      const obs = new PerformanceObserver((list) => { gcCount += list.getEntries().length; });
+      obs.observe({ entryTypes: ['gc'] });
+      const session = new Session();
+      session.connect();
+      await session.post('HeapProfiler.enable');
+      await session.post('HeapProfiler.startSampling', {
+        samplingInterval: 256,
+        includeObjectsCollectedByMajorGC: true,
+        includeObjectsCollectedByMinorGC: true,
+      } as Record<string, unknown>);
+      runFn();
+      const { profile } = (await session.post('HeapProfiler.stopSampling')) as { profile: { head: ProfNode } };
+      session.disconnect();
+      obs.disconnect();
+      let audioBytes = 0;
+      const bySite = new Map<string, number>();
+      const walk = (node: ProfNode, audioRoot: string | null): void => {
+        const isAudio = /src\/audio/.test(node.callFrame.url);
+        const site = isAudio
+          ? `${node.callFrame.functionName}@${node.callFrame.url.split('/src/')[1]}:${(node.callFrame.lineNumber ?? 0) + 1}`
+          : audioRoot;
+        if (site && node.selfSize) {
+          audioBytes += node.selfSize;
+          const label = isAudio ? site : `${site} -> ${node.callFrame.functionName || 'builtin'}`;
+          bySite.set(label, (bySite.get(label) ?? 0) + node.selfSize);
+        }
+        if (node.children) for (const child of node.children) walk(child as ProfNode, site);
+      };
+      walk(profile.head, null);
+      const topSites = [...bySite].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => `${k}=${(v / quanta).toFixed(1)}B/q`).join(', ');
+      return { bytesPerQ: audioBytes / quanta, gcCount, topSites };
     };
-    session.disconnect();
-    obs.disconnect();
 
-    let audioAllocBytes = 0;
-    const bySite = new Map<string, number>();
-    const walk = (node: { callFrame: { url: string; functionName: string; lineNumber?: number }; selfSize?: number; children?: unknown[] }): void => {
-      if (/src\/audio/.test(node.callFrame.url) && node.selfSize) {
-        audioAllocBytes += node.selfSize;
-        const k = `${node.callFrame.functionName}@${node.callFrame.url.split('/src/')[1]}:${(node.callFrame.lineNumber ?? 0) + 1}`;
-        bySite.set(k, (bySite.get(k) ?? 0) + node.selfSize);
+    const sampleQuanta = 8_000;
+    // Steady render-only (no setFrame) must be ~0 B/q (catches any per-quantum subarray/object/builtin alloc)
+    const steadyRes = await measureAlloc(() => {
+      for (let q = 0; q < sampleQuanta; q++) graph.render(outL, outR, radioL, radioR);
+    }, sampleQuanta);
+    expect(steadyRes.bytesPerQ, `steady alloc sites: ${steadyRes.topSites}`).toBeLessThan(8);
+    expect(steadyRes.gcCount).toBeLessThanOrEqual(1);
+
+    // Dynamic driving (varying env/walls/camera every 6 quanta + cinema view) differential check
+    const sampleQuantaDyn = 6_000;
+    const dynRes = await measureAlloc(() => {
+      for (let q = 0; q < sampleQuantaDyn; q++) {
+        if (q % 6 === 0) graph.setFrame((q & 64 ? frames : cinemaFrames)[(q / 6) & 63]!);
+        graph.render(outL, outR, radioL, radioR);
       }
-      if (node.children) for (const child of node.children) walk(child as typeof node);
-    };
-    walk(profile.head);
-
-    const bytesPerQuantum = audioAllocBytes / sampleQuanta;
-    const topSites = [...bySite].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => `${k}=${(v / sampleQuanta).toFixed(1)}B/q`).join(', ');
-    expect(bytesPerQuantum, `alloc sites: ${topSites}`).toBeLessThan(24);
-    expect(gcCount).toBeLessThanOrEqual(1);
+    }, sampleQuantaDyn);
+    expect(dynRes.bytesPerQ, `dynamic alloc sites: ${dynRes.topSites}`).toBeLessThan(12);
+    expect(dynRes.bytesPerQ - steadyRes.bytesPerQ, `env-change delta (${dynRes.topSites})`).toBeLessThan(8);
+    expect(dynRes.gcCount).toBeLessThanOrEqual(1);
 
     // 3. Denormal checks: photo mode idle + faded voice to gain 0 + silence
     graph.samples.stopAll();

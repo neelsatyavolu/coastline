@@ -255,9 +255,9 @@ export class SpaceReverb {
     }
 
     const effectiveRt = rt60 * (1 + damping * 0.45);
-    const invRtSr = -3 / (effectiveRt * this.sampleRate);
+    const invRtSr = (-3 * Math.LN10) / (effectiveRt * this.sampleRate);
     for (let i = 0; i < 8; i++) {
-      const rawG = Math.pow(10, this.delayLens[i]! * invRtSr);
+      const rawG = Math.exp(this.delayLens[i]! * invRtSr);
       const g = rawG < 0 ? 0 : rawG > 0.9985 ? 0.9985 : rawG;
       this.targetFeedback[i] = g;
       if (snap) this.feedback[i] = g;

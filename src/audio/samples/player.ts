@@ -78,6 +78,7 @@ export class SamplePlayer {
   // Per-voice 3D spatial state (flat TypedArrays -> zero boxing)
   private readonly voiceSpatial = new Uint8Array(MAX_SAMPLE_VOICES);
   private readonly voiceSpatialInit = new Uint8Array(MAX_SAMPLE_VOICES);
+  private readonly voiceRendered = new Uint8Array(MAX_SAMPLE_VOICES);
   private readonly voicePosX = new Float32Array(MAX_SAMPLE_VOICES);
   private readonly voicePosY = new Float32Array(MAX_SAMPLE_VOICES);
   private readonly voicePosZ = new Float32Array(MAX_SAMPLE_VOICES);
@@ -133,6 +134,7 @@ export class SamplePlayer {
     this.voiceSample[slot] = null;
     this.voiceSpatial[slot] = 0;
     this.voiceSpatialInit[slot] = 0;
+    this.voiceRendered[slot] = 0;
     this.voiceLastL[slot] = 0;
     this.voiceLastR[slot] = 0;
   }
@@ -288,6 +290,7 @@ export class SamplePlayer {
     this.voicePanR[slot] = Math.sin(angle);
     this.voiceLastL[slot] = 0;
     this.voiceLastR[slot] = 0;
+    this.voiceRendered[slot] = 0;
     this.voiceLoop[slot] = isLoop ? 1 : 0;
     this.voiceAge[slot] = ++this.playCounter;
 
@@ -330,7 +333,8 @@ export class SamplePlayer {
     if (slot === -1) return;
     const wasSpatial = this.voiceSpatial[slot] === 1;
     this.voiceSpatial[slot] = 1;
-    if (!wasSpatial) this.voiceSpatialInit[slot] = 1;
+    // Snap only if the voice has not rendered yet; mid-playback spatialisation must ramp smoothly
+    if (!wasSpatial && this.voiceRendered[slot] === 0) this.voiceSpatialInit[slot] = 1;
     this.voicePosX[slot] = finiteOr(pos[0], this.voicePosX[slot]!);
     this.voicePosY[slot] = finiteOr(pos[1], this.voicePosY[slot]!);
     this.voicePosZ[slot] = finiteOr(pos[2], this.voicePosZ[slot]!);
@@ -418,6 +422,7 @@ export class SamplePlayer {
     this.voiceSample.fill(null);
     this.voiceSpatial.fill(0);
     this.voiceSpatialInit.fill(0);
+    this.voiceRendered.fill(0);
     this.voiceLastL.fill(0);
     this.voiceLastR.fill(0);
     this.declickL.fill(0);
@@ -625,6 +630,7 @@ export class SamplePlayer {
       outR[i] = outR[i]! + lastR;
     }
 
+    if (count > 0) this.voiceRendered[slot] = 1;
     this.voicePos[slot] = pos;
     this.voiceRate[slot] = rate;
     this.voiceGain[slot] = flushDenormal(gain);
