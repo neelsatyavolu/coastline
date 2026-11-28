@@ -4,13 +4,16 @@ import type { Loader } from '../core/assets';
 import { clamp, damp } from '../core/math';
 import { surfaceHeight } from '../world/terrain';
 import { toRoadCoords } from '../world/road';
-import { refine, texturesOf, type Refined } from './carMaterials';
+import { cabinFill, refine, texturesOf, type Refined } from './carMaterials';
 import { bodyAhead, type CarEntry, type CarLook } from './catalog/types';
 import { createContactShadow } from './contactShadow';
 import { createDashScreen, type DashReadout } from './dashScreen';
 import { mirrorColours } from './mirrorGlass';
 import { WHEELS } from './modelContract';
 import { speedOf, type CarState } from './physics';
+
+/** How much the cabin fill lifts the sky light inside, in the cockpit view. */
+const CABIN_FILL = 2;
 
 export interface CarModel {
   readonly root: THREE.Group;
@@ -156,6 +159,7 @@ export async function createCarModel(
     look,
     rearContacts,
     setCockpitView(on) {
+      cabinFill.value = on ? CABIN_FILL : 0;
       overhead.visible = !on;
       if (cover) cover.visible = on;
     },
