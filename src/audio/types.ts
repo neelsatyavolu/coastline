@@ -209,7 +209,7 @@ export interface SoundModule {
   setTraffic?(voices: readonly TrafficAudioVoice[]): void;
   setPolice?(state: PoliceAudioState): void;
   handleEvent?(event: AudioEvent): void;
-  render(buses: BusBuffers, frame: AudioFrame, count: number): void;
+  render(buses: BusBuffers, frame: AudioFrame, count: number, listener?: ListenerState): void;
 }
 
 export function defaultAudioFrame(): AudioFrame {

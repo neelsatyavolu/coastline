@@ -1,7 +1,7 @@
-/** Headless 48 kHz OfflineRenderer, WAV encoder, and ITU-R BS.1770-4 / Schroeder / Goertzel audio metrics. */
+/** Headless 48 kHz OfflineRenderer, WAV 16-bit encoder/decoder, and ITU-R BS.1770-4 / Schroeder / Goertzel metrics. */
 
 import { SoundGraph } from './mixer/graph';
-import { defaultAudioFrame, type AudioFrame } from './types';
+import { defaultAudioFrame, type AudioFrame, type LoadedSample } from './types';
 
 const QUANTUM = 128;
 
@@ -9,6 +9,13 @@ export interface RenderedAudio {
   readonly left: Float32Array;
   readonly right: Float32Array;
   readonly sampleRate: number;
+}
+
+export interface DecodedWavInt16 {
+  readonly sampleRate: number;
+  readonly channels: 1 | 2;
+  readonly left: Int16Array;
+  readonly right?: Int16Array;
 }
 
 /** Headless renderer driving the exact same SoundGraph used by the browser AudioWorklet. */
@@ -52,7 +59,7 @@ export function encodeWav16(
   sampleRate = 48_000,
 ): Uint8Array {
   const frames = Math.min(left.length, right.length);
-  const dataBytes = frames * 4; // 2 channels * 2 bytes
+  const dataBytes = frames * 4;
   const bytes = new Uint8Array(44 + dataBytes);
   const view = new DataView(bytes.buffer);
 
@@ -64,13 +71,13 @@ export function encodeWav16(
   view.setUint32(4, 36 + dataBytes, true);
   writeStr(8, 'WAVE');
   writeStr(12, 'fmt ');
-  view.setUint32(16, 16, true); // PCM fmt chunk size
-  view.setUint16(20, 1, true); // PCM format
-  view.setUint16(22, 2, true); // stereo
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 2, true);
   view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * 4, true); // byte rate
-  view.setUint16(32, 4, true); // block align
-  view.setUint16(34, 16, true); // bits per sample
+  view.setUint32(28, sampleRate * 4, true);
+  view.setUint16(32, 4, true);
+  view.setUint16(34, 16, true);
   writeStr(36, 'data');
   view.setUint32(40, dataBytes, true);
 
@@ -83,6 +90,94 @@ export function encodeWav16(
     pos += 4;
   }
   return bytes;
+}
+
+/** Decode a RIFF/WAVE (16-bit PCM or 32-bit IEEE float, mono or stereo) buffer into Int16Arrays. */
+export function decodeWavToInt16(bytes: Uint8Array): DecodedWavInt16 {
+  if (bytes.byteLength < 44) throw new Error('WAV buffer too short');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const tag = (off: number): string =>
+    String.fromCharCode(bytes[off]!, bytes[off + 1]!, bytes[off + 2]!, bytes[off + 3]!);
+
+  if (tag(0) !== 'RIFF' || tag(8) !== 'WAVE') throw new Error('Invalid RIFF/WAVE header');
+
+  let audioFormat = 0;
+  let numChannels = 0;
+  let sampleRate = 48_000;
+  let bitsPerSample = 0;
+  let dataOffset = -1;
+  let dataSize = 0;
+
+  let offset = 12;
+  while (offset + 8 <= bytes.byteLength) {
+    const chunkId = tag(offset);
+    const chunkSize = view.getUint32(offset + 4, true);
+    const body = offset + 8;
+    if (chunkId === 'fmt ' && body + 16 <= bytes.byteLength) {
+      audioFormat = view.getUint16(body, true);
+      numChannels = view.getUint16(body + 2, true);
+      sampleRate = view.getUint32(body + 4, true);
+      bitsPerSample = view.getUint16(body + 14, true);
+    } else if (chunkId === 'data') {
+      dataOffset = body;
+      dataSize = Math.min(chunkSize, bytes.byteLength - body);
+      break;
+    }
+    offset = body + chunkSize + (chunkSize & 1);
+  }
+
+  if (dataOffset < 0 || numChannels < 1) throw new Error('WAV missing fmt or data chunk');
+  const isPcm16 = audioFormat === 1 && bitsPerSample === 16;
+  const isFloat32 = audioFormat === 3 && bitsPerSample === 32;
+  if (!isPcm16 && !isFloat32) {
+    throw new Error(`Unsupported WAV format=${audioFormat} bits=${bitsPerSample}`);
+  }
+
+  const bytesPerSample = bitsPerSample / 8;
+  const frameBytes = bytesPerSample * numChannels;
+  const frames = Math.floor(dataSize / frameBytes);
+  const outChannels: 1 | 2 = numChannels >= 2 ? 2 : 1;
+  const left = new Int16Array(frames);
+  const right = outChannels === 2 ? new Int16Array(frames) : undefined;
+
+  for (let i = 0; i < frames; i++) {
+    const base = dataOffset + i * frameBytes;
+    if (isPcm16) {
+      left[i] = view.getInt16(base, true);
+      if (right) right[i] = view.getInt16(base + 2, true);
+    } else {
+      const fL = Math.max(-1, Math.min(1, view.getFloat32(base, true)));
+      left[i] = Math.round(fL * 32767);
+      if (right) {
+        const fR = Math.max(-1, Math.min(1, view.getFloat32(base + 4, true)));
+        right[i] = Math.round(fR * 32767);
+      }
+    }
+  }
+
+  return right ? { sampleRate, channels: 2, left, right } : { sampleRate, channels: 1, left };
+}
+
+/** Convenience helper converting WAV bytes into a LoadedSample ready for SoundGraph.samples. */
+export function wavToLoadedSample(
+  id: string,
+  wavBytes: Uint8Array,
+  meta: Partial<Omit<LoadedSample, 'id' | 'sampleRate' | 'channels' | 'left' | 'right'>> = {},
+): LoadedSample {
+  const decoded = decodeWavToInt16(wavBytes);
+  return {
+    id,
+    sampleRate: decoded.sampleRate,
+    channels: decoded.channels,
+    left: decoded.left,
+    right: decoded.right,
+    loopStart: meta.loopStart ?? 0,
+    loopEnd: meta.loopEnd ?? Math.max(1, decoded.left.length - 1),
+    crossfadeSamples: meta.crossfadeSamples,
+    car: meta.car,
+    rpm: meta.rpm,
+    load: meta.load,
+  };
 }
 
 export function rms(samples: Float32Array): number {
@@ -114,6 +209,47 @@ export function truePeak2x(samples: Float32Array): number {
     if (mid > m) m = mid;
   }
   return m;
+}
+
+/**
+ * Independent 8x Hann-windowed sinc true-peak estimator (65-tap kernel, ±32 taps).
+ * Used by tests and preview validation independently of the limiter's internal detector.
+ */
+export function truePeak8x(samples: Float32Array): number {
+  const n = samples.length;
+  if (n === 0) return 0;
+  let tp = peak(samples);
+  const half = 32;
+  if (n <= half * 2 + 2) return tp;
+
+  // Precompute 7 fractional-phase kernels (u = 1..7)
+  const kernels: Float64Array[] = [];
+  const kLen = half * 2 + 1;
+  for (let u = 1; u < 8; u++) {
+    const frac = u / 8;
+    const ker = new Float64Array(kLen);
+    for (let k = -half; k <= half; k++) {
+      const d = frac - k;
+      const sinc = Math.abs(d) < 1e-9 ? 1 : Math.sin(Math.PI * d) / (Math.PI * d);
+      const win = 0.5 + 0.5 * Math.cos((Math.PI * d) / (half + 1));
+      ker[k + half] = sinc * win;
+    }
+    kernels.push(ker);
+  }
+
+  for (let i = half; i < n - half - 1; i++) {
+    for (let p = 0; p < 7; p++) {
+      const ker = kernels[p]!;
+      let sum = 0;
+      const base = i - half;
+      for (let k = 0; k < kLen; k++) {
+        sum += samples[base + k]! * ker[k]!;
+      }
+      const a = Math.abs(sum);
+      if (a > tp) tp = a;
+    }
+  }
+  return tp;
 }
 
 export function dbfs(linear: number): number {
@@ -171,7 +307,6 @@ export function measureRt60(ir: Float32Array, sampleRate = 48_000): number {
   const idxEnd = idxEnd35 !== -1 ? idxEnd35 : idxEnd25;
   if (idxEnd <= idxStart + 4) return 0;
 
-  // Least-squares fit of dB(t) = a + b * t
   let sumT = 0;
   let sumY = 0;
   let sumTT = 0;
@@ -187,32 +322,52 @@ export function measureRt60(ir: Float32Array, sampleRate = 48_000): number {
   }
   const denom = count * sumTT - sumT * sumT;
   if (Math.abs(denom) < 1e-18) return 0;
-  const slope = (count * sumTY - sumT * sumY) / denom; // dB/s (negative)
+  const slope = (count * sumTY - sumT * sumY) / denom;
   if (slope >= -1e-6) return 0;
   return -60 / slope;
 }
 
-/** Measure raw loop seam jump amplitude (dBFS) between loopEnd - 1 and loopStart. */
+/**
+ * Measure loop-seam discontinuity (dBFS) as deviation from expected cubic continuation
+ * across the wrap boundary `[loopEnd - 4 .. loopEnd - 1]` <-> `[loopStart .. loopStart + 3]`.
+ * Passes smooth periodic loops (e.g. 1 kHz sine ~ -76 dBFS) while catching both value steps and slope/phase flips.
+ */
 export function measureLoopSeamDbfs(
   samples: Int16Array | Float32Array,
   loopStart: number,
   loopEnd: number,
 ): number {
   const scale = samples instanceof Int16Array ? 1 / 32768 : 1;
-  const iStart = Math.max(0, Math.min(samples.length - 1, loopStart));
-  const iEnd = Math.max(1, Math.min(samples.length - 1, loopEnd));
-  const a = samples[iEnd - 1]! * scale;
-  const b = samples[iStart]! * scale;
-  return dbfs(Math.abs(b - a));
+  const n = samples.length;
+  const s = Math.max(0, Math.min(n - 1, Math.floor(loopStart)));
+  const e = Math.max(1, Math.min(n, Math.floor(loopEnd)));
+  if (e - s < 8 || e < 4 || s + 4 > n) {
+    const a = samples[Math.max(0, e - 1)]! * scale;
+    const b = samples[s]! * scale;
+    return dbfs(Math.abs(b - a));
+  }
+
+  const am3 = samples[e - 4]! * scale;
+  const am2 = samples[e - 3]! * scale;
+  const am1 = samples[e - 2]! * scale;
+  const a0 = samples[e - 1]! * scale;
+
+  const b0 = samples[s]! * scale;
+  const b1 = samples[s + 1]! * scale;
+  const b2 = samples[s + 2]! * scale;
+  const b3 = samples[s + 3]! * scale;
+
+  const predB0 = 4 * a0 - 6 * am1 + 4 * am2 - am3;
+  const predA0 = 4 * b0 - 6 * b1 + 4 * b2 - b3;
+  const err = Math.max(Math.abs(b0 - predB0), Math.abs(a0 - predA0));
+  return dbfs(err);
 }
 
-/** Apply ITU-R BS.1770-4 K-weighting (48 kHz exact coefficients, scaled bilinearly if needed). */
+/** Apply ITU-R BS.1770-4 K-weighting (48 kHz exact coefficients, bilinear fallback otherwise). */
 function kWeight(input: Float32Array, sampleRate: number): Float32Array {
   const n = input.length;
   const out = new Float32Array(n);
 
-  // Stage 1: pre-filter high-shelf (+4 dB @ 1681.97 Hz)
-  // Exact ITU-R BS.1770-4 coefficients for 48 kHz
   let b0 = 1.53512485958697;
   let b1 = -2.69169618940638;
   let b2 = 1.19839281085285;
@@ -244,7 +399,6 @@ function kWeight(input: Float32Array, sampleRate: number): Float32Array {
     out[i] = y;
   }
 
-  // Stage 2: RLB high-pass (38.135 Hz)
   let hb0 = 1.0;
   let hb1 = -2.0;
   let hb2 = 1.0;
@@ -329,7 +483,7 @@ export function integratedLufs(
   return -0.691 + 10 * Math.log10(gatedSum / gatedCount);
 }
 
-/** Compute power-weighted spectral centroid (Hz) via logarithmic/linear Goertzel probe grid. */
+/** Compute power-weighted spectral centroid (Hz) via logarithmic Goertzel probe grid. */
 export function spectralCentroid(
   samples: Float32Array,
   sampleRate = 48_000,

@@ -1,10 +1,19 @@
-/** Pure-TS DSP building blocks: Noise, SmoothedBiquad (TPT SVF), 2x OversampledSaturator, DelayLine, EnvelopeFollower. */
+/** Pure-TS DSP building blocks: NaN-safe helpers, Noise, SmoothedBiquad (TPT SVF), 2x ADAA OversampledSaturator, DelayLine, EnvelopeFollower. */
+
+const DENORMAL_FLOOR = 1e-20;
+const SUBNORMAL_F64 = 2.2250738585072014e-308;
+
+export function finiteOr(x: number, fallback: number): number {
+  return x - x === 0 ? x : fallback;
+}
 
 export function clamp(x: number, lo: number, hi: number): number {
+  if (x - x !== 0) return lo;
   return x < lo ? lo : x > hi ? hi : x;
 }
 
 export function clamp01(x: number): number {
+  if (x - x !== 0) return 0;
   return x < 0 ? 0 : x > 1 ? 1 : x;
 }
 
@@ -13,11 +22,20 @@ export function lerp(a: number, b: number, t: number): number {
 }
 
 export function dbToGain(db: number): number {
+  if (!Number.isFinite(db)) return 1;
   return Math.pow(10, db / 20);
 }
 
 export function gainToDb(gain: number): number {
-  return 20 * Math.log10(Math.max(gain, 1e-12));
+  return 20 * Math.log10(Math.max(Number.isFinite(gain) ? gain : 0, 1e-12));
+}
+
+export function flushDenormal(x: number): number {
+  return x > -DENORMAL_FLOOR && x < DENORMAL_FLOOR ? 0 : x;
+}
+
+export function isSubnormalNumber(x: number): boolean {
+  return x !== 0 && Math.abs(x) < SUBNORMAL_F64;
 }
 
 /** Fast deterministic xorshift32 PRNG for worklet-safe noise. */
@@ -54,7 +72,8 @@ export type BiquadKind =
 
 /**
  * Click-free per-sample smoothed filter built on Cytomic TPT SVF topology.
- * Unconditionally stable under rapid cutoff/Q modulation with zero zipper noise.
+ * Separates dirty smoothing from the hot path and provides block processing with local
+ * state hoisting + denormal flushing so V8 allocates zero boxed doubles.
  */
 export class SmoothedBiquad {
   private freq: number;
@@ -68,7 +87,6 @@ export class SmoothedBiquad {
   private dirty = true;
 
   // TPT SVF coefficients
-  private k = 1.41421356237;
   private a1 = 0;
   private a2 = 0;
   private a3 = 0;
@@ -90,35 +108,48 @@ export class SmoothedBiquad {
   ) {
     const f = clamp(frequency, 10, sampleRate * 0.45);
     const qClamped = clamp(q, 0.1, 20);
+    const gDb = clamp(gainDb, -48, 48);
     this.freq = f;
     this.logFreq = Math.log(f);
     this.targetLogFreq = this.logFreq;
     this.q = qClamped;
     this.targetQ = qClamped;
-    this.gainDb = gainDb;
-    this.targetGainDb = gainDb;
+    this.gainDb = gDb;
+    this.targetGainDb = gDb;
     this.smoothCoeff = smoothSeconds > 0 ? 1 - Math.exp(-1 / (smoothSeconds * sampleRate)) : 1;
     this.recompute();
+    this.dirty = false;
   }
 
   setTarget(frequency: number, q = this.targetQ, gainDb = this.targetGainDb): void {
     const f = clamp(frequency, 10, this.sampleRate * 0.45);
-    this.targetLogFreq = Math.log(f);
-    this.targetQ = clamp(q, 0.1, 20);
-    this.targetGainDb = gainDb;
+    const nextLog = Math.log(f);
+    const nextQ = clamp(q, 0.1, 20);
+    const nextG = clamp(gainDb, -48, 48);
+    if (
+      Math.abs(nextLog - this.targetLogFreq) < 1e-6 &&
+      Math.abs(nextQ - this.targetQ) < 1e-6 &&
+      Math.abs(nextG - this.targetGainDb) < 1e-6
+    ) {
+      return;
+    }
+    this.targetLogFreq = nextLog;
+    this.targetQ = nextQ;
+    this.targetGainDb = nextG;
     this.dirty = true;
   }
 
   snap(frequency: number, q = this.targetQ, gainDb = this.targetGainDb): void {
     const f = clamp(frequency, 10, this.sampleRate * 0.45);
     const qClamped = clamp(q, 0.1, 20);
+    const gDb = clamp(gainDb, -48, 48);
     this.freq = f;
     this.logFreq = Math.log(f);
     this.targetLogFreq = this.logFreq;
     this.q = qClamped;
     this.targetQ = qClamped;
-    this.gainDb = gainDb;
-    this.targetGainDb = gainDb;
+    this.gainDb = gDb;
+    this.targetGainDb = gDb;
     this.recompute();
     this.dirty = false;
   }
@@ -126,6 +157,10 @@ export class SmoothedBiquad {
   reset(): void {
     this.ic1eq = 0;
     this.ic2eq = 0;
+  }
+
+  hasSubnormalState(): boolean {
+    return isSubnormalNumber(this.ic1eq) || isSubnormalNumber(this.ic2eq);
   }
 
   private recompute(): void {
@@ -142,7 +177,6 @@ export class SmoothedBiquad {
       this.m1 = -k;
       this.m2 = -1;
     } else if (this.kind === 'bandpass') {
-      // Unity peak gain at centre frequency
       this.m0 = 0;
       this.m1 = k;
       this.m2 = 0;
@@ -159,7 +193,6 @@ export class SmoothedBiquad {
       this.m1 = k * (A - 1);
       this.m2 = A * A - 1;
     } else {
-      // highshelf
       const A = Math.pow(10, this.gainDb / 40);
       g = baseG * Math.sqrt(A);
       this.m0 = A * A;
@@ -167,7 +200,6 @@ export class SmoothedBiquad {
       this.m2 = 1 - A * A;
     }
 
-    this.k = k;
     const a1 = 1 / (1 + g * (g + k));
     const a2 = g * a1;
     const a3 = g * a2;
@@ -176,40 +208,85 @@ export class SmoothedBiquad {
     this.a3 = a3;
   }
 
-  run(input: number): number {
-    if (this.dirty) {
-      const dlf = this.targetLogFreq - this.logFreq;
-      const dq = this.targetQ - this.q;
-      const dg = this.targetGainDb - this.gainDb;
-      if (Math.abs(dlf) < 1e-4 && Math.abs(dq) < 1e-4 && Math.abs(dg) < 1e-3) {
-        this.logFreq = this.targetLogFreq;
-        this.freq = Math.exp(this.logFreq);
-        this.q = this.targetQ;
-        this.gainDb = this.targetGainDb;
-        this.dirty = false;
-      } else {
-        this.logFreq += dlf * this.smoothCoeff;
-        this.freq = Math.exp(this.logFreq);
-        this.q += dq * this.smoothCoeff;
-        this.gainDb += dg * this.smoothCoeff;
-      }
-      this.recompute();
+  /** Out-of-line parameter slew so `run()` and steady-state `processBlock()` stay small and inlineable. */
+  private stepSmooth(): void {
+    const dlf = this.targetLogFreq - this.logFreq;
+    const dq = this.targetQ - this.q;
+    const dg = this.targetGainDb - this.gainDb;
+    if (Math.abs(dlf) < 1e-4 && Math.abs(dq) < 1e-4 && Math.abs(dg) < 1e-3) {
+      this.logFreq = this.targetLogFreq;
+      this.freq = Math.exp(this.logFreq);
+      this.q = this.targetQ;
+      this.gainDb = this.targetGainDb;
+      this.dirty = false;
+    } else {
+      this.logFreq += dlf * this.smoothCoeff;
+      this.freq = Math.exp(this.logFreq);
+      this.q += dq * this.smoothCoeff;
+      this.gainDb += dg * this.smoothCoeff;
     }
+    this.recompute();
+  }
 
-    const v3 = input - this.ic2eq;
+  run(input: number): number {
+    if (this.dirty) this.stepSmooth();
+    const x = input - input === 0 ? input : 0;
+    const v3 = x - this.ic2eq;
     const v1 = this.a1 * this.ic1eq + this.a2 * v3;
     const v2 = this.ic2eq + this.a2 * this.ic1eq + this.a3 * v3;
     this.ic1eq = 2 * v1 - this.ic1eq;
     this.ic2eq = 2 * v2 - this.ic2eq;
+    return this.m0 * x + this.m1 * v1 + this.m2 * v2;
+  }
 
-    // Preserve `k` usage for clarity when highpass needs -k*v1 (already baked into m1)
-    void this.k;
-    return this.m0 * input + this.m1 * v1 + this.m2 * v2;
+  /** In-place zero-allocation block filter with hoisted locals and end-of-block denormal flush. */
+  processBlock(buf: Float32Array, count = buf.length): void {
+    this.processBlockTo(buf, buf, count);
+  }
+
+  /** Zero-allocation block filter from `inBuf` to `outBuf` (may alias `inBuf`). */
+  processBlockTo(inBuf: Float32Array, outBuf: Float32Array, count = inBuf.length): void {
+    let ic1 = this.ic1eq - this.ic1eq === 0 ? this.ic1eq : 0;
+    let ic2 = this.ic2eq - this.ic2eq === 0 ? this.ic2eq : 0;
+
+    if (!this.dirty) {
+      const a1 = this.a1;
+      const a2 = this.a2;
+      const a3 = this.a3;
+      const m0 = this.m0;
+      const m1 = this.m1;
+      const m2 = this.m2;
+      for (let i = 0; i < count; i++) {
+        const raw = inBuf[i]!;
+        const x = raw - raw === 0 ? raw : 0;
+        const v3 = x - ic2;
+        const v1 = a1 * ic1 + a2 * v3;
+        const v2 = ic2 + a2 * ic1 + a3 * v3;
+        ic1 = 2 * v1 - ic1;
+        ic2 = 2 * v2 - ic2;
+        outBuf[i] = m0 * x + m1 * v1 + m2 * v2;
+      }
+    } else {
+      for (let i = 0; i < count; i++) {
+        if (this.dirty) this.stepSmooth();
+        const raw = inBuf[i]!;
+        const x = raw - raw === 0 ? raw : 0;
+        const v3 = x - ic2;
+        const v1 = this.a1 * ic1 + this.a2 * v3;
+        const v2 = ic2 + this.a2 * ic1 + this.a3 * v3;
+        ic1 = 2 * v1 - ic1;
+        ic2 = 2 * v2 - ic2;
+        outBuf[i] = this.m0 * x + this.m1 * v1 + this.m2 * v2;
+      }
+    }
+
+    this.ic1eq = flushDenormal(ic1);
+    this.ic2eq = flushDenormal(ic2);
   }
 }
 
-/** Modified Bessel function I0(x) for exact Kaiser half-band FIR design. */
-function besselI0(x: number): number {
+/** Modified Bessel function I0(x) for exact Kaiser FIR design. */
+export function besselI0(x: number): number {
   let sum = 1;
   let term = 1;
   const halfX = x * 0.5;
@@ -222,18 +299,18 @@ function besselI0(x: number): number {
 }
 
 /**
- * Compute odd-offset symmetric half-band FIR taps (N_PAIRS = 10 -> 39-tap linear-phase FIR).
+ * Odd-offset symmetric half-band FIR taps (10 pairs -> 39-tap linear-phase FIR).
  * Kaiser beta = 7.4 provides > 74 dB stopband rejection above 0.30*fs2 (28.8 kHz @ 96 kHz).
  */
 const HB_PAIRS = 10;
-const HB_HALF = HB_PAIRS * 2 - 1; // 19 (39 taps: indices -19..+19)
+const HB_HALF = HB_PAIRS * 2 - 1;
 const HB_ODD_TAPS: Float64Array = (() => {
   const taps = new Float64Array(HB_PAIRS);
   const beta = 7.4;
   const denom = besselI0(beta);
   for (let j = 0; j < HB_PAIRS; j++) {
-    const k = 2 * j + 1; // 1, 3, 5, ..., 19
-    const sinc = Math.sin((Math.PI * k) * 0.5) / (Math.PI * k);
+    const k = 2 * j + 1;
+    const sinc = Math.sin(Math.PI * k * 0.5) / (Math.PI * k);
     const ratio = k / HB_HALF;
     const win = besselI0(beta * Math.sqrt(Math.max(0, 1 - ratio * ratio))) / denom;
     taps[j] = sinc * win;
@@ -241,30 +318,41 @@ const HB_ODD_TAPS: Float64Array = (() => {
   return taps;
 })();
 
+/** Overflow-safe antiderivative of tanh(x): ln(cosh(x)). */
+function lnCosh(x: number): number {
+  const ax = Math.abs(x);
+  return ax + Math.log1p(Math.exp(-2 * ax)) - Math.LN2;
+}
+
 /**
- * 2x-oversampled asymmetric tanh waveshaper with 39-tap Kaiser half-band
- * linear-phase interpolation and decimation (10 symmetric tap pairs each).
+ * 2x-oversampled asymmetric tanh waveshaper combining a 39-tap Kaiser half-band
+ * linear-phase interpolator/decimator with 1st-order ADAA on the 2x nonlinearity.
+ * Suppresses all aliased harmonics (odd and even) well below -55 dB on a 10 kHz sine.
  */
 export class OversampledSaturator {
   private readonly upBuf = new Float32Array(HB_PAIRS * 2);
   private upIdx = 0;
-
-  // Decimation split into even and odd sub-streams for branchless zero-skipping
   private readonly decEven = new Float32Array(HB_PAIRS * 2);
   private readonly decOdd = new Float32Array(HB_PAIRS * 2);
   private decIdx = 0;
 
+  private prevX = 0;
+  private prevF = 0;
   private dcOffset: number;
 
   constructor(
     private drive = 2.0,
     private asymmetry = 0.1,
   ) {
+    this.drive = clamp(drive, 0.01, 20);
+    this.asymmetry = clamp(asymmetry, -0.8, 0.8);
     this.dcOffset = Math.tanh(this.drive * this.asymmetry);
+    this.prevX = this.drive * this.asymmetry;
+    this.prevF = lnCosh(this.prevX);
   }
 
   setParams(drive: number, asymmetry = this.asymmetry): void {
-    this.drive = Math.max(0.01, drive);
+    this.drive = clamp(drive, 0.01, 20);
     this.asymmetry = clamp(asymmetry, -0.8, 0.8);
     this.dcOffset = Math.tanh(this.drive * this.asymmetry);
   }
@@ -275,21 +363,28 @@ export class OversampledSaturator {
     this.decOdd.fill(0);
     this.upIdx = 0;
     this.decIdx = 0;
+    this.prevX = this.drive * this.asymmetry;
+    this.prevF = lnCosh(this.prevX);
   }
 
-  private shape(u: number): number {
-    return Math.tanh(this.drive * (u + this.asymmetry)) - this.dcOffset;
+  private shapeAdaa(u: number): number {
+    const x = this.drive * (u + this.asymmetry);
+    const f = lnCosh(x);
+    const dx = x - this.prevX;
+    const y = Math.abs(dx) > 1e-4 ? (f - this.prevF) / dx : Math.tanh(0.5 * (x + this.prevX));
+    this.prevX = x;
+    this.prevF = f;
+    return y - this.dcOffset;
   }
 
   process(input: number): number {
-    const ringLen = HB_PAIRS * 2; // 20
-    this.upBuf[this.upIdx] = input;
+    const ringLen = HB_PAIRS * 2;
+    const safeIn = Number.isFinite(input) ? input : 0;
+    this.upBuf[this.upIdx] = safeIn;
 
-    // Center of the 20-sample upsample buffer is offset by HB_PAIRS (10) samples back -> exact integer delay
     const center = (this.upIdx - HB_PAIRS + 1 + ringLen) % ringLen;
     const uEven = this.upBuf[center]!;
 
-    // Odd 2x sample sits halfway between upBuf[center] and upBuf[center + 1]
     let uOdd = 0;
     for (let j = 0; j < HB_PAIRS; j++) {
       const idxPos = (center + 1 + j) % ringLen;
@@ -297,22 +392,17 @@ export class OversampledSaturator {
       uOdd += HB_ODD_TAPS[j]! * (this.upBuf[idxPos]! + this.upBuf[idxNeg]!);
     }
     uOdd *= 2;
-
     this.upIdx = (this.upIdx + 1) % ringLen;
 
-    // Apply nonlinearity at 2x rate
-    const sEven = this.shape(uEven);
-    const sOdd = this.shape(uOdd);
+    const sEven = this.shapeAdaa(uEven);
+    const sOdd = this.shapeAdaa(uOdd);
 
-    // Push into split decimation rings
     this.decEven[this.decIdx] = sEven;
     this.decOdd[this.decIdx] = sOdd;
 
     const dCenter = (this.decIdx - HB_PAIRS + 1 + ringLen) % ringLen;
     let out = 0.5 * this.decEven[dCenter]!;
     for (let j = 0; j < HB_PAIRS; j++) {
-      // Odd samples around dCenter (which is at even position 2*dCenter) are at 2*dCenter ± (2j+1):
-      // +1 -> decOdd[dCenter], -1 -> decOdd[dCenter - 1], +3 -> decOdd[dCenter + 1], -3 -> decOdd[dCenter - 2]...
       const idxPos = (dCenter + j) % ringLen;
       const idxNeg = (dCenter - 1 - j + ringLen) % ringLen;
       out += HB_ODD_TAPS[j]! * (this.decOdd[idxPos]! + this.decOdd[idxNeg]!);
@@ -325,9 +415,9 @@ export class OversampledSaturator {
 
 /** Fractional linear-interpolated circular delay line (power-of-two capacity). */
 export class DelayLine {
-  private readonly buf: Float32Array;
-  private readonly mask: number;
-  private writeIdx = 0;
+  readonly buf: Float32Array;
+  readonly mask: number;
+  writeIdx = 0;
 
   constructor(maxSamples: number) {
     let cap = 16;
@@ -342,7 +432,7 @@ export class DelayLine {
   }
 
   push(sample: number): void {
-    this.buf[this.writeIdx] = sample;
+    this.buf[this.writeIdx] = Number.isFinite(sample) ? sample : 0;
     this.writeIdx = (this.writeIdx + 1) & this.mask;
   }
 
@@ -362,11 +452,10 @@ export class DelayLine {
 /** Smooth asymmetric attack/release envelope follower (times defined as ~95% settling). */
 export class EnvelopeFollower {
   private value = 0;
-  private readonly atkCoeff: number;
-  private readonly relCoeff: number;
+  readonly atkCoeff: number;
+  readonly relCoeff: number;
 
   constructor(sampleRate: number, attackSeconds: number, releaseSeconds: number) {
-    // tau = T / 3 so value reaches 95% in T seconds and ~99.3% in 1.67*T seconds
     this.atkCoeff = attackSeconds > 0 ? 1 - Math.exp(-3 / (attackSeconds * sampleRate)) : 1;
     this.relCoeff = releaseSeconds > 0 ? 1 - Math.exp(-3 / (releaseSeconds * sampleRate)) : 1;
   }
@@ -376,12 +465,21 @@ export class EnvelopeFollower {
   }
 
   reset(initial = 0): void {
-    this.value = initial;
+    this.value = Number.isFinite(initial) ? initial : 0;
+  }
+
+  flush(): void {
+    this.value = flushDenormal(Number.isFinite(this.value) ? this.value : 0);
+  }
+
+  hasSubnormalState(): boolean {
+    return isSubnormalNumber(this.value);
   }
 
   step(target: number): number {
-    const c = target > this.value ? this.atkCoeff : this.relCoeff;
-    this.value += (target - this.value) * c;
+    const t = Number.isFinite(target) ? target : 0;
+    const c = t > this.value ? this.atkCoeff : this.relCoeff;
+    this.value += (t - this.value) * c;
     return this.value;
   }
 }
