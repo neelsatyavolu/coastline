@@ -40,7 +40,7 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky }) => {
       const old = before[i]?.id === car.id ? before[i] : before.find((c) => c.id === car.id);
       shown.push(old ? blend(old, car, t) : car);
     }
-    fleet.update(shown, frame.camera, frame.originS, frame.time, frame.dt, frame.quality);
+    fleet.update(shown, frame.camera, frame.originS, frame.time, frame.dt, frame.quality, frame.mirror);
   };
 
   const listen = (frame: FrameContext): void => {
@@ -84,6 +84,7 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky }) => {
     autopilotLimit: (car) => traffic.limit(car),
     reset: (car) => traffic.clearAround(car),
     headroom: (x, z) => headroom(shown, x, z),
+    mapMarkers: () => shown.map(({ s, u, dir }) => ({ s, u, dir, kind: 'traffic' })),
   };
 
   if (import.meta.env.DEV) {

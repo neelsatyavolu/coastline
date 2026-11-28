@@ -11,6 +11,7 @@ import type { CarState } from '../car/physics';
 import type { Loader } from '../core/assets';
 import type { Quality } from '../render/quality';
 import type { TrafficLevel } from '../traffic/sim/state';
+import type { MapMarker } from '../ui/minimap';
 import type { Lod } from '../world/chunkTypes';
 import type { Sky } from '../world/sky';
 
@@ -33,6 +34,8 @@ export interface FrameContext {
    */
   readonly originS: number;
   readonly camera: THREE.PerspectiveCamera;
+  /** The rear-view mirror's camera while a mirror shows: what it sees is on screen too. */
+  readonly mirror?: THREE.Camera | null;
   /** The player's car in world space (`z = -s`, not shifted by the origin). */
   readonly car: CarState;
   readonly speed: number;
@@ -73,6 +76,8 @@ export interface Feature {
   reset?(car: CarState): void;
   /** Height above the road a camera at this world point needs to stay out of things. */
   headroom?(x: number, z: number): number;
+  /** Vehicles to show on the road strip. */
+  mapMarkers?(): readonly MapMarker[];
   /**
    * Runs after each fixed physics step on the player's car, whose figures are
    * `spec`; return null when nothing is touching.

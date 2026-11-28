@@ -1,5 +1,6 @@
-/** Keyboard driving and mouse look. */
+/** Keyboard and gamepad driving, and mouse look. */
 import type { Controls } from '../car/physics';
+import { browserPad, createGamepadDriver } from './gamepad';
 
 export type Action =
   | 'camera' | 'reset' | 'autopilot' | 'mute' | 'hud' | 'fullscreen' | 'menu'
@@ -37,9 +38,12 @@ export function controlsFrom(held: ReadonlySet<string>, shiftUp: boolean, shiftD
 }
 
 export interface Input {
-  /** Pedals and wheel now; shift presses are consumed by this call. */
+  /**
+   * Pedals and wheel now, from the keys or a gamepad; shift presses are consumed
+   * by this call, and gamepad buttons raise their actions during it.
+   */
   read(): Controls;
-  /** True while the game, not a menu, owns the keyboard. */
+  /** True while the game, not a menu, owns the keyboard and pad. */
   driving: boolean;
   release(): void;
 }
@@ -53,6 +57,8 @@ export function createInput(
   let down = false;
   let driving = false;
   let drag: { x: number; y: number } | null = null;
+  const gamepad = createGamepadDriver();
+  const readPad = browserPad();
 
   addEventListener('keydown', (event) => {
     // macOS drops key releases while Command is down, which would jam a pedal.
@@ -93,9 +99,14 @@ export function createInput(
 
   return {
     read() {
-      const controls = controlsFrom(held, up, down);
+      // The pad has no events, so its buttons are noticed here, once a frame.
+      for (const action of gamepad.poll(readPad())) {
+        if (driving || ALWAYS.has(action)) on.action(action);
+      }
+      const keys = controlsFrom(held, up, down);
       up = down = false;
-      return controls;
+      const controls = gamepad.drive(keys);
+      return driving ? controls : keys;
     },
     get driving() { return driving; },
     set driving(next: boolean) {
