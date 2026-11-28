@@ -8,6 +8,7 @@ import { siteInfluence, sitesBetween } from '../sites';
 import { sunVisibility, type SunDirection } from '../sunShadow';
 import { SHOULDER, canyonFactor, coastShape, terrainHeight } from '../terrain';
 import { tunnelCover } from '../tunnels';
+import { builtUp } from '../towns';
 import { createMeshGround } from '../terrainMesh';
 import { canyonGround, onCutFace } from './habitat';
 
@@ -56,6 +57,7 @@ export function buildGrassTile(tile: number, sun: SunDirection): GrassTile {
     if (canyonFactor(s) > 0.08 && !canyonGround(s, u)) continue;
     if (inland && onCutFace(s, d)) continue;
     if (d < 5 && tunnelCover(s) > (inland ? 0.98 : 0)) continue;
+    if (builtUp(s, u)) continue;
     // Bare soil shows through in small ragged patches and along the gravel edge.
     const cover = noise2(s / 5.3, u / 4.1, 221) + 0.5 * noise2(s / 1.9, u / 1.7, 222);
     const verge = smoothstep(0.35, 1.7, d);

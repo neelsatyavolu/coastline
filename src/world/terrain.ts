@@ -9,6 +9,7 @@ import {
 import { narrow } from './lanes';
 import { BRIDGE_SPACING, bridgeInCell, onBridge } from './bridges';
 import { TUNNEL_COVER, tunnelCover } from './tunnels';
+import { TOWN_DEPTH, townWeight } from './towns';
 
 export const SEA_LEVEL = 0;
 /** Where the shoulder ends and natural ground begins. */
@@ -39,15 +40,15 @@ export function coastShape(s: number): CoastShape {
   const bluff = smooth + ragged;
   const cliff = 11 + 12 * clamp01(0.5 + noise1(s / 91, 23));
   // Where a landmark widens the shelf its edge still needs bites out of it.
-  // A tunnel's headland needs a broad shoulder of ground over the sea cliff.
-  const shelf = Math.max(requiredShelf(s, bluff), 15 * tunnelCover(s));
+  // A tunnel's headland, and a town's promenade, need a broad shelf over the sea cliff.
+  const shelf = Math.max(requiredShelf(s, bluff), 15 * tunnelCover(s), 19 * townWeight(s));
   const bites = ((noise1(s / 14, 28) + 1) * 2.4 + (noise1(s / 5.5, 29) + 1)) * smoothstep(0, 4, shelf - bluff);
   return { bluff: shelf + bites, cliff };
 }
 
 /** Height of the rock cut beside the inland shoulder. */
 export const cutHeight = (s: number): number => Math.max(
-  Math.max(0, noise1(s / 170, 31) - 0.08) * 22 * (1 - canyonFactor(s)),
+  Math.max(0, noise1(s / 170, 31) - 0.08) * 22 * (1 - canyonFactor(s)) * (1 - townWeight(s)),
   TUNNEL_COVER * tunnelCover(s),
 );
 
@@ -126,6 +127,12 @@ export function terrainHeight(s: number, u: number): number {
     // Levelling stops short of the cliff edge, or it squares the headland into a block.
     const inland = u > 0 ? smoothstep(coastShape(s).bluff + 1.5, coastShape(s).bluff - 4.5, d) : 1;
     if (site) height = lerp(height, siteGround(site), weight * inland);
+  }
+  const town = townWeight(s);
+  if (town > 0) {
+    // Streets and yards are level with the road; the promenade stops short of the cliff edge.
+    const level = u < 0 ? smoothstep(TOWN_DEPTH + 22, TOWN_DEPTH, d) : smoothstep(16, 13, d);
+    height = lerp(height, base - 0.12 + d * 0.006, town * level);
   }
   const canyon = canyonFactor(s);
   if (canyon > 0) {

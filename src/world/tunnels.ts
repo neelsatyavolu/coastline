@@ -67,8 +67,13 @@ export function tunnelInCell(cell: number): Tunnel | null {
 
 /** The tunnel whose cuttings or bore cover `s`, if any. */
 export function tunnelNear(s: number): Tunnel | null {
-  const tunnel = tunnelInCell(Math.floor(s / TUNNEL_SPACING));
-  return tunnel && s > tunnel.start - TUNNEL_APPROACH && s < tunnel.end + TUNNEL_APPROACH ? tunnel : null;
+  // A tunnel can be pushed past the end of its own cell, so the one before is asked too.
+  const cell = Math.floor(s / TUNNEL_SPACING);
+  for (const c of [cell, cell - 1]) {
+    const tunnel = tunnelInCell(c);
+    if (tunnel && s > tunnel.start - TUNNEL_APPROACH && s < tunnel.end + TUNNEL_APPROACH) return tunnel;
+  }
+  return null;
 }
 
 /** Tunnels whose cuttings reach into `[from, to)`. */
