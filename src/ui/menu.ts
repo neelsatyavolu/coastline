@@ -1,5 +1,11 @@
-/** Start screen, loading state and the pause sheet. */
+/** Start screen, loading state, the pause sheet and the garage in both. */
+import { carById } from '../car/catalog';
+import { browserPad } from '../core/gamepad';
 import { parsePreferences, type Preferences } from '../core/settings';
+import type { GarageChoice } from '../garage/choice';
+import { applyIntent, createPadMenu } from '../garage/padMenu';
+import { createGarageScreen } from '../garage/screen';
+import type { FreeArea } from '../garage/turntable';
 import { element } from './hud';
 
 export interface Menu {
@@ -8,27 +14,132 @@ export interface Menu {
   fail(message: string): void;
   hideStart(): void;
   setPaused(paused: boolean): void;
+  /** A car is loading; driving waits until it is on the road. */
+  setCarBusy(busy: boolean): void;
+  /** Where on screen the car can be seen while the garage is open, else null. */
+  garageView(): FreeArea | null;
 }
 
-export function createMenu(
-  initial: Preferences,
-  on: { start(watch: boolean): void; resume(): void; pause(): void; change(next: Preferences): void },
-): Menu {
-  const start = element('start');
-  const pause = element('pause');
-  const form = element<HTMLFormElement>('settings');
+export interface MenuEvents {
+  start(watch: boolean): void;
+  resume(): void;
+  pause(): void;
+  change(next: Preferences): void;
+  choose(choice: GarageChoice): void;
+}
 
-  for (const [name, value] of Object.entries(initial)) {
+const CONDITION_NAMES: Readonly<Record<Preferences['conditions'], string>> = {
+  golden: 'golden hour', dusk: 'dusk', night: 'night', rain: 'rain', fog: 'fog',
+};
+const TRAFFIC_NAMES: Readonly<Record<Preferences['traffic'], string>> = {
+  off: 'no traffic', light: 'light traffic', busy: 'busy traffic',
+};
+
+function fill(form: HTMLFormElement, values: object): void {
+  for (const [name, value] of Object.entries(values)) {
     const field = form.elements.namedItem(name);
     if (field instanceof RadioNodeList) field.value = String(value);
     else if (field instanceof HTMLInputElement) field.value = String(value);
   }
-  form.addEventListener('input', () => on.change(parsePreferences(Object.fromEntries(new FormData(form)))));
-  form.addEventListener('submit', (event) => event.preventDefault());
-  element('drive').addEventListener('click', () => on.start(false));
-  element('watch').addEventListener('click', () => on.start(true));
+}
+
+export function createMenu(initial: Preferences, choice: GarageChoice, on: MenuEvents): Menu {
+  const start = element('start');
+  const pause = element('pause');
+  const pauseMain = element('pause-main');
+  const pauseGarage = element('pause-garage');
+  const settings = element<HTMLFormElement>('settings');
+  const garageForm = element<HTMLFormElement>('garage');
+  let preferences = initial;
+  let busy = false;
+
+  const summary = (): void => {
+    const car = carById(garage.choice.car).spec.name;
+    element('garage-summary').textContent =
+      `${car}, ${CONDITION_NAMES[preferences.conditions]}, ${TRAFFIC_NAMES[preferences.traffic]}`;
+  };
+  const garage = createGarageScreen(garageForm, choice, initial.units, {
+    choose(next) {
+      on.choose(next);
+      summary();
+    },
+  });
+
+  fill(settings, initial);
+  fill(garageForm, { conditions: initial.conditions, traffic: initial.traffic });
+  summary();
+  const changed = (): void => {
+    preferences = parsePreferences({
+      ...preferences, ...Object.fromEntries(new FormData(settings)),
+      conditions: new FormData(garageForm).get('conditions'), traffic: new FormData(garageForm).get('traffic'),
+    });
+    garage.setUnits(preferences.units);
+    summary();
+    on.change(preferences);
+  };
+  settings.addEventListener('input', changed);
+  garageForm.addEventListener('input', (event) => {
+    const name = (event.target as HTMLInputElement | null)?.name;
+    if (name === 'conditions' || name === 'traffic') changed();
+  });
+  settings.addEventListener('submit', (event) => event.preventDefault());
+
+  const startShown = (): boolean => !start.classList.contains('gone') && !element('ready').hidden;
+  const garageInPause = (): boolean => !pause.hidden && !pauseGarage.hidden;
+
+  const openGarage = (): void => {
+    garage.moveTo(element('pause-garage-slot'));
+    pauseMain.hidden = true;
+    pauseGarage.hidden = false;
+    pause.setAttribute('aria-labelledby', 'pause-garage-title');
+    pause.scrollTop = 0;
+    garage.focus();
+  };
+  const closeGarage = (): void => {
+    pauseGarage.hidden = true;
+    pauseMain.hidden = false;
+    pause.setAttribute('aria-labelledby', 'pause-title');
+    element('open-garage').focus();
+  };
+  const go = (action: () => void) => (): void => {
+    // A car still loading would arrive mid-drive; the status line says why nothing happened.
+    if (!busy) action();
+  };
+
+  element('drive').addEventListener('click', go(() => on.start(false)));
+  element('watch').addEventListener('click', go(() => on.start(true)));
   element('resume').addEventListener('click', () => on.resume());
+  element('garage-done').addEventListener('click', () => on.resume());
   element('menu-button').addEventListener('click', () => on.pause());
+  element('open-garage').addEventListener('click', openGarage);
+  element('garage-back').addEventListener('click', closeGarage);
+  // Esc in the pause garage steps back to the pause sheet rather than driving off.
+  addEventListener('keydown', (event) => {
+    if (event.code !== 'Escape' || !garageInPause()) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    closeGarage();
+  }, { capture: true });
+
+  // The pad works the start screen and the pause sheet.
+  const pad = createPadMenu();
+  const readPad = browserPad();
+  const openSheet = (): HTMLElement | null => {
+    if (!pause.hidden) return garageInPause() ? pauseGarage : pauseMain;
+    return startShown() ? start : null;
+  };
+  const padLoop = (now: number): void => {
+    const sheet = openSheet();
+    const intents = pad.poll(sheet ? readPad() : null, now / 1000);
+    for (const intent of intents) {
+      applyIntent(sheet!, intent, () => {
+        if (garageInPause()) closeGarage();
+        else if (!pause.hidden) on.resume();
+      });
+    }
+    requestAnimationFrame(padLoop);
+  };
+  requestAnimationFrame(padLoop);
 
   return {
     progress(fraction, text) {
@@ -56,8 +167,29 @@ export function createMenu(
     },
     setPaused(paused) {
       pause.hidden = !paused;
-      if (paused) element('resume').focus();
-      else (document.activeElement as HTMLElement | null)?.blur();
+      if (paused) {
+        closeGarage();
+        element('resume').focus();
+      } else {
+        (document.activeElement as HTMLElement | null)?.blur();
+      }
+    },
+    setCarBusy(next) {
+      busy = next;
+      garage.setBusy(next);
+      for (const id of ['drive', 'watch', 'resume', 'garage-done']) element(id).setAttribute('aria-disabled', String(next));
+    },
+    garageView() {
+      const sheet = startShown() ? start : garageInPause() ? pauseGarage : null;
+      if (!sheet) return null;
+      const column = (sheet === start ? start.querySelector('.column') : pauseGarage)!;
+      const box = column.getBoundingClientRect();
+      const width = innerWidth;
+      const height = innerHeight;
+      // Wide windows keep the column on the left; narrow ones stack it below the car.
+      if (box.width < width * 0.7) return { x: box.right, y: 0, width: width - box.right, height };
+      const heading = column.querySelector('h1, h2')!.getBoundingClientRect().top;
+      return { x: 0, y: 0, width, height: Math.max(height * 0.3, Math.min(height, heading - 8)) };
     },
   };
 }

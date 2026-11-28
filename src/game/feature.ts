@@ -6,7 +6,7 @@
 import type * as THREE from 'three';
 import type { Audio } from '../audio/audio';
 import type { View } from '../camera/rig';
-import type { CarSpec } from '../car/catalog/types';
+import type { CarEntry, CarSpec } from '../car/catalog/types';
 import type { CarState } from '../car/physics';
 import type { Loader } from '../core/assets';
 import type { Quality } from '../render/quality';
@@ -84,6 +84,11 @@ export interface Feature {
   autopilotLimit?(car: CarState): number | null;
   /** The player's car has just been put back on the road, here. */
   reset?(car: CarState): void;
+  /**
+   * The garage has put a different car on the road (paused or on the title
+   * screen), just after `reset`. Police, damage and scoring hook in here.
+   */
+  carChanged?(entry: CarEntry): void;
   /** Height above the road a camera at this world point needs to stay out of things. */
   headroom?(x: number, z: number): number;
   /** Vehicles to show on the road strip. */

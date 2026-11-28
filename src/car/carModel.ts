@@ -26,6 +26,8 @@ export interface CarModel {
   /** World positions of the rear contact patches. */
   readonly rearContacts: readonly [THREE.Vector3, THREE.Vector3];
   update(car: CarState, originS: number, dt: number, extras: CarExtras): void;
+  /** Repaints the body (sRGB hex); the model is not loaded again. */
+  setPaint(colour: number): void;
   /** Frees the GPU resources and takes the model out of the scene. */
   dispose(): void;
 }
@@ -37,6 +39,14 @@ export interface CarExtras {
 }
 
 interface Spring { position: number; velocity: number }
+
+/**
+ * Textures of the car last freed. The shadow pass's shared depth material can
+ * keep the last car texture it drew in a uniform and upload it again after it
+ * was freed; freeing them once more when the next car goes returns that memory,
+ * so changing cars any number of times leaves the GPU holding no more than one.
+ */
+let freedLast: THREE.Texture[] = [];
 
 /** Critically-underdamped spring so the body settles with a little life. */
 function settle(spring: Spring, target: number, dt: number, stiffness = 130, damping = 15): number {
@@ -68,6 +78,7 @@ export async function createCarModel(
   const cache = new Map<THREE.Material, Refined>();
   const owned = new Set<THREE.Material>();
   const sources = new Set<THREE.Material>();
+  const paints = new Set<THREE.MeshStandardMaterial>();
 
   scene.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
@@ -105,6 +116,7 @@ export async function createCarModel(
     } else {
       if (!cache.has(source)) cache.set(source, refine(source, look, paint, sun));
       const { material, role, castShadow } = cache.get(source)!;
+      if (role === 'paint') paints.add(material as THREE.MeshStandardMaterial);
       object.material = material;
       object.visible = role !== 'hidden';
       object.castShadow = castShadow;
@@ -219,6 +231,9 @@ export async function createCarModel(
       rearContacts[0].set(-halfTrack, 0.03, spec.toRear).applyMatrix4(root.matrixWorld);
       rearContacts[1].set(halfTrack, 0.03, spec.toRear).applyMatrix4(root.matrixWorld);
     },
+    setPaint(colour) {
+      for (const material of paints) material.color.set(colour);
+    },
     dispose() {
       root.removeFromParent();
       const textures = new Set<THREE.Texture>([dash.texture]);
@@ -227,6 +242,8 @@ export async function createCarModel(
         material.dispose();
       }
       for (const texture of textures) texture.dispose();
+      for (const texture of freedLast) texture.dispose();
+      freedLast = [...textures];
       root.traverse((object) => { if (object instanceof THREE.Mesh) object.geometry.dispose(); });
       scene.traverse((object) => { if (object instanceof THREE.Mesh) object.geometry.dispose(); });
     },

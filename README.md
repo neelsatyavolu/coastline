@@ -1,12 +1,14 @@
 # Coastline
 
-A driving game that runs in the browser: an endless Pacific coast highway at
-golden hour, a Mercedes-AMG GT3 and other traffic. Built with Vite, TypeScript
+A driving game that runs in the browser: an endless Pacific coast highway, ten
+cars to choose from, five skies from golden hour to night, rain and fog, and
+other traffic. Built with Vite, TypeScript
 and three.js on WebGL 2. The road and terrain are generated as you drive, and
 all sound is synthesised in the page.
 
 This is a non-commercial fan project. It has no link to, and no endorsement
-from, Mercedes-Benz, Mercedes-AMG, Red Bull or Ferrari.
+from, Mercedes-Benz, Mercedes-AMG, Red Bull, Aston Martin, Lotus, Porsche,
+McLaren, Rimac, Koenigsegg or Ferrari.
 
 ## Run it
 
@@ -59,19 +61,28 @@ drive itself.
 | M | Mute |
 | H | Hide the dials |
 | F | Full screen |
-| Esc | Pause and settings |
+| Esc | Pull over: settings and the garage |
 | Mouse drag, wheel | Look around, zoom |
 
 A gamepad in the browser's standard mapping works alongside the keys: left stick
 to steer, triggers for the pedals, A handbrake, bumpers to shift (manual
-gearbox), Y camera, X back onto the road, Start for the pause sheet. Press Drive
-with the mouse or keyboard first. A held driving key overrides the pad.
+gearbox), Y camera, X back onto the road, Start for the pause sheet. In the menus
+the d-pad or left stick moves and changes a choice, A presses and B goes back, so
+the pad can choose a car and press Drive; sound then starts at the next key press
+or click, because browsers only let those start it. A held driving key overrides
+the pad.
 
 The strip at the left shows the next 600 m of road with its lanes and traffic,
-and the cockpit and bonnet views have a rear-view mirror.
+and the cockpit and bonnet views have a rear-view mirror. A yellow plate at the
+top left warns of a sharp bend ahead, with its safe speed and distance, and turns
+red once it is too late to brake for it.
 
-The pause sheet sets driving help, gearbox, traffic, units, graphics and sound.
-Settings are saved in the browser. A self-driving car that gets stuck is put
+The garage, on the start screen and in the pause sheet, chooses the car and its
+paint (with each car's power, weight, top speed, 0-100 km/h time and model
+credit), the time of day and weather, and the traffic. Only the chosen car's
+model is downloaded. The pause sheet also sets driving help, gearbox, units,
+graphics and sound. Choices are saved in the browser; `?car=<id>` and
+`?conditions=<id>` override them for one visit. A self-driving car that gets stuck is put
 back on the road after a few seconds.
 
 ## Layout

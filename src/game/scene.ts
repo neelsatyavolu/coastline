@@ -1,7 +1,6 @@
 /** Loads everything that is drawn and assembles the three.js scene. */
 import * as THREE from 'three';
 import { createCarModel, type CarModel } from '../car/carModel';
-import { carById } from '../car/catalog';
 import type { CarEntry } from '../car/catalog/types';
 import { createEffects, type Effects } from '../car/effects';
 import { createLoader } from '../core/assets';
@@ -24,9 +23,14 @@ export interface Stage {
   readonly world: World;
   readonly props: Props;
   readonly materials: WorldMaterials;
+  /** The car on the road now; `setCar` replaces it. */
   readonly car: CarModel;
   /** Which car that is: its figures drive the physics. */
   readonly entry: CarEntry;
+  /** Loads a car's model, ready to go on the road; nothing changes until `setCar`. */
+  loadCar(entry: CarEntry, paint: number): Promise<CarModel>;
+  /** Puts a loaded car on the road and frees the one it replaces. */
+  setCar(entry: CarEntry, model: CarModel): void;
   readonly effects: Effects;
   readonly features: readonly Feature[];
   /** What happens in the game, emitted by the features and the simulation. */
@@ -36,8 +40,10 @@ export interface Stage {
   setShadowSize(size: number): void;
 }
 
+/** `paint` is the sRGB colour of the first car's body. */
 export async function createStage(
   renderer: THREE.WebGLRenderer, farAhead: () => number, onProgress: (fraction: number) => void,
+  first: CarEntry, paint: number,
 ): Promise<Stage> {
   installAtmosphere();
   const loader = createLoader(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
@@ -48,11 +54,12 @@ export async function createStage(
     loader.texture('sky/sky-detail.jpg', { repeat: false }),
   ]);
   const sky = createSky(renderer, hdr, detail);
-  // `?car=<id>` picks the car until the menu has a picker; unknown ids give the GT3.
-  const entry = carById(new URLSearchParams(location.search).get('car') ?? 'gt3');
-  const [materials, props, car] = await Promise.all([
-    createWorldMaterials(loader), createProps(renderer, loader, sky.sunDirection), createCarModel(loader, entry),
+  // Only the chosen car is loaded; the garage loads others when they are picked.
+  let entry = first;
+  const [materials, props, firstCar] = await Promise.all([
+    createWorldMaterials(loader), createProps(renderer, loader, sky.sunDirection), createCarModel(loader, entry, paint),
   ]);
+  let car = firstCar;
   // Pulls the asphalt a hair towards the camera so it never flickers into the verge.
   Object.assign(materials.road, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -6 });
 
@@ -88,7 +95,16 @@ export async function createStage(
   const centre = new THREE.Vector3();
 
   return {
-    scene, sky, ocean, world, props, materials, car, entry, effects, features, events,
+    scene, sky, ocean, world, props, materials, effects, features, events,
+    get car() { return car; },
+    get entry() { return entry; },
+    loadCar: (next, colour) => createCarModel(loader, next, colour),
+    setCar(next, model) {
+      car.dispose();
+      car = model;
+      entry = next;
+      scene.add(model.root);
+    },
     aimSun(focus) {
       // Snapping to whole shadow texels stops shadow edges from crawling.
       const texel = (SHADOW_REACH * 2) / shadow.mapSize.x;
