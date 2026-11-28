@@ -9,7 +9,8 @@ import { CUT_CLEARANCE } from '../src/world/geology/placeFaces';
 import { creekNear, keepClear, rocksForChunk, washRocks } from '../src/world/geology/placements';
 import { ridgeData, ridgeHeight } from '../src/world/geology/ridges';
 import { rockInstance, tumbleAxes, yawAxes, type RockInstance } from '../src/world/geology/rockInstance';
-import { BARRIER_LAND, BARRIER_SEA, lateralX, roadY, toRoadCoords } from '../src/world/road';
+import { barrierLand, barrierSea, sceneCoords } from '../src/world/lanes';
+import { lateralX, roadY, toRoadCoords } from '../src/world/road';
 import { createMeshGround, shoreline } from '../src/world/terrainMesh';
 import { SHOULDER, bridgeInCell, coastShape, onBridge, terrainHeight } from '../src/world/terrain';
 
@@ -130,7 +131,7 @@ describe('rocks', () => {
         for (const [x, y, z] of outline(rock)) {
           const { s, u } = toRoadCoords(x, z);
           if (onBridge(s) || y < roadY(s) - 0.6 || y > roadY(s) + 5) continue;
-          if (u > BARRIER_LAND && u < BARRIER_SEA) intruders.push(`${rock.model} at s=${s.toFixed(0)} u=${u.toFixed(1)}`);
+          if (u > barrierLand(s) && u < barrierSea(s)) intruders.push(`${rock.model} at s=${s.toFixed(0)} u=${u.toFixed(1)}`);
         }
       }
     }
@@ -143,7 +144,8 @@ describe('rocks', () => {
       for (const rock of rocksForChunk(index, 0)) {
         if (rock.model !== 'boulder' || creekNear(index) !== null) continue;
         const x = rock.matrix[12]!;
-        const { s, u } = toRoadCoords(x, rock.matrix[14]!);
+        // The ground is read at narrow-road offsets, wherever the road is wide.
+        const { s, u } = sceneCoords(x, rock.matrix[14]!);
         // Rocks on the ragged cliff face are pushed sideways with it, so their
         // offset can't be read back from where they stand.
         const { bluff, cliff } = coastShape(s);
@@ -225,7 +227,7 @@ describe('creeks and distant land', () => {
       expect(coveFactor(at)).toBeGreaterThan(0.8);
       expect(water.position.every(Number.isFinite)).toBe(true);
       expect(water.splashes.length).toBeGreaterThan(0);
-      expect(toRoadCoords(water.position[0]!, -at).u).toBeGreaterThan(BARRIER_SEA);
+      expect(toRoadCoords(water.position[0]!, -at).u).toBeGreaterThan(barrierSea(at));
     }
   });
 
@@ -254,7 +256,7 @@ describe('coarse coast', () => {
     let checked = 0;
     for (let i = 0; i < data.position.length; i += 3) {
       const [x, y, z] = [data.position[i]!, data.position[i + 1]!, data.position[i + 2]!];
-      const { s, u } = toRoadCoords(x, z - base);
+      const { s, u } = sceneCoords(x, z - base);
       if (u < -1200 || u > -10 || s < base + 2040) continue;
       expect(y).toBeLessThan(terrainHeight(s, u) - 3);
       checked++;

@@ -2,13 +2,15 @@
 import { randomStream } from '../core/noise';
 import { CHUNK_LENGTH, type Lod, type ScatterKind } from './chunkTypes';
 import { POLE_U, polesBetween } from './landmarks/roadside/schedule';
-import { lateralX, roadHeading, roadY } from './road';
+import { sceneX } from './lanes';
+import { roadHeading, roadY } from './road';
 import { sunVisibility, type SunDirection } from './sunShadow';
 import { createMeshGround } from './terrainMesh';
 import { cachedSun } from './flora/light';
 import { plantDeadwood, plantTrees } from './flora/forest';
 import { FLORA_RULES } from './flora/rules';
 import { SHOULDER, onBridge, terrainHeight } from './terrain';
+import { tunnelCover } from './tunnels';
 
 export interface Placement {
   readonly s: number;
@@ -42,7 +44,7 @@ function furniture(s0: number): Partial<Record<ScatterKind, Placement[]>> {
   const pole: Placement[] = [];
   // Delineators stand just behind the inland rail, out of the car's reach.
   for (let s = s0; s < s0 + CHUNK_LENGTH; s += 12) {
-    if (!onBridge(s)) reflector.push({ s, u: -(SHOULDER + 2.45), width: 1, height: 1, yaw: -roadHeading(s) });
+    if (!onBridge(s) && tunnelCover(s) === 0) reflector.push({ s, u: -(SHOULDER + 2.45), width: 1, height: 1, yaw: -roadHeading(s) });
   }
   // The wires strung between poles come from the same schedule.
   for (const s of polesBetween(s0, s0 + CHUNK_LENGTH)) {
@@ -59,7 +61,7 @@ export function buildScatter(index: number, lod: Lod, sun: SunDirection): Partia
   const encode = (kind: ScatterKind, placements: readonly Placement[], random: () => number): void => {
     if (placements.length === 0) return;
     const values = placements.flatMap((p) => {
-      const x = lateralX(p.s, p.u);
+      const x = sceneX(p.s, p.u);
       const ground = meshGround(p.s, p.u);
       const y = kind === 'reflector' ? roadY(p.s) - 0.12 : ground;
       // Small plants are numerous, so they share sun samples between neighbours.

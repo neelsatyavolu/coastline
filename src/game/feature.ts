@@ -6,17 +6,22 @@
 import type * as THREE from 'three';
 import type { Audio } from '../audio/audio';
 import type { View } from '../camera/rig';
+import type { CarSpec } from '../car/catalog/types';
 import type { CarState } from '../car/physics';
 import type { Loader } from '../core/assets';
 import type { Quality } from '../render/quality';
 import type { TrafficLevel } from '../traffic/sim/state';
+import type { MapMarker } from '../ui/minimap';
 import type { Lod } from '../world/chunkTypes';
 import type { Sky } from '../world/sky';
+import type { EventBus, GameEvent } from './events';
 
 export interface FeatureContext {
   readonly renderer: THREE.WebGLRenderer;
   readonly loader: Loader;
   readonly sky: Sky;
+  /** Where to report what happens in the game. */
+  readonly events: EventBus;
 }
 
 export interface FrameContext {
@@ -32,6 +37,8 @@ export interface FrameContext {
    */
   readonly originS: number;
   readonly camera: THREE.PerspectiveCamera;
+  /** The rear-view mirror's camera while a mirror shows: what it sees is on screen too. */
+  readonly mirror?: THREE.Camera | null;
   /** The player's car in world space (`z = -s`, not shifted by the origin). */
   readonly car: CarState;
   readonly speed: number;
@@ -43,6 +50,13 @@ export interface FrameContext {
   readonly traffic: TrafficLevel;
   /** Present once sound has started. */
   readonly audio: Audio | null;
+  /** What has happened since the last unpaused frame; each event appears once. */
+  readonly happened: readonly GameEvent[];
+  /**
+   * The car is driving itself (title screen and watch mode): nothing in
+   * `happened` then is the player's doing, so it should not score or be chased.
+   */
+  readonly selfDriving: boolean;
 }
 
 export interface ChunkContent {
@@ -72,8 +86,13 @@ export interface Feature {
   reset?(car: CarState): void;
   /** Height above the road a camera at this world point needs to stay out of things. */
   headroom?(x: number, z: number): number;
-  /** Runs after each fixed physics step; return null when nothing is touching. */
-  collide?(car: CarState, dt: number): CollisionResult | null;
+  /** Vehicles to show on the road strip. */
+  mapMarkers?(): readonly MapMarker[];
+  /**
+   * Runs after each fixed physics step on the player's car, whose figures are
+   * `spec`; return null when nothing is touching.
+   */
+  collide?(car: CarState, dt: number, spec: CarSpec): CollisionResult | null;
 }
 
 export type FeatureFactory = (context: FeatureContext) => Promise<Feature>;

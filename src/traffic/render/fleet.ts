@@ -17,11 +17,17 @@ const FAR = 950;
 const SHADOW_FADE = 190;
 /** Vehicles this close are drawn even off screen, for the shadows they cast into view. */
 const KEEP = 28;
+/** Further back than this a vehicle is a speck in the mirror, and may appear there unnoticed. */
+const MIRROR_NOTICE = 220;
 
 export interface Fleet {
   readonly group: THREE.Group;
-  update(cars: readonly Vehicle[], camera: THREE.Camera, originS: number, time: number, dt: number, quality: Quality): void;
-  /** True if a vehicle there would be outside the picture. */
+  /** `mirror` is the camera of the rear-view mirror while one shows. */
+  update(
+    cars: readonly Vehicle[], camera: THREE.Camera, originS: number, time: number, dt: number, quality: Quality,
+    mirror?: THREE.Camera | null,
+  ): void;
+  /** True if a vehicle there would be outside the picture, or too far back in the mirror to be noticed. */
   hidden(s: number, u: number): boolean;
 }
 
@@ -78,6 +84,9 @@ export function createFleet(assets: TrafficAssets, sun: SunDirection): Fleet {
   const view = new THREE.Matrix4();
   const sphere = new THREE.Sphere();
   const eye = new THREE.Vector3();
+  const rear = new THREE.Frustum();
+  const rearEye = new THREE.Vector3();
+  let mirrored = false;
   const ground = new THREE.Matrix4();
   const body = new THREE.Matrix4();
   const wheelMatrix = new THREE.Matrix4();
@@ -135,15 +144,22 @@ export function createFleet(assets: TrafficAssets, sun: SunDirection): Fleet {
     hidden(s, u) {
       probe.set(lateralX(s, u), roadY(s) + 1, origin - s);
       sphere.set(probe, 4);
+      if (mirrored && probe.distanceTo(rearEye) < MIRROR_NOTICE && rear.intersectsSphere(sphere)) return false;
       return !frustum.intersectsSphere(sphere);
     },
-    update(cars, camera, originS, time, dt, quality) {
+    update(cars, camera, originS, time, dt, quality, mirror = null) {
       origin = originS;
       frame++;
       materials.time.value = time;
       camera.updateMatrixWorld();
       frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       eye.setFromMatrixPosition(camera.matrixWorld);
+      mirrored = mirror !== null;
+      if (mirror) {
+        mirror.updateMatrixWorld();
+        rear.setFromProjectionMatrix(view.multiplyMatrices(mirror.projectionMatrix, mirror.matrixWorldInverse));
+        rearEye.setFromMatrixPosition(mirror.matrixWorld);
+      }
       for (const b of all) b.count = 0;
       const range = NEAR[quality];
       const shade = quality !== 'low';
@@ -156,7 +172,7 @@ export function createFleet(assets: TrafficAssets, sun: SunDirection): Fleet {
         const distance = probe.distanceTo(eye);
         if (distance > FAR) continue;
         sphere.set(probe, model.length * 0.75);
-        if (distance > KEEP && !frustum.intersectsSphere(sphere)) continue;
+        if (distance > KEEP && !frustum.intersectsSphere(sphere) && !(mirrored && rear.intersectsSphere(sphere))) continue;
         const detailed = distance < range * (close.has(car.id) ? 1.18 : 1);
         if (detailed) close.add(car.id);
         else close.delete(car.id);

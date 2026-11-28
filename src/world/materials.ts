@@ -11,6 +11,7 @@ import {
   ROAD_SURFACE_ASPHALT, ROAD_SURFACE_FINISH, ROAD_SURFACE_GLINT, ROAD_SURFACE_GRIT, ROAD_SURFACE_NORMAL,
   ROAD_SURFACE_PARS, ROAD_SURFACE_ROUGHNESS, roadFinery,
 } from './landmarks/roadSurface';
+import { LANE_PAINT_MARKS, LANE_PAINT_PARS, LANE_PAINT_SETUP } from './landmarks/lanePaint';
 
 /** Multiplies direct sunlight by the baked terrain shadow. */
 export const BAKED_SUN = /* glsl */ `
@@ -38,11 +39,13 @@ function roadMaterial(maps: Record<string, THREE.Texture>): THREE.Material {
     Object.assign(shader.uniforms, { uRoadDetail: { value: maps.roadDetail }, uRoadFinery: roadFinery });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
-        attribute float shade;
+        attribute vec4 shade;
         varying float vSun;
-        varying vec2 vRoad;`)
+        varying vec2 vRoad;
+        varying vec3 vLanes;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vSun = shade;
+        vSun = shade.x;
+        vLanes = shade.yzw;
         vRoad = uv;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
@@ -54,21 +57,23 @@ function roadMaterial(maps: Record<string, THREE.Texture>): THREE.Material {
           float soft = fwidth(x) * 0.8;
           return 1.0 - smoothstep(halfWidth - soft, halfWidth + soft, abs(x - centre));
         }
-        ${ROAD_SURFACE_PARS}`)
+        ${ROAD_SURFACE_PARS}
+        ${LANE_PAINT_PARS}`)
       .replace('#include <map_fragment>', `
         float across = vRoad.x;
         float along = vRoad.y;
         vec3 grit = texture(map, vMapUv).rgb;
         float broad = texture(map, vec2(across / 23.0, along / 64.0)).g;
         vec3 asphalt = grit * (0.62 + broad * 1.5);
+        ${LANE_PAINT_SETUP}
         // Tyres polish two dark bands into each lane.
-        float lane = abs(abs(across) - 1.95);
+        float lane = abs(abs(across) - 1.95 - laneIndex * 3.5);
         wear = exp(-pow((lane - 0.78) * 3.2, 2.0));
         asphalt *= 1.0 - 0.2 * wear;
-        float shoulder = smoothstep(4.05, 4.4, abs(across));
+        float shoulder = smoothstep(4.05, 4.4, edge);
         asphalt *= mix(vec3(1.0), vec3(1.2, 1.16, 1.1), shoulder);
         ${ROAD_SURFACE_ASPHALT}
-        float dusty = smoothstep(4.75, 5.4, abs(across) + (grit.g - 0.2) * 1.2);
+        float dusty = smoothstep(4.75, 5.4, edge + (grit.g - 0.2) * 1.2);
         asphalt = mix(asphalt, vec3(0.17, 0.13, 0.095) * (0.5 + grit.g * 2.6), dusty);
         ${ROAD_SURFACE_GRIT}
 
@@ -76,7 +81,8 @@ function roadMaterial(maps: Record<string, THREE.Texture>): THREE.Material {
         float passing = step(0.66, fract(along / 512.0 * 2.0));
         float dash = step(fract(along / 16.0), 0.28);
         float yellow = stripe(across, -0.13, 0.062) + stripe(across, 0.13, 0.062) * mix(1.0, dash, passing);
-        float white = stripe(abs(across), 3.9, 0.075);
+        float white = stripe(edge, 3.9, 0.075);
+        ${LANE_PAINT_MARKS}
         float chipped = smoothstep(0.035, 0.17, grit.g + broad * 0.25);
         paint = clamp(yellow + white, 0.0, 1.0) * mix(0.55, 0.97, chipped);
         vec3 paintColour = yellow > white ? vec3(0.72, 0.43, 0.035) : vec3(0.7, 0.69, 0.64);

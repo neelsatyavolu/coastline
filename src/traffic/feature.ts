@@ -1,22 +1,24 @@
 /** Other cars on the road: simulation, drawing, sound and contact with the player. */
 import * as THREE from 'three';
-import { speedOf, type CarState } from '../car/physics';
+import { speedOf } from '../car/physics';
 import { STEP } from '../game/simulation';
 import type { Feature, FeatureFactory, FrameContext } from '../game/feature';
 import { loadTrafficAssets } from './render/assets';
 import { createFleet } from './render/fleet';
 import { blend } from './render/pose';
 import { createTrafficSound } from './sound';
+import { createEncounters } from './sim/encounters';
 import { createTraffic, playerOn } from './sim/traffic';
 import { createVehicle, createRandom } from './sim/spawn';
 import { headroom } from './sim/headroom';
 import type { Vehicle } from './sim/state';
 
-export const createTrafficFeature: FeatureFactory = async ({ loader, sky }) => {
+export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events }) => {
   const assets = await loadTrafficAssets(loader);
   const fleet = createFleet(assets, [sky.sunDirection.x, sky.sunDirection.y, sky.sunDirection.z]);
   const traffic = createTraffic((s, u) => fleet.hidden(s, u));
   const sound = createTrafficSound();
+  const encounters = createEncounters(events);
   const forward = new THREE.Vector3();
   const right = new THREE.Vector3();
   /** The vehicles as they were one step ago. */
@@ -40,7 +42,7 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky }) => {
       const old = before[i]?.id === car.id ? before[i] : before.find((c) => c.id === car.id);
       shown.push(old ? blend(old, car, t) : car);
     }
-    fleet.update(shown, frame.camera, frame.originS, frame.time, frame.dt, frame.quality);
+    fleet.update(shown, frame.camera, frame.originS, frame.time, frame.dt, frame.quality, frame.mirror);
   };
 
   const listen = (frame: FrameContext): void => {
@@ -74,16 +76,21 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky }) => {
       render(frame);
       listen(frame);
     },
-    collide(car: CarState, dt: number) {
+    collide(car, dt, spec) {
       before = traffic.vehicles;
-      const hit = traffic.step(car, dt);
+      const hit = traffic.step(car, dt, spec);
       steps++;
+      encounters.step(spec, hit?.car ?? car, traffic.vehicles, hit?.contacts ?? [], dt);
       if (hit && hit.impact > 0) crash = Math.max(crash, hit.impact);
       return hit;
     },
     autopilotLimit: (car) => traffic.limit(car),
-    reset: (car) => traffic.clearAround(car),
+    reset(car) {
+      traffic.clearAround(car);
+      encounters.reset();
+    },
     headroom: (x, z) => headroom(shown, x, z),
+    mapMarkers: () => shown.map(({ s, u, dir }) => ({ s, u, dir, kind: 'traffic' })),
   };
 
   if (import.meta.env.DEV) {

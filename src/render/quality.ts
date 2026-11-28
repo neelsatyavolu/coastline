@@ -18,7 +18,8 @@ export interface QualityProfile {
 export const PROFILES: Record<Quality, QualityProfile> = {
   auto: { samples: 4, shadowSize: 2048, farAhead: 26, minScale: 0.5, maxScale: 1 },
   high: { samples: 4, shadowSize: 4096, farAhead: 32, minScale: 1, maxScale: 1 },
-  low: { samples: 0, shadowSize: 1024, farAhead: 18, minScale: 0.62, maxScale: 0.62 },
+  // Multisampling costs little at this size, and without it every edge crawls.
+  low: { samples: 4, shadowSize: 1024, farAhead: 18, minScale: 0.62, maxScale: 0.62 },
 };
 
 /** Beyond this many pixels, extra resolution costs more than it shows. */

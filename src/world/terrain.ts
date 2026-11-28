@@ -1,42 +1,29 @@
 /** Shape of the coast around the road: pure functions of road coordinates. */
 import { clamp01, lerp, smoothstep } from '../core/math';
-import { fbm2, hash, noise1, noise2, ridged2 } from '../core/noise';
+import { fbm2, noise1, noise2, ridged2 } from '../core/noise';
 import { ROAD_HALF_WIDTH, roadSurfaceOffset, roadY } from './road';
 import { requiredShelf, siteInfluence, type Site } from './sites';
 import {
   BEACH_FOOT, FALLS_FOOT, FALLS_HEIGHT, FALLS_TOP, beachHeight, coveFactor, creekS, strataLedges,
 } from './geology/coast';
+import { narrow } from './lanes';
+import { BRIDGE_SPACING, bridgeInCell, onBridge } from './bridges';
+import { TUNNEL_COVER, tunnelCover } from './tunnels';
+import { TOWN_DEPTH, townWeight } from './towns';
 
 export const SEA_LEVEL = 0;
 /** Where the shoulder ends and natural ground begins. */
 export const SHOULDER = ROAD_HALF_WIDTH + 0.4;
 
-export const BRIDGE_SPACING = 2100;
 export const BRIDGE_DEPTH = 24;
 
-export interface Bridge {
-  readonly centre: number;
-  readonly halfSpan: number;
-}
-
-/** The creek canyon crossed in a given stretch of road. */
-export function bridgeInCell(cell: number): Bridge {
-  return {
-    centre: cell * BRIDGE_SPACING + 700 + hash(cell, 501) * 900,
-    halfSpan: 38 + hash(cell, 502) * 30,
-  };
-}
+export { BRIDGE_SPACING, bridgeInCell, onBridge, type Bridge } from './bridges';
 
 /** 0 on solid ground, 1 over the middle of a canyon. */
 export function canyonFactor(s: number): number {
   const bridge = bridgeInCell(Math.floor(s / BRIDGE_SPACING));
   return smoothstep(bridge.halfSpan + 16, bridge.halfSpan - 22, Math.abs(s - bridge.centre));
 }
-
-export const onBridge = (s: number): boolean => {
-  const bridge = bridgeInCell(Math.floor(s / BRIDGE_SPACING));
-  return Math.abs(s - bridge.centre) < bridge.halfSpan + 12;
-};
 
 export interface CoastShape {
   /** Width of the grassy shelf between the road and the cliff edge. */
@@ -53,14 +40,24 @@ export function coastShape(s: number): CoastShape {
   const bluff = smooth + ragged;
   const cliff = 11 + 12 * clamp01(0.5 + noise1(s / 91, 23));
   // Where a landmark widens the shelf its edge still needs bites out of it.
-  const shelf = requiredShelf(s, bluff);
+  // A tunnel's headland, and a town's promenade, need a broad shelf over the sea cliff.
+  const shelf = Math.max(requiredShelf(s, bluff), 15 * tunnelCover(s), 19 * townWeight(s));
   const bites = ((noise1(s / 14, 28) + 1) * 2.4 + (noise1(s / 5.5, 29) + 1)) * smoothstep(0, 4, shelf - bluff);
   return { bluff: shelf + bites, cliff };
 }
 
 /** Height of the rock cut beside the inland shoulder. */
-export const cutHeight = (s: number): number =>
-  Math.max(0, noise1(s / 170, 31) - 0.08) * 22 * (1 - canyonFactor(s));
+export const cutHeight = (s: number): number => Math.max(
+  Math.max(0, noise1(s / 170, 31) - 0.08) * 22 * (1 - canyonFactor(s)) * (1 - townWeight(s)),
+  TUNNEL_COVER * tunnelCover(s),
+);
+
+/** The seaward side of a tunnel's headland: a rock wall beside the road, then a crest falling to the cliff. */
+function tunnelShoulder(s: number, d: number): number {
+  const cover = tunnelCover(s);
+  if (cover <= 0) return 0;
+  return cover * (TUNNEL_COVER * smoothstep(1.8, 4.6, d) + 5 * smoothstep(4.6, 10, d) - Math.max(0, d - 10) * 0.7);
+}
 
 function seaSideHeight(s: number, d: number, base: number): number {
   const { bluff, cliff } = coastShape(s);
@@ -71,7 +68,8 @@ function seaSideHeight(s: number, d: number, base: number): number {
   // Knuckles of rock along the brink of a broad headland break its level skyline.
   const crest = Math.max(0, ridged2(s / 12.5, d / 8, 2, 52) - 0.45) * 5.2
     * smoothstep(bluff - 8, bluff - 1.5, Math.min(d, bluff)) * smoothstep(13, 22, bluff);
-  const shelfY = base - 0.18 - Math.min(d, bluff) * 0.055 + bumps * smoothstep(1.5, 9, d) * 1.7 - notch + crest;
+  const shelfY = base - 0.18 - Math.min(d, bluff) * 0.055 + bumps * smoothstep(1.5, 9, d) * 1.7 - notch + crest
+    + tunnelShoulder(s, Math.min(d, bluff));
   if (d <= bluff) return shelfY;
   const t = (d - bluff) / cliff;
   let height = SEA_LEVEL - 2.5 - Math.min(10, (t - 1) * 6);
@@ -88,7 +86,9 @@ function seaSideHeight(s: number, d: number, base: number): number {
 }
 
 function landSideHeight(s: number, d: number, base: number): number {
-  const ditch = -0.5 * smoothstep(1.2, 2.6, d) * smoothstep(5, 3.2, d);
+  // No ditch inside a tunnel: the floor runs level into the foot of the wall.
+  const open = 1 - smoothstep(0.9, 1, tunnelCover(s));
+  const ditch = -0.5 * smoothstep(1.2, 2.6, d) * smoothstep(5, 3.2, d) * open;
   const cut = cutHeight(s);
   const ramp = cut * smoothstep(3.6, 5.4 + cut * 0.5, d);
   const face = cut > 1.5 ? strataLedges(s * 1.7, ramp * 1.9, smoothstep(1.5, 4, cut) * Math.sin(Math.PI * ramp / cut)) / 1.9 : ramp;
@@ -101,9 +101,13 @@ function landSideHeight(s: number, d: number, base: number): number {
   const ridges = 0.55 + 0.85 * ridged2(s / 210 + d / 900, d / 150, 4, 45, 0.42 * skyline)
     - 0.13 * skyline + fbm2(s / 64, d / 55, 3, 49) * 0.2 * skyline;
   const hills = (22 + 125 * massif) * smoothstep(12, 300, d) * ridges;
+  // A cut is blasted through a spur, so above its brink the hillside carries on
+  // climbing instead of leaving a level-topped fin of rock beside the road.
+  const brink = 5.4 + cut * 0.5;
+  const spur = cut * 1.6 * smoothstep(1.5, 8, cut) * smoothstep(brink - 2, brink + 70, d);
   const rolling = fbm2(s / 46, d / 46, 3, 46) * 5.5 * smoothstep(7, 34, d);
   const tufts = noise2(s / 6.5, d / 6.5, 47) * 0.28 * smoothstep(3.5, 8, d);
-  return base - 0.14 + ditch + face + faceRoughness + hills + rolling + tufts;
+  return base - 0.14 + ditch + face + faceRoughness + Math.max(hills, spur) + rolling + tufts;
 }
 
 /** Height of the level ground under a landmark. */
@@ -125,6 +129,12 @@ export function terrainHeight(s: number, u: number): number {
     // Levelling stops short of the cliff edge, or it squares the headland into a block.
     const inland = u > 0 ? smoothstep(coastShape(s).bluff + 1.5, coastShape(s).bluff - 4.5, d) : 1;
     if (site) height = lerp(height, siteGround(site), weight * inland);
+  }
+  const town = townWeight(s);
+  if (town > 0) {
+    // Streets and yards are level with the road; the promenade stops short of the cliff edge.
+    const level = u < 0 ? smoothstep(TOWN_DEPTH + 22, TOWN_DEPTH, d) : smoothstep(16, 13, d);
+    height = lerp(height, base - 0.12 + d * 0.006, town * level);
   }
   const canyon = canyonFactor(s);
   if (canyon > 0) {
@@ -150,8 +160,12 @@ export function terrainHeight(s: number, u: number): number {
   return height;
 }
 
-/** Height the car rides on: the paved road, its verges, or open ground. */
-export function surfaceHeight(s: number, u: number): number {
+/**
+ * Height the car rides on: the paved road, its verges, or open ground. Takes the
+ * real offset `u`; the ground itself is shaped on the narrow road's offsets.
+ */
+export function surfaceHeight(s: number, real: number): number {
+  const u = narrow(s, real);
   const paved = roadY(s) + roadSurfaceOffset(s, u);
   const blend = smoothstep(SHOULDER, SHOULDER + 1.6, Math.abs(u));
   return blend <= 0 || onBridge(s) ? paved : lerp(paved, terrainHeight(s, u), blend);

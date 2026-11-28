@@ -2,11 +2,13 @@
 import * as THREE from 'three';
 import { speedOf, type CarState } from '../car/physics';
 import type { CarModel } from '../car/carModel';
+import type { CarEntry, CarLook, Mounted } from '../car/catalog/types';
 import { clamp, damp, smoothstep, wrapAngle } from '../core/math';
-import { BARRIER_SEA, lateralX, roadHeading, toRoadCoords } from '../world/road';
+import { barrierSea, narrow, sceneX } from '../world/lanes';
+import { lateralX, roadHeading, toRoadCoords } from '../world/road';
 import { terrainHeight } from '../world/terrain';
 import { landLimit } from '../car/barriers';
-import { WHEEL_CAMERA, wheelCameraOffset } from './wheelMount';
+import { wheelCameraOffset } from './wheelMount';
 
 export const VIEWS = [
   { id: 'chase', name: 'Chase' },
@@ -25,6 +27,8 @@ export type Headroom = (x: number, z: number) => number;
 export interface CameraRig {
   readonly camera: THREE.PerspectiveCamera;
   view: View;
+  /** The car the cameras are fixed to: its mounts and chase distance. */
+  setCar(entry: CarEntry): void;
   /** Mouse drag in radians. */
   look(yaw: number, pitch: number): void;
   zoom(steps: number): void;
@@ -37,20 +41,10 @@ export interface CameraRig {
   impact(speed: number): void;
 }
 
-interface Mounted {
-  readonly eye: readonly [number, number, number];
-  readonly aim: readonly [number, number, number];
-  readonly fov: number;
-}
-
-/** Positions in the car's own frame: +X right, -Z forward. */
-const MOUNTS: Partial<Record<View, Mounted>> = {
-  cockpit: { eye: [-0.36, 1.02, 0.5], aim: [-0.33, 0.6, -3], fov: 70 },
-  // Ahead of the open bonnet vent, which is only a dark hole from above.
-  hood: { eye: [0, 1.15, -1.34], aim: [0, 0.82, -7], fov: 66 },
-  bumper: { eye: [0, 0.46, -2.5], aim: [0, 0.46, -8], fov: 70 },
-  wheel: { eye: [WHEEL_CAMERA.x, 0.62, 2.25], aim: [0.85, 0.42, -2], fov: 62 },
-};
+/** The views fixed to the car; where each sits comes from the car's look. */
+const MOUNTED = new Set<View>(['cockpit', 'hood', 'bumper', 'wheel']);
+/** The wide chase, relative to the car's own chase distance and height. */
+const FAR = { distance: 10.5 / 5.9, height: 3.1 / 1.72 };
 
 const SHOT_SECONDS = 6.5;
 const SHOTS = ['roadside', 'orbit', 'lead', 'drone', 'tracking', 'sea'] as const;
@@ -77,12 +71,13 @@ export function createCameraRig(aspect: number): CameraRig {
   let kick = 0;
   let lift = 0;
   let clearance: Headroom | undefined;
+  let look: CarLook | null = null;
   const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
   /** Keeps free cameras out of the hillside. */
   const aboveGround = (v: THREE.Vector3, originS: number, clearance: number): void => {
     const { s, u } = toRoadCoords(v.x, v.z - originS);
-    v.y = Math.max(v.y, terrainHeight(s, u) + clearance, 0.8);
+    v.y = Math.max(v.y, terrainHeight(s, narrow(s, u)) + clearance, 0.8);
   };
 
   /** Cranes the free cameras up and over a vehicle instead of through it. */
@@ -136,7 +131,7 @@ export function createCameraRig(aspect: number): CameraRig {
       const facing = Math.cos(relative) >= 0 ? 1 : -1;
       // Where the car's centre line is level with the camera, behind the middle.
       const level = u - mount.eye[2] * Math.sin(relative);
-      const toSea = BARRIER_SEA - level;
+      const toSea = barrierSea(s) - level;
       const toLand = landLimit(s) - level;
       const offset = wheelCameraOffset(wheelSide, facing > 0 ? toSea : -toLand, facing > 0 ? toLand : -toSea);
       wheelSide = offset.side;
@@ -152,7 +147,7 @@ export function createCameraRig(aspect: number): CameraRig {
     if (view === 'wheel') {
       // A car sideways to the road can still swing the lens past a barrier.
       const { s, u } = toRoadCoords(camera.position.x, camera.position.z - originS);
-      const inside = clamp(u, landLimit(s) + 0.15, BARRIER_SEA - 0.15);
+      const inside = clamp(u, landLimit(s) + 0.15, barrierSea(s) - 0.15);
       if (inside !== u) camera.position.x = lateralX(s, inside);
     }
     camera.up.set(0, 1, 0).transformDirection(model.body.matrixWorld);
@@ -170,7 +165,7 @@ export function createCameraRig(aspect: number): CameraRig {
       shotTime = 0;
       roadsideS = here + clamp(speedOf(car) * 2.4, 22, 110);
       const u = shot % 2 ? 6.1 : -7;
-      roadside.set(lateralX(roadsideS, u), terrainHeight(roadsideS, u) + 1.15, -roadsideS);
+      roadside.set(sceneX(roadsideS, u), terrainHeight(roadsideS, u) + 1.15, -roadsideS);
     }
     const p = model.root.position;
     const sin = Math.sin(car.heading);
@@ -178,9 +173,9 @@ export function createCameraRig(aspect: number): CameraRig {
     const place = (forward: number, right: number, up: number): void => {
       eye.set(p.x + sin * forward + cos * right, p.y + up, p.z - cos * forward + sin * right);
     };
-    // A place in road terms: metres ahead of the car and across the road (negative is inland).
+    // A place in road terms: metres ahead of the car and across the narrow road (negative is inland).
     const placeRoad = (ahead: number, u: number, up: number): void => {
-      eye.set(lateralX(here + ahead, u), p.y + up, originS - here - ahead);
+      eye.set(sceneX(here + ahead, u), p.y + up, originS - here - ahead);
     };
     const t = shotTime / SHOT_SECONDS;
     let fov = 45;
@@ -232,6 +227,10 @@ export function createCameraRig(aspect: number): CameraRig {
       shotTime = SHOT_SECONDS;
       wheelSide = 1;
     },
+    setCar(entry) {
+      look = entry.look;
+      settled = false;
+    },
     look(yaw, pitch) {
       orbitYaw = wrapAngle(orbitYaw + yaw);
       orbitPitch = clamp(orbitPitch + pitch, -0.25, 1.1);
@@ -249,10 +248,14 @@ export function createCameraRig(aspect: number): CameraRig {
         orbitYaw = damp(orbitYaw, 0, 2.4, dt);
         orbitPitch = damp(orbitPitch, 0, 2.4, dt);
       }
-      const mount = MOUNTS[view];
+      const { mounts, chase: behind } = look ?? model.look;
+      const mount = MOUNTED.has(view) ? mounts[view as keyof CarLook['mounts']] : undefined;
       if (mount) mounted(car, model, originS, mount);
       else if (view === 'cinema') cinema(car, model, originS, dt);
-      else chase(car, model, originS, dt, view === 'far' ? 10.5 : 5.9, view === 'far' ? 3.1 : 1.72);
+      else {
+        const { distance, height } = behind;
+        chase(car, model, originS, dt, distance * (view === 'far' ? FAR.distance : 1), height * (view === 'far' ? FAR.height : 1));
+      }
       settled = true;
       // A fine high-speed tremor, stronger nearer the road.
       const shake = smoothstep(30, 85, speedOf(car)) * (view === 'cinema' ? 0 : mount ? 0.006 : 0.012);

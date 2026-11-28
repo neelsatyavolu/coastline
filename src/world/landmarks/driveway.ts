@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { smoothstep } from '../../core/math';
 import { CHUNK_LENGTH, type Lod } from '../chunkTypes';
-import { lateralX, roadSurfaceOffset, roadY } from '../road';
+import { sceneX } from '../lanes';
+import { roadSurfaceOffset, roadY } from '../road';
 import { createMeshGround, gridIndex } from '../terrainMesh';
 import { SHOULDER } from '../terrain';
 import type { Driveway } from './placement';
@@ -56,7 +57,7 @@ export function drivewayGeometry(
       const edge = j === 0 || j === COLUMNS.length - 1;
       // It dips beneath the yard's gravel rather than lying across it.
       const lift = 0.09 - 0.052 * smoothstep(0.62, 0.9, t);
-      position.set([lateralX(at, u), base + (edge ? -0.05 : lift - spent * 0.03), -(at - s0)], v * 3);
+      position.set([sceneX(at, u), base + (edge ? -0.05 : lift - spent * 0.03), -(at - s0)], v * 3);
       // The track loses itself in the yard it leads to, and its very end thins
       // away into the soil so that no ruled edge shows.
       const arrived = smoothstep(0.55, reach - 0.08, t);

@@ -4,6 +4,7 @@ import type { ChunkContent, Feature } from '../game/feature';
 import { CHUNK_LENGTH, type ChunkData, type Lod, type MeshData, type WorkerRequest } from './chunkTypes';
 import type { WorldMaterials } from './materials';
 import type { Props, ScatterObject } from './props';
+import { ROAD_DATA_SIZE } from './terrainMesh';
 
 const BEHIND = 3;
 const NEAR_AHEAD = 7;
@@ -104,7 +105,7 @@ export function createWorld(
       holder.add(object);
     };
     mesh(data.terrain, materials.terrain, ['splat', 4]);
-    mesh(data.road, materials.road, ['shade', 1]);
+    mesh(data.road, materials.road, ['shade', ROAD_DATA_SIZE]);
     mesh(data.foam, materials.foam);
     mesh(data.steel, materials.steel, undefined, true);
     mesh(data.timber, materials.timber, ['mark', 2], true);

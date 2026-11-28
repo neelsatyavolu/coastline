@@ -1,7 +1,9 @@
 /** How one driver moves: car following, bends, keeping to the lane and recovery. */
 import { landLimit } from '../../car/barriers';
 import { clamp, damp, wrapAngle } from '../../core/math';
-import { BARRIER_SEA, roadCurvature } from '../../world/road';
+import { bendNear, safeSpeed } from '../../world/bends';
+import { barrierSea } from '../../world/lanes';
+import { roadCurvature } from '../../world/road';
 import { specOf } from '../specs';
 import {
   LANE, halfLength, halfWidth, perMetre, pulledOver, reachAcross, reachAlong, type Player, type Vehicle,
@@ -57,6 +59,8 @@ export function bendSpeed(car: Vehicle): number {
     const bend = Math.abs(roadCurvature(car.s + car.dir * ahead));
     limit = Math.min(limit, Math.sqrt(cornering / Math.max(bend, 0.0004) + ahead * 3.5));
   }
+  // Sharp bends are slowed for from further off, at a comfortable rate.
+  if (bendNear(car.s, 400)) limit = Math.min(limit, safeSpeed(car.s, car.dir, COMFORT_BRAKE));
   return limit;
 }
 
@@ -120,7 +124,7 @@ function alongside(
 /** Holds a vehicle, however it is turned, between the barriers. */
 export function keepInside(car: Vehicle): Vehicle {
   const reach = reachAcross(car);
-  const u = clamp(car.u, landLimit(car.s) + reach, BARRIER_SEA - reach);
+  const u = clamp(car.u, landLimit(car.s) + reach, barrierSea(car.s) - reach);
   if (u === car.u) return car;
   // Bounce off only if it was still heading into the rail.
   return { ...car, u, vu: (car.u - u) * car.vu > 0 ? car.vu * -0.25 : car.vu };

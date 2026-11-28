@@ -4,7 +4,8 @@
  */
 import { lerp, smoothstep } from '../../core/math';
 import { fbm2, noise2, ridged2 } from '../../core/noise';
-import { lateralX, roadY } from '../road';
+import { sceneX } from '../lanes';
+import { roadY } from '../road';
 import { shoreline } from '../terrainMesh';
 import { SHOULDER, coastShape, terrainHeight } from '../terrain';
 
@@ -96,7 +97,7 @@ export function* ridgeSteps(base: number): Generator<void, RidgeData> {
     const y = j === 0 ? terrainHeight(s, u) - 30 : roadY(s) + ridgeHeight(s, u);
     const woods = smoothstep(-0.1, 0.35, fbm2(s / 330, u / 260, 3, 101));
     const bare = smoothstep(190, 420, y + noise2(s / 150, u / 150, 102) * 90);
-    return [lateralX(s, u), y, -(s - base), blend(blend(MEADOW, FOREST, woods), STONE, bare)];
+    return [sceneX(s, u), y, -(s - base), blend(blend(MEADOW, FOREST, woods), STONE, bare)];
   });
   // Coast ahead of the last chunk: ridge edge down to the water.
   const reach = [-1330, -800, -420, -190, -60, 0];
@@ -109,7 +110,7 @@ export function* ridgeSteps(base: number): Generator<void, RidgeData> {
       const foot = j === reach.length + 1;
       const y = foot ? -1.5 : Math.min(...SPREAD.map((ds) => terrainHeight(s + ds, u))) - 6;
       const woods = smoothstep(0, 0.4, fbm2(s / 210, u / 160, 3, 103));
-      return [lateralX(s, u), y, -(s - base), j >= reach.length ? STONE : blend(MEADOW, FOREST, woods)];
+      return [sceneX(s, u), y, -(s - base), j >= reach.length ? STONE : blend(MEADOW, FOREST, woods)];
     };
   });
   return {

@@ -6,7 +6,7 @@ import { grazeShift } from '../src/world/landmarks/material';
 import { drivewayFor, trackDistance } from '../src/world/landmarks/placement';
 import { grazersIn } from '../src/world/landmarks/roadside/pasture';
 import { POLE_U, polesBetween, signsBetween } from '../src/world/landmarks/roadside/schedule';
-import { toRoadCoords } from '../src/world/road';
+import { sceneCoords } from '../src/world/lanes';
 import { siteInCell, sitesBetween } from '../src/world/sites';
 
 describe('driveways and stock', () => {
@@ -32,7 +32,8 @@ describe('driveways and stock', () => {
       const grazers = grazersIn(index);
       const sites = sitesBetween(index * CHUNK_LENGTH - 60, (index + 1) * CHUNK_LENGTH + 60);
       for (const rock of rocksForChunk(index, 0)) {
-        const { s, u } = toRoadCoords(rock.matrix[12]!, rock.matrix[14]!);
+        // Driveways and grazers are placed in narrow-road offsets.
+        const { s, u } = sceneCoords(rock.matrix[12]!, rock.matrix[14]!);
         const reach = (Math.abs(rock.matrix[0]!) + Math.abs(rock.matrix[8]!)) / 2;
         if (reach > 4) continue;
         for (const site of sites) {

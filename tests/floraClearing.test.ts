@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BLADE_STRIDE, TILE_LENGTH, buildGrassTile } from '../src/world/flora/grassTile';
 import { treeShape } from '../src/world/flora/treeShape';
 import { drivewayFor, onTrack } from '../src/world/landmarks/placement';
-import { toRoadCoords } from '../src/world/road';
+import { sceneCoords } from '../src/world/lanes';
 import { sitesBetween } from '../src/world/sites';
 
 const SUN = [0.6, 0.25, -0.75] as const;
@@ -22,7 +22,7 @@ describe('driveways', () => {
         const { data } = buildGrassTile(tile, SUN);
         for (let i = 0; i < data.length; i += BLADE_STRIDE) {
           const s = tile * TILE_LENGTH - data[i + 2]!;
-          const { u } = toRoadCoords(data[i]!, -s);
+          const { u } = sceneCoords(data[i]!, -s);
           expect(onTrack(track, s, u, 1.9)).toBe(false);
           nearby++;
         }

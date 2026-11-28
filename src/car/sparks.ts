@@ -1,9 +1,10 @@
 /** Sparks thrown from wherever the bodywork is being hit or dragged. */
 import * as THREE from 'three';
-import { BARRIER_SEA, roadHeading, toRoadCoords } from '../world/road';
-import { landLimit } from './barriers';
+import { barrierSea } from '../world/lanes';
+import { roadHeading } from '../world/road';
+import { boxCoords, landLimit, reachAcross } from './barriers';
+import { bodyAhead, type CarSpec } from './catalog/types';
 import type { CarState } from './physics';
-import { SPEC } from './spec';
 
 const COUNT = 320;
 
@@ -18,18 +19,21 @@ export interface ContactSide {
  * nose when the hit slowed the car and the tail when it shoved it on.
  */
 export function contactOffset(
-  car: Pick<CarState, 'x' | 'z' | 'heading' | 'vf'>, previousVf: number, out: ContactSide = { x: 0, z: 0 },
+  spec: CarSpec, car: Pick<CarState, 'x' | 'z' | 'heading' | 'vf'>, previousVf: number,
+  out: ContactSide = { x: 0, z: 0 },
 ): ContactSide {
-  const { s, u } = toRoadCoords(car.x, car.z);
+  const { s, u } = boxCoords(spec, car.x, car.z, car.heading);
   const road = roadHeading(s);
   const relative = car.heading - road;
-  const extent = SPEC.halfWidth * Math.abs(Math.cos(relative)) + SPEC.halfLength * Math.abs(Math.sin(relative));
-  const side = u + extent > BARRIER_SEA - 0.3 ? 1 : u - extent < landLimit(s) + 0.3 ? -1 : 0;
+  const extent = reachAcross(spec, relative);
+  const side = u + extent > barrierSea(s) - 0.3 ? 1 : u - extent < landLimit(s) + 0.3 ? -1 : 0;
+  // The middle of the body, ahead of the centre of mass on some cars.
+  const ahead = bodyAhead(spec);
   if (side !== 0) {
-    out.x = Math.cos(road) * side * SPEC.halfWidth;
-    out.z = Math.sin(road) * side * SPEC.halfWidth;
+    out.x = Math.cos(road) * side * spec.halfWidth + Math.sin(car.heading) * ahead;
+    out.z = Math.sin(road) * side * spec.halfWidth - Math.cos(car.heading) * ahead;
   } else {
-    const end = car.vf <= previousVf ? SPEC.halfLength : -SPEC.halfLength;
+    const end = (car.vf <= previousVf ? spec.halfLength : -spec.halfLength) + ahead;
     out.x = Math.sin(car.heading) * end;
     out.z = -Math.cos(car.heading) * end;
   }

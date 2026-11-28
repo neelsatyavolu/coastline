@@ -43,7 +43,8 @@ and `?stats` for frame rate, render scale, draw calls, triangles and distance.
 
 ## Controls
 
-Driving needs a keyboard. On a touch screen you can watch the car drive itself.
+Driving needs a keyboard or a gamepad. On a touch screen you can watch the car
+drive itself.
 
 | Key | Action |
 |---|---|
@@ -60,6 +61,14 @@ Driving needs a keyboard. On a touch screen you can watch the car drive itself.
 | F | Full screen |
 | Esc | Pause and settings |
 | Mouse drag, wheel | Look around, zoom |
+
+A gamepad in the browser's standard mapping works alongside the keys: left stick
+to steer, triggers for the pedals, A handbrake, bumpers to shift (manual
+gearbox), Y camera, X back onto the road, Start for the pause sheet. Press Drive
+with the mouse or keyboard first. A held driving key overrides the pad.
+
+The strip at the left shows the next 600 m of road with its lanes and traffic,
+and the cockpit and bonnet views have a rear-view mirror.
 
 The pause sheet sets driving help, gearbox, traffic, units, graphics and sound.
 Settings are saved in the browser. A self-driving car that gets stuck is put
@@ -93,28 +102,39 @@ build. Run them from the project root.
 | `blender -b -P scripts/assets/render-foliage.py` | Plant cards (run after `vegetation.mjs`) | Yes |
 | `node scripts/assets/pack-foliage.mjs` | Foliage atlas (run after the render) | No |
 | `node scripts/assets/traffic.mjs` | Traffic vehicles, wheels, plates and shadows | Yes |
-| `node scripts/assets/optimize-car.mjs assets-raw/car/amg-gt3.glb` | The player's car | No |
+| `node scripts/assets/optimize-car.mjs <id>` | One player car, e.g. `gt3` | No |
 
 `traffic.mjs` looks for Blender in `/opt/homebrew/bin` and `/Applications`; set
-`BLENDER` to use another one. The player's car is not downloaded for you: get it
-from Sketchfab (link below) and save it as `assets-raw/car/amg-gt3.glb`.
-`scripts/dev` holds two helpers for inspecting car models.
+`BLENDER` to use another one. The player cars are not downloaded for you: get each
+from Sketchfab (links below) and save it as `assets-raw/cars/<id>.glb`.
+`scripts/dev` holds helpers for inspecting car models.
 
 ## Credits and licences
 
-### Player car
+### Player cars
 
-["Mercedes-AMG GT3 Red Bull Racing"](https://sketchfab.com/3d-models/mercedes-amg-gt3-red-bull-racing-035f061cb6624effbc483d5f9b5ecaba)
-by VTX on Sketchfab, licensed
-[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
-Changes: regrouped into moving parts, simplified and recompressed
-(`public/assets/models/car.glb`).
+All ten are from Sketchfab. Each was regrouped into moving parts, simplified and
+recompressed by `scripts/assets/optimize-car.mjs` (`public/assets/models/cars/<id>.glb`),
+and some were repainted or given a live dash display.
 
-Because of this licence the project must stay **non-commercial**, the credit must
-stay with it, and the adapted model is shared under the same licence. Remove or
-replace the car before any commercial use. Mercedes-Benz, AMG, Red Bull and the
-sponsor marks on the livery belong to their owners; the model's licence grants no
-rights to them.
+| Car | Model | Author | Licence |
+|---|---|---|---|
+| AMG GT3 | ["Mercedes-AMG GT3 Red Bull Racing"](https://sketchfab.com/3d-models/mercedes-amg-gt3-red-bull-racing-035f061cb6624effbc483d5f9b5ecaba) | VTX | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
+| Aston Martin Vanquish | ["2025 Aston Martin Vanquish Volante"](https://sketchfab.com/3d-models/2025-aston-martin-vanquish-volante-70c5e0ed32534fd7a7e55e25de5bd1ff) | SIU Car Garage | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) |
+| Lotus Emira | ["2022 Lotus Emira V6"](https://sketchfab.com/3d-models/2022-lotus-emira-v6-cea1fdedebca461dabba65d3df809d9e) | Ddiaz Design | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
+| Porsche Taycan | ["Porshe Taycan"](https://sketchfab.com/3d-models/porshe-taycan-c6004141452e4d3ab048bf0fee52666d) | Mikhail Hamanovich | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| McLaren P1 | ["Mclaren P1 | www.vecarz.com"](https://sketchfab.com/3d-models/mclaren-p1-wwwvecarzcom-adae2edc721e4ce7b31c1d06a581e30a) | vecarz | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| McLaren 765LT | ["2022 McLaren 765LT"](https://sketchfab.com/3d-models/2022-mclaren-765lt-7c1940823fe94e05b7ced7de8ff9fe48) | Ddiaz Design | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
+| McLaren W1 | ["2025 McLaren W1"](https://sketchfab.com/3d-models/2025-mclaren-w1-519ee6f9089b4d548cd4384ef159f62e) | Ddiaz Design | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
+| Rimac Nevera R | ["Rimac Nevera R 2025 | www.vecarz.com"](https://sketchfab.com/3d-models/rimac-nevera-r-2025-wwwvecarzcom-d408d2db07f7432c9e7538406298e712) | vecarz | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
+| Koenigsegg One:1 | ["Koenigsegg One Pro"](https://sketchfab.com/3d-models/koenigsegg-one-pro-26d50f742f3241f5a36081d93205c764) | Allay Design | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Koenigsegg Jesko | ["2020 Koenigsegg Jesko"](https://sketchfab.com/3d-models/2020-koenigsegg-jesko-c657f51fb0db43e38fea172dfa385287) | Ddiaz Design | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+
+Because several of these licences are non-commercial (NC) and some are share-alike
+(SA), the project must stay **non-commercial**, the credits must stay with it, and the
+adapted SA models are shared under the same licence. Remove or replace those cars
+before any commercial use. The makers' names, badges and the sponsor marks on the GT3's
+livery belong to their owners; the models' licences grant no rights to them.
 
 ### Traffic
 

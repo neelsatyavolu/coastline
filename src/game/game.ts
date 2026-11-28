@@ -1,16 +1,18 @@
 /** The frame loop: input, physics, world, cameras, sound, dials and drawing. */
 import * as THREE from 'three';
 import { startAudio, type Audio } from '../audio/audio';
+import { createMirror } from '../camera/mirror';
 import { createCameraRig, VIEWS } from '../camera/rig';
 import { speedOf } from '../car/physics';
-import { SPEC } from '../car/spec';
 import { createInput, type Action } from '../core/input';
 import { savePreferences, staysMuted, type Preferences } from '../core/settings';
 import { createPost } from '../render/post';
 import { PROFILES, basePixelRatio, createGovernor } from '../render/quality';
+import { createBendCallout } from '../ui/bendCallout';
 import { createHud, element, speedIn } from '../ui/hud';
 import type { Menu } from '../ui/menu';
-import { toRoadCoords } from '../world/road';
+import { createMinimap } from '../ui/minimap';
+import { roadHeading, toRoadCoords } from '../world/road';
 import { cutHeight, onBridge } from '../world/terrain';
 import { sunVisibility } from '../world/sunShadow';
 import { createSimulation } from './simulation';
@@ -31,9 +33,14 @@ export function createGame(
   setFarAhead: (value: number) => void, startMuted = false,
 ): Game {
   const hud = createHud();
+  const bendCallout = createBendCallout(element('hud'));
+  const minimap = createMinimap(element('hud'));
   const post = createPost(renderer);
+  const mirror = createMirror(renderer, stage, element('hud'));
   const rig = createCameraRig(innerWidth / innerHeight);
-  const simulation = createSimulation(60, stage.features);
+  rig.setCar(stage.entry);
+  const simulation = createSimulation(60, stage.features, stage.events);
+  const { spec } = stage.entry;
   const stats = new URLSearchParams(location.search).has('stats') ? element('stats') : null;
   let preferences = initial;
   let governor = createGovernor(PROFILES[preferences.quality]);
@@ -55,7 +62,7 @@ export function createGame(
     for (const feature of stage.features) high = Math.max(high, feature.headroom?.(x, z) ?? 0);
     return high;
   };
-  if (import.meta.env.DEV) Object.assign((window as { coastline?: object }).coastline ?? {}, { simulation, rig });
+  if (import.meta.env.DEV) Object.assign((window as { coastline?: object }).coastline ?? {}, { simulation, rig, mirror });
 
   const resize = (): void => {
     const ratio = basePixelRatio(innerWidth, innerHeight, devicePixelRatio);
@@ -135,11 +142,12 @@ export function createGame(
 
   const step_ = (dt: number): void => {
     frame++;
+    // Read first: the gamepad's Start button may pause or resume during this call.
+    const controls = input.read();
     const running = phase !== 'paused';
     const step = running ? dt : 0;
     time += step;
 
-    const controls = input.read();
     if (phase === 'driving' && auto && (controls.steer || controls.throttle || controls.brake || controls.handbrake)) {
       auto = false;
       // The director's cuts are no view to steer from.
@@ -147,12 +155,14 @@ export function createGame(
       hud.announce('You have the wheel');
     }
     const events = running
-      ? simulation.advance(step, controls, preferences, auto)
+      ? simulation.advance(step, controls, { ...preferences, spec }, auto)
       : { shifts: [], impact: 0 };
+    // Held back while paused, so nothing is scored or chased on a still frame.
+    const happened = running ? stage.events.drain() : [];
     const car = simulation.view;
     const telemetry = simulation.telemetry;
     const speed = speedOf(car);
-    const { s } = toRoadCoords(car.x, car.z);
+    const { s, u } = toRoadCoords(car.x, car.z);
 
     const origin = Math.floor(Math.max(0, s) / ORIGIN_STEP) * ORIGIN_STEP;
     if (origin !== originS) {
@@ -166,8 +176,8 @@ export function createGame(
         stage.sky.sunDirection.x, stage.sky.sunDirection.y, stage.sky.sunDirection.z,
       ]);
     }
-    const gear = car.drivetrain.gear < 0 ? 'R' : speed < 0.4 && car.drivetrain.rpm < SPEC.idleRpm + 100 ? 'N' : String(car.drivetrain.gear);
-    const revs = car.drivetrain.rpm / SPEC.redlineRpm;
+    const gear = car.drivetrain.gear < 0 ? 'R' : speed < 0.4 && car.drivetrain.rpm < spec.idleRpm + 100 ? 'N' : String(car.drivetrain.gear);
+    const revs = car.drivetrain.rpm / spec.redlineRpm;
     stage.car.update(car, originS, step, {
       sunVisibility: shade,
       offroad: telemetry.offroad,
@@ -178,7 +188,7 @@ export function createGame(
     const renderHeight = Math.round(renderer.domElement.height * governor.scale);
     stage.effects.update(step, {
       contacts: stage.car.rearContacts, slip: telemetry.slip, offroad: telemetry.offroad, speed, velocity,
-      car, position: stage.car.root.position, impact: events.impact, scrape: running ? telemetry.scrape : 0, renderHeight,
+      car, spec, position: stage.car.root.position, impact: events.impact, scrape: running ? telemetry.scrape : 0, renderHeight,
     });
     stage.car.setCockpitView(rig.view === 'cockpit');
     if (events.recovered) {
@@ -190,14 +200,15 @@ export function createGame(
       hud.jolt(events.impact);
     }
     rig.update(car, stage.car, originS, dt, headroom);
+    const rear = mirror.aim(rig.view);
     stage.aimSun(stage.car.root.position);
     stage.ocean.update(time, rig.camera);
     stage.props.time.value = time;
     stage.materials.foam.uniforms.uTime!.value = time;
     for (const feature of stage.features) {
       feature.update?.({
-        time, dt: step, carS: s, originS, camera: rig.camera, car, speed, view: rig.view,
-        quality: preferences.quality, traffic: preferences.traffic, audio, renderHeight,
+        time, dt: step, carS: s, originS, camera: rig.camera, mirror: rear, car, speed, view: rig.view,
+        quality: preferences.quality, traffic: preferences.traffic, audio, renderHeight, happened, selfDriving: auto,
       });
     }
 
@@ -211,7 +222,7 @@ export function createGame(
         rpm: car.drivetrain.rpm, load: telemetry.load, speed, slip: telemetry.slip,
         offroad: telemetry.offroad, scrape: telemetry.scrape, rumble: telemetry.rumble,
         interior: rig.view === 'cockpit' ? 1 : rig.view === 'hood' ? 0.25 : 0,
-        seaPan: -facing.z, redline: SPEC.redlineRpm,
+        seaPan: -facing.z, redline: spec.redlineRpm,
       });
     }
 
@@ -219,6 +230,13 @@ export function createGame(
       speed, distance: phase === 'title' ? 0 : simulation.distance - setOff, gear, revs, units: preferences.units,
       flag: auto ? 'Self-driving' : preferences.assist === 'off' ? 'Help off' : '',
     });
+
+    // Sharp bend warnings are for traffic going up the road.
+    const forward = Math.cos(car.heading - roadHeading(s)) > 0;
+    bendCallout.update(s, speed, forward, preferences.units);
+    if (minimap.due(dt)) {
+      minimap.draw({ s, u, forward }, stage.features.flatMap((feature) => feature.mapMarkers?.() ?? []));
+    }
 
     // Nothing but the picture while the director has the camera and the wheel.
     hud.quiet = auto && rig.view === 'cinema';
@@ -228,6 +246,8 @@ export function createGame(
     post.render(stage.scene, rig.camera, {
       blur: THREE.MathUtils.smoothstep(speed, 25, 85) * 0.05 * blurView, time, shafts: rig.view === 'cockpit' ? 0.22 : 1,
     });
+    // Like the dials, the mirror steps back while the menu is open.
+    if (running) mirror.render(step, time);
 
     if (stats && frame % 20 === 0) {
       const info = renderer.info.render;
@@ -276,6 +296,7 @@ export function createGame(
     const info = renderer.info.render;
     const result = {
       s, view, medianMs: +times[times.length >> 1]!.toFixed(2), p95Ms: +times[Math.floor(times.length * 0.95)]!.toFixed(2),
+      p999Ms: +times[Math.floor(times.length * 0.999)]!.toFixed(2),
       calls: info.calls, triangles: info.triangles,
       size: `${renderer.domElement.width}x${renderer.domElement.height}`, scale: +governor.scale.toFixed(2),
     };

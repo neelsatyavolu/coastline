@@ -2,11 +2,13 @@
  * What stands beside the road and where: pure functions of distance, shared by
  * the chunk worker and the drawing code.
  */
-import { clamp } from '../../../core/math';
 import { hash } from '../../../core/noise';
+import { advisorySpeed, bendsBetween, type Bend } from '../../bends';
 import { roadCurvature } from '../../road';
 import { sitesBetween, siteInCell, type Site } from '../../sites';
 import { bridgeInCell, cutHeight, onBridge } from '../../terrain';
+import { townWeight } from '../../towns';
+import { tunnelCover } from '../../tunnels';
 import { drivewayFor, trackDistance } from '../placement';
 
 const WALL_CELL = 430;
@@ -23,7 +25,7 @@ const nearVista = (s: number): boolean => {
 
 /** Stretches where a mortared stone parapet replaces the seaward steel rail. */
 export function stoneWallAt(s: number): boolean {
-  if (s < 0 || onBridge(s)) return false;
+  if (s < 0 || onBridge(s) || tunnelCover(s) > 0 || townWeight(s) > 0) return false;
   if (nearVista(s)) return true;
   const cell = Math.floor(s / WALL_CELL);
   if (hash(cell, 931) > 0.4) return false;
@@ -41,10 +43,10 @@ export const wallCovers = (s: number): boolean =>
   stoneWallAt((Math.floor(s / WALL_LENGTH) + 0.5) * WALL_LENGTH);
 
 /** True where the steel rail runs: it butts against the parapet's end piers. */
-export const railedAt = (s: number): boolean => !onBridge(s) && !wallCovers(s)
+export const railedAt = (s: number): boolean => !onBridge(s) && tunnelCover(s) === 0 && townWeight(s) === 0 && !wallCovers(s)
   && !wallCovers(s - WALL_PIER_REACH) && !wallCovers(s + WALL_PIER_REACH);
 
-const standable = (s: number): boolean => !onBridge(s) && cutHeight(s) < 1;
+const standable = (s: number): boolean => !onBridge(s) && cutHeight(s) < 1 && townWeight(s) === 0;
 
 const inDriveway = (s: number): boolean => sitesBetween(s - 60, s + 60).some((site) => {
   const track = drivewayFor(site);
@@ -74,7 +76,7 @@ export function polesBetween(from: number, to: number): number[] {
   return out;
 }
 
-export type Warning = 'curveLeft' | 'curveRight' | 'reverseLeft' | 'reverseRight' | 'deer' | 'rocks';
+export type Warning = 'curveLeft' | 'curveRight' | 'reverseLeft' | 'reverseRight' | 'windingLeft' | 'windingRight' | 'deer' | 'rocks';
 export type PlaceName = 'vistaAhead' | 'vista' | 'lighthouse' | 'ranch' | 'chapel' | 'camp';
 
 /** How many names a place of this kind rotates through. */
@@ -94,6 +96,8 @@ export type Face =
   | { readonly kind: 'limit'; readonly mph: number }
   | { readonly kind: 'warning'; readonly warning: Warning }
   | { readonly kind: 'advisory'; readonly mph: number }
+  /** The plate under a warning saying how far off it is. */
+  | { readonly kind: 'distance'; readonly feet: number }
   | { readonly kind: 'chevron'; readonly right: boolean }
   | { readonly kind: 'mile'; readonly miles: number }
   | { readonly kind: 'place'; readonly place: PlaceName; readonly variant: number }
@@ -105,6 +109,8 @@ export interface Sign {
   /** True when it faces traffic travelling towards greater `s`. */
   readonly forward: boolean;
   readonly face: Face;
+  /** Warns of a sharp bend: no other sign crowds it out. */
+  readonly urgent?: true;
 }
 
 export const BRIDGE_NAMES = ['Alder', 'Tanbark', 'Heron', 'Soberanes Spring', 'Foghorn', 'Madrone', 'Otter Cove', 'Quail Hollow'] as const;
@@ -132,26 +138,44 @@ export function curveStartsAt(s: number): boolean {
   return true;
 }
 
-/** Comfortable speed round the tightest part of the bend starting at `s`, in mph. */
-export function advisorySpeed(s: number): number {
-  let tightest = 0;
-  for (let d = 0; d <= 90; d += 6) tightest = Math.max(tightest, Math.abs(roadCurvature(s + d)));
-  const mph = Math.sqrt(2.1 / Math.max(tightest, 1e-4)) * 2.237;
-  return clamp(Math.round(mph / 5) * 5, 20, 45);
-}
+export { advisorySpeed };
 
 function curveSigns(from: number, to: number, out: Sign[]): void {
   const first = Math.ceil((from + CURVE_LEAD) / SCAN) * SCAN;
   for (let start = first; start < to + CURVE_LEAD; start += SCAN) {
     if (!curveStartsAt(start)) continue;
     const s = start - CURVE_LEAD;
-    if (s < 60 || onBridge(s)) continue;
+    if (s < 60 || onBridge(s) || nearSharpBend(start)) continue;
     const right = bend(start) > 0;
     let reverse = false;
     for (let d = 40; d <= 130; d += SCAN) reverse ||= bend(start + d) === -bend(start);
     const warning: Warning = reverse ? (right ? 'reverseRight' : 'reverseLeft') : right ? 'curveRight' : 'curveLeft';
     out.push({ s, u: SEAWARD, forward: true, face: { kind: 'warning', warning } });
     out.push({ s, u: SEAWARD, forward: true, face: { kind: 'advisory', mph: advisorySpeed(start) } });
+  }
+}
+
+/** The sharp bend sections near `s`; their own signs replace the usual curve warnings. */
+const sharpBendsNear = (s: number): readonly Bend[] => bendsBetween(s - 400, s + BEND_SIGN_LEAD + 30);
+const nearSharpBend = (s: number): boolean =>
+  sharpBendsNear(s).some((bend) => s > bend.start - BEND_SIGN_LEAD - 20 && s < bend.end + 20);
+
+/** Where the "sharp bends" sign and its distance plate stand before a section. */
+export const BEND_SIGN_LEAD = 250;
+/** 250 m, as the plate says it. */
+const BEND_SIGN_FEET = 800;
+
+/** "Sharp bends 800 ft" well ahead, then the reverse-curve warning and advisory speed. */
+function bendSigns(from: number, to: number, out: Sign[]): void {
+  for (const bend of bendsBetween(from - 10, to + BEND_SIGN_LEAD + 10)) {
+    const ahead = bend.start - BEND_SIGN_LEAD;
+    const winding: Warning = bend.entry > 0 ? 'windingRight' : 'windingLeft';
+    out.push({ s: ahead, u: SEAWARD, forward: true, face: { kind: 'warning', warning: winding }, urgent: true });
+    out.push({ s: ahead, u: SEAWARD, forward: true, face: { kind: 'distance', feet: BEND_SIGN_FEET }, urgent: true });
+    const near = bend.start - CURVE_LEAD;
+    const warning: Warning = bend.entry > 0 ? 'reverseRight' : 'reverseLeft';
+    out.push({ s: near, u: SEAWARD, forward: true, face: { kind: 'warning', warning }, urgent: true });
+    out.push({ s: near, u: SEAWARD, forward: true, face: { kind: 'advisory', mph: bend.mph }, urgent: true });
   }
 }
 
@@ -204,9 +228,10 @@ function bridgeSigns(from: number, to: number, out: Sign[]): void {
 const ELBOW_ROOM = 18;
 
 /** Which sign wins the spot; a curve warning and its speed plate share one post. */
-function rank({ face }: Sign): number {
+function rank({ face, urgent }: Sign): number {
+  if (urgent) return 6;
   if (face.kind === 'place' || face.kind === 'bridge') return 5;
-  if (face.kind === 'advisory') return 4;
+  if (face.kind === 'advisory' || face.kind === 'distance') return 4;
   if (face.kind === 'warning') return face.warning === 'deer' || face.warning === 'rocks' ? 2 : 4;
   if (face.kind === 'limit') return 3;
   return face.kind === 'mile' ? 1 : 0;
@@ -215,6 +240,7 @@ function rank({ face }: Sign): number {
 function everySign(from: number, to: number): Sign[] {
   const out: Sign[] = [];
   curveSigns(from, to, out);
+  bendSigns(from, to, out);
   chevrons(from, to, out);
   siteSigns(from, to, out);
   bridgeSigns(from, to, out);
@@ -237,7 +263,7 @@ function everySign(from: number, to: number): Sign[] {
       out.push({ s, u: SEAWARD, forward: true, face: { kind: 'warning', warning: 'rocks' } });
     }
   });
-  return out.filter((sign) => sign.s >= from && sign.s < to && !onBridge(sign.s));
+  return out.filter((sign) => sign.s >= from && sign.s < to && !onBridge(sign.s) && tunnelCover(sign.s) === 0);
 }
 
 export function signsBetween(from: number, to: number): Sign[] {

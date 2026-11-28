@@ -97,6 +97,18 @@ const SHIRTS = [cloth(0xb23a2a), cloth(0x2f5d7c), cloth(0xd8cdb4), cloth(0x39543
 const SKIN = [cloth(0xc58c6a), cloth(0x8a5a3c), cloth(0xe0ab88)];
 const HAIR = [cloth(0x2a1a10), cloth(0x14100e), cloth(0x8a6432)];
 
+/** A torso narrower at the waist, fuller at the chest, a little flatter front to back. */
+function torso(): THREE.BufferGeometry {
+  const profile: ReadonlyArray<readonly [number, number]> = [
+    [0.001, 0], [0.15, 0.02], [0.142, 0.12], [0.138, 0.22], [0.165, 0.34], [0.185, 0.44], [0.178, 0.51], [0.13, 0.57],
+    [0.06, 0.605], [0.001, 0.61],
+  ];
+  const geometry = new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 18);
+  geometry.scale(1, 1, 0.72);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 /** A figure about 1.75 m tall, standing or sitting on something 0.45 m high, facing +Z. */
 export function person(kit: Kit, at: Point, yaw: number, look: number, pose: 'stand' | 'sit' | 'point' = 'stand'): void {
   const shirt = SHIRTS[look % SHIRTS.length]!;
@@ -111,26 +123,32 @@ export function person(kit: Kit, at: Point, yaw: number, look: number, pose: 'st
         const x = side * 0.1;
         const knee: Point = sit ? [x * 1.2, 0.54, 0.42] : [x * 1.15, 0.48, side * 0.03];
         const foot: Point = [x * 1.25, 0.07, sit ? 0.5 : side * 0.07];
-        kit.bar(trousers, [x, hip, 0], knee, 0.09, 8, 0.065);
-        kit.bar(trousers, knee, foot, 0.065, 8, 0.048);
-        kit.ball(S.charcoal, [0.065, 0.05, 0.13], [foot[0], 0.05, foot[2] + 0.05]);
+        kit.bar(trousers, [x, hip, 0], knee, 0.09, 12, 0.065);
+        kit.ball(trousers, [0.066, 0.066, 0.066], knee, undefined, 2);
+        kit.bar(trousers, knee, foot, 0.065, 12, 0.048);
+        kit.ball(S.charcoal, [0.065, 0.05, 0.13], [foot[0], 0.05, foot[2] + 0.05], undefined, 2);
         const shoulder: Point = [side * 0.21, hip + 0.52, 0];
         const raised = pose === 'point' && side > 0;
         const elbow: Point = raised ? [0.34, hip + 0.5, 0.24] : [side * 0.28, hip + 0.24, sit ? 0.12 : -0.01];
         const hand: Point = raised ? [0.4, hip + 0.62, 0.5] : [side * (sit ? 0.14 : 0.28), hip + (sit ? 0.1 : -0.04), sit ? 0.32 : 0.05];
-        kit.ball(shirt, [0.085, 0.085, 0.085], shoulder);
-        kit.bar(shirt, shoulder, elbow, 0.062, 7, 0.048);
-        kit.bar(skin, elbow, hand, 0.042, 7, 0.03);
-        kit.ball(skin, [0.036, 0.05, 0.036], hand);
+        kit.ball(shirt, [0.088, 0.088, 0.088], shoulder, undefined, 2);
+        kit.bar(shirt, shoulder, elbow, 0.062, 10, 0.048);
+        kit.ball(shirt, [0.049, 0.049, 0.049], elbow, undefined, 2);
+        kit.bar(skin, elbow, hand, 0.042, 10, 0.03);
+        kit.ball(skin, [0.036, 0.05, 0.036], hand, undefined, 2);
       }
-      kit.ball(trousers, [0.17, 0.12, 0.12], [0, hip + 0.02, 0]);
+      kit.ball(trousers, [0.17, 0.12, 0.12], [0, hip + 0.02, 0], undefined, 2);
     });
     // Figures are too small to matter in the distance.
     kit.fine(() => {
-      kit.lathe(shirt, [[0.001, 0], [0.15, 0.02], [0.145, 0.2], [0.185, 0.42], [0.17, 0.53], [0.06, 0.6], [0.001, 0.61]], [0, hip + 0.02, 0], 10);
-      kit.post(skin, 0.045, 0.1, [0, hip + 0.6, 0], 8);
-      kit.ball(skin, [0.105, 0.13, 0.115], [0, hip + 0.78, 0.01], undefined, 2);
-      kit.ball(hair, [0.115, 0.105, 0.125], [0, hip + 0.83, -0.015], [-0.25, 0, 0], 2);
+      // Waist, chest and the slope of the shoulders, slightly flattened front to back.
+      kit.group({ at: [0, hip + 0.02, 0] }, () => {
+        kit.add(torso(), shirt);
+      });
+      kit.post(skin, 0.047, 0.11, [0, hip + 0.59, 0], 12);
+      kit.ball(skin, [0.098, 0.125, 0.112], [0, hip + 0.78, 0.01], undefined, 3);
+      kit.ball(skin, [0.03, 0.035, 0.04], [0, hip + 0.76, 0.115], undefined, 2);
+      kit.ball(hair, [0.108, 0.1, 0.12], [0, hip + 0.83, -0.015], [-0.25, 0, 0], 3);
     });
   });
 }

@@ -1,8 +1,9 @@
 /** Keeps the car between the guardrails, scrubbing speed on contact. */
 import { clamp, wrapAngle } from '../core/math';
-import { BARRIER_LAND, BARRIER_SEA, roadHeading, toRoadCoords } from '../world/road';
+import { barrierLand, barrierSea } from '../world/lanes';
+import { roadHeading, toRoadCoords } from '../world/road';
 import { cutHeight } from '../world/terrain';
-import { SPEC } from './spec';
+import { bodyAhead, type CarSpec } from './catalog/types';
 
 /** Closing speed above which contact counts as a hit rather than a lean. */
 const HIT = 0.4;
@@ -32,29 +33,35 @@ export interface BarrierResult {
 }
 
 /** Inland limit: the rail on open ground, or a little further at a rock cut. */
-export const landLimit = (s: number): number => BARRIER_LAND - clamp((cutHeight(s) - 2) / 3, 0, 1) * 0.9;
+export const landLimit = (s: number): number => barrierLand(s) - clamp((cutHeight(s) - 2) / 3, 0, 1) * 0.9;
 
 /** How far the car reaches across the road at `relative` radians to it. */
-const reachAcross = (relative: number): number =>
-  SPEC.halfWidth * Math.abs(Math.cos(relative)) + SPEC.halfLength * Math.abs(Math.sin(relative));
+export const reachAcross = (spec: CarSpec, relative: number): number =>
+  spec.halfWidth * Math.abs(Math.cos(relative)) + spec.halfLength * Math.abs(Math.sin(relative));
+
+/** Where the middle of the collision box is, in road terms. */
+export const boxCoords = (spec: CarSpec, x: number, z: number, heading: number): { s: number; u: number } => {
+  const ahead = bodyAhead(spec);
+  return toRoadCoords(x + Math.sin(heading) * ahead, z - Math.cos(heading) * ahead);
+};
 
 /** The steering direction (-1 or 1) that would push into a barrier being leant on, else 0. */
-export function leaningOn(x: number, z: number, heading: number): -1 | 0 | 1 {
-  const { s, u } = toRoadCoords(x, z);
+export function leaningOn(spec: CarSpec, x: number, z: number, heading: number): -1 | 0 | 1 {
+  const { s, u } = boxCoords(spec, x, z, heading);
   const relative = wrapAngle(heading - roadHeading(s));
-  const extent = reachAcross(relative);
-  const side = u + extent > BARRIER_SEA - LEAN_MARGIN ? 1 : u - extent < landLimit(s) + LEAN_MARGIN ? -1 : 0;
+  const extent = reachAcross(spec, relative);
+  const side = u + extent > barrierSea(s) - LEAN_MARGIN ? 1 : u - extent < landLimit(s) + LEAN_MARGIN ? -1 : 0;
   // Only when running along it: nose-on, either lock may be the way out.
   if (side === 0 || Math.abs(Math.sin(relative)) > 0.5) return 0;
   return Math.abs(relative) > Math.PI / 2 ? (-side as -1 | 1) : side;
 }
 
-export function collideWithBarriers(pose: Pose): BarrierResult {
-  const { s, u } = toRoadCoords(pose.x, pose.z);
+export function collideWithBarriers(spec: CarSpec, pose: Pose): BarrierResult {
+  const { s, u } = boxCoords(spec, pose.x, pose.z, pose.heading);
   const road = roadHeading(s);
   const relative = wrapAngle(pose.heading - road);
-  const extent = reachAcross(relative);
-  const over = u + extent - BARRIER_SEA;
+  const extent = reachAcross(spec, relative);
+  const over = u + extent - barrierSea(s);
   const under = landLimit(s) - (u - extent);
   if (over <= 0 && under <= 0) return { pose, impact: 0, scrape: 0 };
 

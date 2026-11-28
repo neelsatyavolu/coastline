@@ -2,9 +2,10 @@
 import { clamp01, lerp } from '../../core/math';
 import { randomStream } from '../../core/noise';
 import { CHUNK_LENGTH, type Lod } from '../chunkTypes';
-import { lateralX } from '../road';
+import { sceneX } from '../lanes';
 import { SHOULDER, canyonFactor, coastShape, cutHeight, terrainHeight } from '../terrain';
 import { siteInfluence } from '../sites';
+import { cutJut } from '../terrainMesh';
 import { cliffJut, coveFactor } from './coast';
 import { faceAxes, rockInstance, type RockInstance } from './rockInstance';
 import type { RockId } from './rockShapes';
@@ -68,7 +69,7 @@ function lay(
 export function seaFacePoint(s: number, t: number): Point {
   const { bluff, cliff } = coastShape(s);
   const u = SHOULDER + bluff + cliff * t;
-  return [lateralX(s, u) + cliffJut(s, t), terrainHeight(s, u), -s];
+  return [sceneX(s, u) + cliffJut(s, t), terrainHeight(s, u), -s];
 }
 
 /** The band of the cliff, as shares of the way down, that its foot pieces cover. */
@@ -114,9 +115,9 @@ export function seaCliffRocks(index: number, lod: Lod): RockInstance[] {
 }
 
 /** A point on the inland cut, `d` metres beyond the shoulder. */
-function cutPoint(s: number, d: number): Point {
+export function cutPoint(s: number, d: number): Point {
   const u = -(SHOULDER + d);
-  return [lateralX(s, u), terrainHeight(s, u), -s];
+  return [sceneX(s, u) + cutJut(s, d), terrainHeight(s, u), -s];
 }
 
 /**

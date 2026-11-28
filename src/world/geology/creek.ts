@@ -4,7 +4,8 @@
  */
 import { clamp01, lerp, smoothstep } from '../../core/math';
 import { noise1 } from '../../core/noise';
-import { BARRIER_SEA, lateralX } from '../road';
+import { sceneX } from '../lanes';
+import { BARRIER_SEA } from '../road';
 import { siteInfluence } from '../sites';
 import { createMeshGround, createMeshX, meshJut, shoreline } from '../terrainMesh';
 import { SHOULDER, canyonFactor, coastShape } from '../terrain';
@@ -74,7 +75,7 @@ function ribbon(course: Course, s0: number): CreekData {
   const columns = spring ? SPRING_COLUMNS : COLUMNS;
   const drawnX = spring ? createMeshX(s0) : null;
   const across = (s: number, u: number): number =>
-    (drawnX ? drawnX(s, u) : lateralX(s, u) + meshJut(s, u)) + course.proud;
+    (drawnX ? drawnX(s, u) : sceneX(s, u) + meshJut(s, u)) + course.proud;
   let along = 0;
   let wasFalling = false;
   rows.forEach((row, i) => {

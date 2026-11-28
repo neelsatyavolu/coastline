@@ -4,6 +4,7 @@ import { noise2 } from '../../core/noise';
 import type { ScatterKind } from '../chunkTypes';
 import type { Rule } from '../scatter';
 import { SHOULDER, canyonFactor, coastShape, cutHeight } from '../terrain';
+import { tunnelCover } from '../tunnels';
 import { CANYON_FLOOR, canyonGround, creekDistance, gully, onCutFace } from './habitat';
 
 interface Plant {
@@ -52,6 +53,7 @@ function ground(kind: ScatterKind, near: number, plant: Plant): Rule {
       if (canyonFactor(s) > 0.15) return null;
       // Rock cuts stay bare: flat cards on a steep face look stuck on.
       if (inland && onCutFace(s, d)) return null;
+      if (d < 5 && tunnelCover(s) > (inland ? 0.98 : 0)) return null;
       if (random() >= plant.habitat(s, u)) return null;
       // Plants swell towards the middle of their patch.
       const height = lerp(plant.height[0], plant.height[1], Math.pow(random(), 1.4));
