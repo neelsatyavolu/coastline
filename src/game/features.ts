@@ -8,6 +8,7 @@ import { createAir } from '../world/air/air';
 import { createTunnels } from '../world/tunnel/feature';
 import { createPlaces } from '../world/places/feature';
 import { createTrafficFeature } from '../traffic/feature';
+import { createScoringFeature } from '../challenges/feature';
 import type { FeatureFactory } from './feature';
 
 export const FEATURES: readonly FeatureFactory[] = [
@@ -22,4 +23,5 @@ export const FEATURES: readonly FeatureFactory[] = [
   createPlaces,
   createAir,
   createTrafficFeature,
+  createScoringFeature,
 ];

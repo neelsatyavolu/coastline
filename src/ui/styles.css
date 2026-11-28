@@ -162,8 +162,23 @@ body:has(#pause:not([hidden])) :is(#hud, .rear-mirror) { visibility: hidden; }
   border: 3px solid var(--sea); border-radius: 6px;
 }
 
+/* Awards, achievements and the race, in one column below where the mirror hangs. */
+.challenges {
+  position: absolute; left: 50%; top: calc(var(--edge) + var(--mirror) / 4 + 24px); transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 12px;
+  width: min(300px, calc(100% - 2 * var(--edge))); text-align: center; line-height: 1.2;
+}
+.popups { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.popup { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; column-gap: 8px; }
+.popup strong { font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--line); }
+.popup span { font-size: 18px; font-weight: 500; }
+.popup.achievement, .popup.note { padding: 4px 12px; background: rgb(7 19 24 / 80%); border-radius: 6px; text-shadow: none; }
+.popup:is(.achievement, .note) strong { font-size: 18px; }
+.popup:is(.achievement, .note) span:empty { display: none; }
+.popup-total { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
 /* Watching the director's cut: only the way out stays on screen. */
-#hud.quiet :is(.postmile, .cluster, .bend-callout, .minimap) { visibility: hidden; }
+#hud.quiet :is(.postmile, .cluster, .bend-callout, .minimap, .challenges) { visibility: hidden; }
 
 /* A hit darkens and reddens the edges for a moment. */
 #jolt {
@@ -185,6 +200,8 @@ body:has(#pause:not([hidden])) :is(#hud, .rear-mirror) { visibility: hidden; }
   .rear-mirror { top: calc(var(--edge) + 44px); }
   body.mirrored .bend-callout { top: calc(var(--edge) + var(--mirror) / 4 + 62px); }
   body.mirrored .hud-top { flex-direction: row; align-items: center; gap: 16px; }
+  /* Below the bend warning, which sits under the mirror here. */
+  .challenges { top: calc(var(--edge) + var(--mirror) / 4 + 142px); }
   .minimap { bottom: calc(var(--edge) + 68px); width: 60px; height: clamp(110px, 28vh, 240px); }
   #start { background: linear-gradient(0deg, rgb(7 19 24 / 92%) 0, rgb(7 19 24 / 74%) 32%, rgb(7 19 24 / 0%) 56%); }
   #pause { background: rgb(7 19 24 / 82%); }

@@ -35,6 +35,8 @@ export interface Simulation {
   advance(dt: number, controls: Controls, settings: Settings, auto: boolean): Events;
   /** Puts the car back in its lane, stationary. */
   reset(s?: number): void;
+  /** The player has taken the wheel: what the car had begun is not theirs. */
+  takeOver(): void;
 }
 
 export function interpolate(a: CarState, b: CarState, t: number): CarState {
@@ -140,6 +142,10 @@ export function createSimulation(
       drift.reset();
       bends.reset(s);
       for (const feature of features) feature.reset?.(current);
+    },
+    takeOver() {
+      drift.reset();
+      for (const feature of features) feature.takeOver?.();
     },
   };
 }

@@ -89,6 +89,7 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
       traffic.clearAround(car);
       encounters.reset();
     },
+    takeOver: () => encounters.forgetPasses(),
     headroom: (x, z) => headroom(shown, x, z),
     mapMarkers: () => shown.map(({ s, u, dir }) => ({ s, u, dir, kind: 'traffic' })),
   };

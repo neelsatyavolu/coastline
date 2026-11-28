@@ -16,6 +16,7 @@ import { roadHeading, toRoadCoords } from '../world/road';
 import { cutHeight, onBridge } from '../world/terrain';
 import { sunVisibility } from '../world/sunShadow';
 import { createSimulation } from './simulation';
+import { createWheelWatch } from './takeOver';
 import type { Stage } from './scene';
 
 /** The render origin jumps in whole texture tiles so nothing visibly moves. */
@@ -48,6 +49,7 @@ export function createGame(
   let phase: Phase = 'title';
   let resumePhase: Phase = 'driving';
   let auto = true;
+  const wheel = createWheelWatch();
   let muted = startMuted;
   let originS = 0;
   /** Distance already on the clock when the drive began. */
@@ -154,6 +156,9 @@ export function createGame(
       if (rig.view === 'cinema') setView(0);
       hud.announce('You have the wheel');
     }
+    // Paused frames are left out, so the first frame of play after a take-over is the car's.
+    const { selfDriving, tookOver } = running ? wheel.frame(auto) : { selfDriving: auto, tookOver: false };
+    if (tookOver) simulation.takeOver();
     const events = running
       ? simulation.advance(step, controls, { ...preferences, spec }, auto)
       : { shifts: [], impact: 0 };
@@ -208,7 +213,8 @@ export function createGame(
     for (const feature of stage.features) {
       feature.update?.({
         time, dt: step, carS: s, originS, camera: rig.camera, mirror: rear, car, speed, view: rig.view,
-        quality: preferences.quality, traffic: preferences.traffic, audio, renderHeight, happened, selfDriving: auto,
+        quality: preferences.quality, traffic: preferences.traffic, audio, renderHeight, happened, selfDriving,
+        carId: spec.id, units: preferences.units,
       });
     }
 

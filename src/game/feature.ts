@@ -6,7 +6,7 @@
 import type * as THREE from 'three';
 import type { Audio } from '../audio/audio';
 import type { View } from '../camera/rig';
-import type { CarSpec } from '../car/catalog/types';
+import type { CarId, CarSpec } from '../car/catalog/types';
 import type { CarState } from '../car/physics';
 import type { Loader } from '../core/assets';
 import type { Quality } from '../render/quality';
@@ -57,6 +57,10 @@ export interface FrameContext {
    * `happened` then is the player's doing, so it should not score or be chased.
    */
   readonly selfDriving: boolean;
+  /** The car being driven. */
+  readonly carId: CarId;
+  /** The units the player reads speeds and distances in. */
+  readonly units: 'mph' | 'kmh';
 }
 
 export interface ChunkContent {
@@ -84,6 +88,8 @@ export interface Feature {
   autopilotLimit?(car: CarState): number | null;
   /** The player's car has just been put back on the road, here. */
   reset?(car: CarState): void;
+  /** The player has just taken the wheel from the self-driving car. */
+  takeOver?(): void;
   /** Height above the road a camera at this world point needs to stay out of things. */
   headroom?(x: number, z: number): number;
   /** Vehicles to show on the road strip. */
