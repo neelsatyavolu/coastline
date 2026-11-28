@@ -379,6 +379,19 @@ export class OversampledSaturator {
     this.state[2] = Math.tanh(d * a);
   }
 
+  /** Zero-float-arg parameter update reading [drive, asymmetry] from a Float64Array slot. */
+  setParamsFrom(buf: Float64Array, offset: number): void {
+    const rawD = buf[offset]!;
+    const d = rawD - rawD === 0 ? (rawD < 0.01 ? 0.01 : rawD > 20 ? 20 : rawD) : 1;
+    const rawA = buf[offset + 1]!;
+    const a = rawA - rawA === 0 ? (rawA < -0.8 ? -0.8 : rawA > 0.8 ? 0.8 : rawA) : 0;
+    const st = this.state;
+    if (Math.abs(d - st[0]!) < 1e-6 && Math.abs(a - st[1]!) < 1e-6) return;
+    st[0] = d;
+    st[1] = a;
+    st[2] = Math.tanh(d * a);
+  }
+
   reset(): void {
     this.upBuf.fill(0);
     this.decEven.fill(0);
@@ -431,6 +444,71 @@ export class OversampledSaturator {
     }
     this.decIdx = (this.decIdx + 1) % ringLen;
     return out;
+  }
+
+  /** Zero-allocation in-place block saturation with fully inlined 2x Kaiser FIR + ADAA. */
+  processBlock(buf: Float32Array, count = buf.length): void {
+    const ringLen = HB_PAIRS * 2;
+    const upBuf = this.upBuf;
+    const decEven = this.decEven;
+    const decOdd = this.decOdd;
+    const taps = HB_ODD_TAPS;
+    const st = this.state;
+    const drive = st[0]!;
+    const asym = st[1]!;
+    const dcOff = st[2]!;
+    let prevX = st[3]!;
+    let prevF = st[4]!;
+    let upIdx = this.upIdx;
+    let decIdx = this.decIdx;
+
+    for (let i = 0; i < count; i++) {
+      const raw = buf[i]!;
+      upBuf[upIdx] = raw - raw === 0 ? raw : 0;
+
+      const center = (upIdx - HB_PAIRS + 1 + ringLen) % ringLen;
+      const uEven = upBuf[center]!;
+      let uOdd = 0;
+      for (let j = 0; j < HB_PAIRS; j++) {
+        uOdd += taps[j]! * (upBuf[(center + 1 + j) % ringLen]! + upBuf[(center - j + ringLen) % ringLen]!);
+      }
+      uOdd *= 2;
+      upIdx = (upIdx + 1) % ringLen;
+
+      // 1st-order ADAA on uEven
+      const xE = drive * (uEven + asym);
+      const axE = xE < 0 ? -xE : xE;
+      const fE = axE + Math.log1p(Math.exp(-2 * axE)) - Math.LN2;
+      const dxE = xE - prevX;
+      const sEven = (dxE > 1e-4 || dxE < -1e-4 ? (fE - prevF) / dxE : Math.tanh(0.5 * (xE + prevX))) - dcOff;
+      prevX = xE;
+      prevF = fE;
+
+      // 1st-order ADAA on uOdd
+      const xO = drive * (uOdd + asym);
+      const axO = xO < 0 ? -xO : xO;
+      const fO = axO + Math.log1p(Math.exp(-2 * axO)) - Math.LN2;
+      const dxO = xO - prevX;
+      const sOdd = (dxO > 1e-4 || dxO < -1e-4 ? (fO - prevF) / dxO : Math.tanh(0.5 * (xO + prevX))) - dcOff;
+      prevX = xO;
+      prevF = fO;
+
+      decEven[decIdx] = sEven;
+      decOdd[decIdx] = sOdd;
+
+      const dCenter = (decIdx - HB_PAIRS + 1 + ringLen) % ringLen;
+      let out = 0.5 * decEven[dCenter]!;
+      for (let j = 0; j < HB_PAIRS; j++) {
+        out += taps[j]! * (decOdd[(dCenter + j) % ringLen]! + decOdd[(dCenter - 1 - j + ringLen) % ringLen]!);
+      }
+      decIdx = (decIdx + 1) % ringLen;
+      buf[i] = out;
+    }
+
+    st[3] = prevX;
+    st[4] = prevF;
+    this.upIdx = upIdx;
+    this.decIdx = decIdx;
   }
 }
 

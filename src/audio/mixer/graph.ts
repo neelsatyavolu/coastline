@@ -361,7 +361,8 @@ export class SoundGraph {
         get view() { return self.fView; }, pos: camPosVec, fwd: camFwdVec, right: camRightVec,
         carPos: carPosVec, carVel: carVelVec, get cut() { return self.fCut; }, get wheelSide() { return self.fWheelSide; },
       },
-    };
+      _fData: f,
+    } as AudioFrame;
     this.listenerState = {
       pos: this.lsPos as unknown as Vec3,
       vel: this.lsVel as unknown as Vec3,

@@ -327,6 +327,16 @@ export class SamplePlayer {
     }
   }
 
+  /** Zero-float-arg voice param update reading [gain, rate] from a Float64Array slot. */
+  setVoiceParamsFrom(handle: number, buf: Float64Array, offset: number): void {
+    const slot = this.resolveSlot(handle, false);
+    if (slot === -1) return;
+    const rawG = buf[offset]!;
+    if (rawG - rawG === 0) this.voiceTargetGain[slot] = rawG < 0 ? 0 : rawG;
+    const rawR = buf[offset + 1]!;
+    if (rawR - rawR === 0) this.voiceTargetRate[slot] = rawR < 0.1 ? 0.1 : rawR > 8 ? 8 : rawR;
+  }
+
   /** Update 3D position/velocity for a spatialised voice (zero allocation). */
   setVoiceSpatial(handle: number, pos: Vec3, vel?: Vec3, dRef?: number): void {
     const slot = this.resolveSlot(handle, false);
