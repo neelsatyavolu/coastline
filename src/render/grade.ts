@@ -3,6 +3,7 @@
  * tone curve, golden-hour colour grade, vignette and grain.
  */
 import * as THREE from 'three';
+import { PHOTO_GLSL, photoUniforms } from '../photo/filters';
 import { lens } from '../world/conditions/lens';
 import { fullscreenPass } from './fullscreen';
 
@@ -45,6 +46,7 @@ uniform float uExposure;
 uniform float uNight;
 varying vec2 vUv;
 varying float vOpen;
+${PHOTO_GLSL}
 
 // Narkowicz / Hill fit of the ACES filmic curve.
 vec3 filmic(vec3 c) {
@@ -119,6 +121,7 @@ void main() {
   // Open the deepest shadows so the car and the cliffs keep their detail.
   float toe = 1.0 - clamp(dot(colour, vec3(0.333)) * 2.6, 0.0, 1.0);
   colour += vec3(0.012, 0.019, 0.027) * toe * toe;
+  colour = photoLook(colour, fromCentre);
   float grain = fract(sin(dot(gl_FragCoord.xy + fract(uTime) * 61.0, vec2(41.1, 289.7))) * 27183.19);
   gl_FragColor = vec4(colour + (grain - 0.5) / 160.0, 1.0);
 }`;
@@ -127,5 +130,5 @@ export const createGradePass = (): THREE.ShaderMaterial => fullscreenPass(FRAGME
   uScene: { value: null }, uBloom: { value: null }, uShafts: { value: null },
   uSun: { value: new THREE.Vector2(0.5, 0.5) }, uSunStrength: { value: 0 }, uShaftStrength: { value: 1 },
   uBlur: { value: 0 }, uTime: { value: 0 }, uAspect: { value: 1.6 },
-  uExposure: lens.uExposure, uNight: lens.uNight,
+  uExposure: lens.uExposure, uNight: lens.uNight, ...photoUniforms,
 }, { vertexShader: VERTEX });

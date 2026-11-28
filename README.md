@@ -62,7 +62,8 @@ drive itself.
 | M | Mute |
 | H | Hide the dials |
 | F | Full screen |
-| Esc | Pull over: settings and the garage |
+| O | Photo mode |
+| Esc | Pull over: settings, radio and the garage |
 | Mouse drag, wheel | Look around, zoom |
 
 A gamepad in the browser's standard mapping works alongside the keys: left stick
@@ -93,6 +94,18 @@ points and records are saved in the browser; `?car=<id>` and
 `?conditions=<id>` override them for one visit. A self-driving car that gets stuck is put
 back on the road after a few seconds.
 
+**Photo mode** (O, or the button in the pause sheet) freezes the world and frees
+the camera, up to 40 m from the car: drag to look, W A S D to move, E and Q to
+rise and sink, the wheel to zoom (14 to 135 mm), Z and X to tilt. Pick a filter,
+press Save PNG (or Enter) for a picture at the screen's full resolution, and H to
+hide the controls. On a gamepad the sticks move and look, the triggers sink and
+rise, the bumpers tilt, the d-pad zooms and changes filter, A saves, Y hides the
+controls and B goes back.
+
+**The radio**, in the pause sheet, has three stations: Surf, Night drive and
+Lounge. It is off on every visit, downloads a track only while it is on and the
+sound is audible, and keeps playing while the pause sheet or photo mode is open.
+
 ## Layout
 
 | Folder | Contents |
@@ -104,6 +117,7 @@ back on the road after a few seconds.
 | `src/challenges` | Points, achievements, speed traps and rival races |
 | `src/render` | Post-processing and the resolution governor |
 | `src/audio` | Synthesised engine, tyres, wind, sea and traffic |
+| `src/photo`, `src/radio` | Photo mode and the car radio |
 | `src/ui`, `index.html` | Dials and menus; see `DESIGN.md` |
 | `public/assets` | Built assets, ready to serve |
 
@@ -123,6 +137,7 @@ build. Run them from the project root.
 | `node scripts/assets/pack-foliage.mjs` | Foliage atlas (run after the render) | No |
 | `node scripts/assets/traffic.mjs` | Traffic vehicles, wheels, plates and shadows | Yes |
 | `node scripts/assets/optimize-car.mjs <id>` | One player car, e.g. `gt3` | No |
+| `node scripts/assets/radio.mjs` | Radio music (needs ffmpeg) | No |
 
 `traffic.mjs` looks for Blender in `/opt/homebrew/bin` and `/Applications`; set
 `BLENDER` to use another one. The player cars are not downloaded for you: get each
@@ -185,6 +200,23 @@ or rendered into cards:
 
 Other plant cards (poppy, lupine, cypress, eucalyptus, seed heads and twigs) are
 drawn by `scripts/assets/foliage-drawn.mjs`.
+
+### Radio music
+
+From Wikimedia Commons. Each licence was checked on the track's own page on
+2026-11-28; every track is re-encoded to AAC and matched in loudness.
+
+| Track and source page | Author | Licence | Station |
+|---|---|---|---|
+| [Surf Shimmy](https://commons.wikimedia.org/wiki/File:Surf_Shimmy_%28ISRC_USUAN1700018%29.mp3) | Kevin MacLeod | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Surf |
+| [Sock Hop](https://commons.wikimedia.org/wiki/File:Sock_Hop_%28ISRC_USUAN1100495%29.mp3) | Kevin MacLeod | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Surf |
+| [Driving to the Night](https://commons.wikimedia.org/wiki/File:Driving_to_the_Night_by_Frank_Schroeter.ogg) | Frank Schroeter | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Night drive |
+| [Journey To The 80s](https://commons.wikimedia.org/wiki/File:Journey_To_The_80s_by_Frank_Schroeter.ogg) | Frank Schroeter | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Night drive |
+| [Kool Kats](https://commons.wikimedia.org/wiki/File:Kool_Kats_%28ISRC_USUAN1100601%29.mp3) | Kevin MacLeod | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Lounge |
+| [I Knew a Guy](https://commons.wikimedia.org/wiki/File:I_Knew_a_Guy_%28ISRC_USUAN1100199%29.mp3) | Kevin MacLeod | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Lounge |
+
+Kevin MacLeod's tracks come from [incompetech.com](https://incompetech.com);
+Frank Schroeter's from [filmmusic.io](https://filmmusic.io).
 
 ### Code and type
 

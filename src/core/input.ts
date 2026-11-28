@@ -3,7 +3,7 @@ import type { Controls } from '../car/physics';
 import { browserPad, createGamepadDriver } from './gamepad';
 
 export type Action =
-  | 'camera' | 'reset' | 'autopilot' | 'mute' | 'hud' | 'fullscreen' | 'menu' | 'race'
+  | 'camera' | 'reset' | 'autopilot' | 'mute' | 'hud' | 'fullscreen' | 'menu' | 'race' | 'photo'
   | `view${1 | 2 | 3 | 4 | 5 | 6 | 7}`;
 
 const HELD = {
@@ -17,6 +17,7 @@ const HELD = {
 const PRESSED: Record<string, Action> = {
   KeyC: 'camera', KeyR: 'reset', KeyP: 'autopilot', KeyM: 'mute', KeyH: 'hud', KeyF: 'fullscreen', Escape: 'menu',
   Enter: 'race', NumpadEnter: 'race',
+  KeyO: 'photo',
   Digit1: 'view1', Digit2: 'view2', Digit3: 'view3', Digit4: 'view4', Digit5: 'view5', Digit6: 'view6', Digit7: 'view7',
 };
 
@@ -24,7 +25,7 @@ const PRESSED: Record<string, Action> = {
 const PRESSABLE = 'button, a[href], input, select, textarea, summary';
 
 /** Work from any screen, the pause sheet included. */
-const ALWAYS = new Set<Action>(['menu', 'fullscreen']);
+const ALWAYS = new Set<Action>(['menu', 'fullscreen', 'photo']);
 
 const DRIVING = new Set<string>([...Object.values(HELD).flat(), 'KeyQ', 'KeyE']);
 
