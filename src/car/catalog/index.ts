@@ -1,8 +1,9 @@
 /** Every car that can be driven. */
 import { GT3 } from './gt3';
 import type { CarEntry } from './types';
+import { VANQUISH } from './vanquish';
 
-export const CARS: readonly CarEntry[] = [GT3];
+export const CARS: readonly CarEntry[] = [GT3, VANQUISH];
 
 /** The car with this id, or the GT3: ids may come from old or damaged saved data. */
 export function carById(id: string): CarEntry {

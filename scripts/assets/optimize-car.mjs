@@ -15,6 +15,8 @@
 //                middle (default: middle of the bounds). Frame M below.
 //   axleMid      game z of the axle midpoint (default (toRear - toFront) / 2 from the spec)
 //   tyres        rule picking the tyres; the hubs, radii and axles come from them
+//   axles        rule picking the parts whose shape gives the axles (default the
+//                tyres), for a tyre mesh whose vertices are not even all round
 //   wheelSplit   'named' (by `corners`, else by each part's centre), 'quadrant'
 //                (by each triangle's centre) or 'cylinder' (by the nearest hub,
 //                only inside its tyre)
@@ -22,6 +24,8 @@
 //   groups       rules, first match wins; unmatched triangles go to `body`
 //   simplify     [{ material?, node?, group?, ratio, error?, lockBorder? }]
 //   materials    [{ match: /material name/, edit(material) }], at build time
+//   merge        [{ match: /material name/, into: 'name' }]: draw look-alikes with one
+//                material, to save draw calls (done before the group rules)
 //   textures     { size: 1024, sizes: [{ match: /material/, size }], quality: 88 }
 //   screenUv     'planar' maps the dash canvas flat across `screen`; 'source' keeps UVs
 //   steeringRake degrees the steering column rises towards the driver (default 15);
@@ -91,9 +95,20 @@ const root = doc.getRoot();
 const scene = root.getDefaultScene() ?? root.listScenes()[0];
 
 const { parts, skipped } = readParts(doc, config);
+for (const { match, into } of config.merge ?? []) {
+  const target = root.listMaterials().find((m) => m.getName() === into);
+  if (!target) throw new Error(`No material "${into}" to merge into`);
+  for (const part of parts.filter((p) => match.test(p.material))) {
+    part.primitive.setMaterial(target);
+    part.material = into;
+  }
+}
 const frame = toFrameM(parts, { ...config, length });
 const rotation = orientation(config.forward, config.up);
 const hubs = findHubs(parts, config.tyres, rotation);
+if (config.axles) {
+  for (const [key, hub] of Object.entries(findHubs(parts, config.axles, rotation))) hubs[key].axle = hub.axle;
+}
 const slices = classify(parts, { ...config, groups: config.groups ?? [] }, hubs, rotation);
 const place = placement(hubs, rotation, axleMid);
 

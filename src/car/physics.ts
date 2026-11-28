@@ -15,7 +15,6 @@ const GRAVITY = 9.81;
 /** Where the rumble strips lie either side of the centre, and how near a tyre must be. */
 const STRIP = 4.2;
 const STRIP_REACH = 0.3;
-const HALF_TRACK = 0.84;
 const AIR = 1.2;
 
 export type Assist = 'full' | 'sport' | 'off';
@@ -118,7 +117,7 @@ const LEAN_STEER = 0.08;
 
 /** Which side of the car has a tyre on a rumble strip: -1 left, 1 right, 0 neither. */
 function rumbleSide(spec: CarSpec, u: number, relative: number): -1 | 0 | 1 {
-  const across = HALF_TRACK * Math.cos(relative);
+  const across = (spec.track / 2) * Math.cos(relative);
   const lean = Math.sin(relative);
   for (const side of [1, -1] as const) {
     for (const axle of [spec.toFront, -spec.toRear]) {
