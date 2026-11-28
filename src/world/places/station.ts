@@ -1,7 +1,7 @@
 /**
  * A small petrol station: canopy over two pump islands, a shop, a price sign
- * and the usual clutter. Built facing +Z (the road), +X along the road, with
- * the forecourt's road edge on z = 0.
+ * and the usual clutter, standing on `./forecourt`. Built facing +Z (the
+ * road), +X along the road, with the forecourt's road edge on z = 0.
  */
 import type { Kit } from '../landmarks/kit';
 import { car, person } from '../landmarks/models/life';
@@ -18,10 +18,6 @@ const PANEL_LIGHT = finish(0xfff6e4, Layer.plain, 0.3, 3.2);
 const SCREEN = finish(0x9fd3c2, Layer.plain, 0.2, 1.4);
 const DIGITS = finish(0xffb347, Layer.plain, 0.3, 2.6);
 const SHOP_GLOW = finish(0xf3e6c8, Layer.plain, 0.15, 1.1);
-const ASPHALT = finish(0x34363a, Layer.gravel, 0.95);
-const PAINT = finish(0xe8e4d8, Layer.plain, 0.7);
-
-export const STATION_DEPTH = 30;
 
 function pump(kit: Kit, x: number, z: number): void {
   kit.box(S.galvanised, [0.72, 0.18, 0.5], [x, 0.2, z]);
@@ -103,18 +99,8 @@ function priceSign(kit: Kit, x: number, z: number): void {
   }
 }
 
-/** The forecourt itself: asphalt between the road and the shop, with bay lines. */
-function forecourt(kit: Kit): void {
-  kit.box(ASPHALT, [44, 0.3, STATION_DEPTH - 1], [0, -0.3, -(STATION_DEPTH - 1) / 2 + 0.2]);
-  kit.box(S.concrete, [26, 0.04, 14], [0, 0, -9]);
-  kit.fine(() => {
-    for (let x = -3; x <= 9; x += 2.8) kit.box(PAINT, [0.12, 0.02, 4.6], [x, 0.02, -19]);
-  });
-}
-
 /** The whole station; `seed` picks the cars and customers. */
 export function station(kit: Kit, seed: number): void {
-  forecourt(kit);
   canopy(kit);
   shop(kit);
   priceSign(kit, -18.5, -1.8);

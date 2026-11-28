@@ -7,6 +7,7 @@ import { bench, railing } from '../landmarks/models/parts';
 import { Layer, S, type Surface } from '../landmarks/surfaces';
 import type { Town } from '../towns';
 import { facingRoad, spot, strip } from './frame';
+import { forecourt, stationPose } from './forecourt';
 import { station } from './station';
 import { building, frontages } from './street';
 
@@ -37,7 +38,8 @@ export function townInChunk(kit: Kit, town: Town, s0: number): void {
   const inside = (s: number): boolean => s >= s0 && s < s0 + CHUNK_LENGTH;
   const stationS = town.start + 35;
   if (inside(stationS)) {
-    kit.group({ at: spot(s0, stationS, -8.2, -0.04), turn: [0, facingRoad(stationS), 0] }, () => station(kit, town.id));
+    forecourt(kit, s0, stationS);
+    kit.group(stationPose(s0, stationS), () => station(kit, town.id));
   }
   const length = town.end - town.streetStart;
   const a = Math.max(town.streetStart, s0);
