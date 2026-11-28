@@ -1,8 +1,9 @@
 /** Runs the car at a fixed rate and blends between steps for smooth frames. */
 import { autopilot } from '../car/autopilot';
+import { sideOf, type Bump } from '../car/damage/state';
 import { spawn, speedOf, stepCar, type CarState, type Controls, type Settings, type Telemetry } from '../car/physics';
 import { lerp, wrapAngle } from '../core/math';
-import { LANE_CENTRE, toRoadCoords } from '../world/road';
+import { LANE_CENTRE, roadHeading, toRoadCoords } from '../world/road';
 import { createBendWatch } from './bendWatch';
 import { createDriftWatch } from './drift';
 import { createContactLog, createEventBus, type EventBus } from './events';
@@ -25,6 +26,8 @@ export interface Events {
   readonly impact: number;
   /** The self-driving car was stuck and has been put back on the road. */
   readonly recovered?: boolean;
+  /** What struck the car this frame, side by side. */
+  readonly bumps?: readonly Bump[];
 }
 
 export interface Simulation {
@@ -51,6 +54,15 @@ export function interpolate(a: CarState, b: CarState, t: number): CarState {
 }
 
 const AT_REST: Telemetry = { slip: 0, offroad: 0, impact: 0, scrape: 0, shift: null, load: 0, rumble: 0 };
+
+/** The side of the car facing the barrier it has just hit. */
+function barrierBump(car: CarState, speed: number): Bump {
+  const { s, u } = toRoadCoords(car.x, car.z);
+  // The road's own right, towards the ocean, or its left.
+  const out = Math.sign(u) || 1;
+  const road = roadHeading(s);
+  return { side: sideOf(car.heading, out * Math.cos(road), out * Math.sin(road)), speed };
+}
 
 /** What the car itself gets up to is reported to `bus`: barrier crashes, drifts and bends ahead. */
 export function createSimulation(
@@ -90,6 +102,7 @@ export function createSimulation(
       if (ready !== current) current = previous = ready;
       const shifts: Array<'up' | 'down'> = [];
       let impact = 0;
+      const bumps: Bump[] = [];
       while (carry >= STEP) {
         carry -= STEP;
         previous = current;
@@ -102,12 +115,18 @@ export function createSimulation(
         telemetry = result.telemetry;
         clock += STEP;
         let crashed = telemetry.impact > 0;
+        if (crashed) bumps.push(barrierBump(current, telemetry.impact));
         if ((crashed || telemetry.scrape > 0) && barriers.touch('barrier', telemetry.impact, clock)) {
           bus.emit({ type: 'crash', target: 'barrier', speed: telemetry.impact });
         }
         for (const feature of features) {
           const hit = feature.collide?.(current, STEP, settings.spec);
           if (!hit) continue;
+          // It was pushed away from what it struck.
+          if (hit.impact > 0) {
+            const side = sideOf(current.heading, current.x - hit.car.x, current.z - hit.car.z);
+            bumps.push({ side, speed: hit.impact });
+          }
           current = hit.car;
           crashed ||= hit.impact > 0;
         }
@@ -131,7 +150,7 @@ export function createSimulation(
         this.reset(toRoadCoords(previous.x, previous.z).s || 0);
       }
       view = interpolate(previous, current, carry / STEP);
-      return { shifts, impact, recovered };
+      return { shifts, impact, recovered, bumps };
     },
     reset(s = toRoadCoords(current.x, current.z).s) {
       current = previous = view = idling(spawn(s));

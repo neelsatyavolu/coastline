@@ -54,7 +54,8 @@ drive itself.
 | Space | Handbrake |
 | Q, E | Shift down, up (manual gearbox) |
 | C, or 1 to 7 | Camera: chase, wide chase, cockpit, bonnet, front splitter, wheel, cinematic |
-| R | Put the car back on the road |
+| R | Put the car back on the road, and repair it unless the police are after you |
+| Enter | Race a rival you have stopped beside |
 | P | Let the car drive itself (steer or use a pedal to take over) |
 | M | Mute |
 | H | Hide the dials |
@@ -70,8 +71,14 @@ with the mouse or keyboard first. A held driving key overrides the pad.
 The strip at the left shows the next 600 m of road with its lanes and traffic,
 and the cockpit and bonnet views have a rear-view mirror.
 
+Near misses, drifts, police escapes and race wins earn points, which unlock
+paint colours, and there are achievements to collect. Speed traps stand about
+every 4 km, and a rival waits about every 6 km for a 3 km sprint. Hits dent and
+scratch the car but never change how it drives.
+
 The pause sheet sets driving help, gearbox, traffic, units, graphics and sound.
-Settings are saved in the browser. A self-driving car that gets stuck is put
+Settings, points and records are saved in the
+browser. A self-driving car that gets stuck is put
 back on the road after a few seconds.
 
 ## Layout
@@ -82,6 +89,7 @@ back on the road after a few seconds.
 | `src/car`, `src/camera` | Physics, drivetrain, car model, cameras |
 | `src/traffic` | Traffic simulation, drawing and sound |
 | `src/world` | Road, terrain, sea, sky, plants and landmarks |
+| `src/challenges` | Points, achievements, speed traps and rival races |
 | `src/render` | Post-processing and the resolution governor |
 | `src/audio` | Synthesised engine, tyres, wind, sea and traffic |
 | `src/ui`, `index.html` | Dials and menus; see `DESIGN.md` |

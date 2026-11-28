@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { startAudio, type Audio } from '../audio/audio';
 import { createMirror } from '../camera/mirror';
 import { createCameraRig, VIEWS } from '../camera/rig';
+import { createDamageKeeper } from '../car/damage/state';
+import { createWear } from '../car/damage/visuals';
 import { speedOf } from '../car/physics';
 import { createInput, type Action } from '../core/input';
 import { savePreferences, staysMuted, type Preferences } from '../core/settings';
@@ -50,6 +52,9 @@ export function createGame(
   let resumePhase: Phase = 'driving';
   let auto = true;
   const wheel = createWheelWatch();
+  const damage = createDamageKeeper();
+  const wear = createWear(stage.car, stage.entry);
+  stage.scene.add(wear.group);
   let muted = startMuted;
   let originS = 0;
   /** Distance already on the clock when the drive began. */
@@ -65,7 +70,7 @@ export function createGame(
     return high;
   };
   const vehicles = () => stage.features.flatMap((feature) => feature.vehicles?.() ?? []);
-  if (import.meta.env.DEV) Object.assign((window as { coastline?: object }).coastline ?? {}, { simulation, rig, mirror });
+  if (import.meta.env.DEV) Object.assign((window as { coastline?: object }).coastline ?? {}, { simulation, rig, mirror, damage });
 
   const resize = (): void => {
     const ratio = basePixelRatio(innerWidth, innerHeight, devicePixelRatio);
@@ -127,6 +132,8 @@ export function createGame(
     } else if (action === 'reset') {
       simulation.reset();
       rig.snap();
+      const repair = damage.repair();
+      if (repair !== 'none') hud.announce(repair === 'repaired' ? 'Repaired' : 'No repairs during a chase');
     } else if (action === 'autopilot') {
       auto = !auto;
       if (!auto && rig.view === 'cinema') setView(0);
@@ -167,6 +174,7 @@ export function createGame(
       : { shifts: [], impact: 0 };
     // Held back while paused, so nothing is scored or chased on a still frame.
     const happened = running ? stage.events.drain() : [];
+    damage.step(events.bumps ?? [], happened, step, selfDriving);
     const car = simulation.view;
     const telemetry = simulation.telemetry;
     const speed = speedOf(car);
@@ -199,6 +207,7 @@ export function createGame(
       car, spec, position: stage.car.root.position, impact: events.impact, scrape: running ? telemetry.scrape : 0, renderHeight,
     });
     stage.car.setCockpitView(rig.view === 'cockpit');
+    wear.update({ damage: damage.damage, car, originS, dt: step, cockpit: rig.view === 'cockpit', renderHeight });
     if (events.recovered) {
       rig.snap();
       hud.announce('Back on the road');
@@ -322,7 +331,10 @@ export function createGame(
         phase = 'driving';
         auto = watch;
         // Driving starts from rest; watching carries on from where the tour is.
-        if (!watch) simulation.reset(20);
+        if (!watch) {
+          simulation.reset(20);
+          damage.reset();
+        }
         setOff = simulation.distance;
         input.driving = true;
         hud.visible = true;
