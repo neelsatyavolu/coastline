@@ -4,7 +4,8 @@ A driving game that runs in the browser: an endless Pacific coast highway, ten
 cars to choose from, five skies from golden hour to night, rain and fog, and
 other traffic. Built with Vite, TypeScript
 and three.js on WebGL 2. The road and terrain are generated as you drive, and
-all sound is synthesised in the page.
+sound runs in a single AudioWorklet combining real-time synthesis with streamed
+engine and environment recordings.
 
 This is a non-commercial fan project. It has no link to, and no endorsement
 from, Mercedes-Benz, Mercedes-AMG, Red Bull, Aston Martin, Lotus, Porsche,
@@ -40,7 +41,8 @@ npm test
 npm run coverage
 ```
 
-Add `?mute` to the address to start silent without changing the saved volume,
+Add `?mute` to the address to start silent without changing the saved volume
+(or `?mute&samples` in dev builds to load and decode audio samples silently),
 and `?stats` for frame rate, render scale, draw calls, triangles and distance.
 
 ## Controls
@@ -116,7 +118,7 @@ sound is audible, and keeps playing while the pause sheet or photo mode is open.
 | `src/world` | Road, terrain, sea, sky, plants and landmarks |
 | `src/challenges` | Points, achievements, speed traps and rival races |
 | `src/render` | Post-processing and the resolution governor |
-| `src/audio` | Synthesised engine, tyres, wind, sea and traffic |
+| `src/audio` | Unified AudioWorklet sound graph: hybrid engines, chassis, space, traffic, police, ambience and events |
 | `src/photo`, `src/radio` | Photo mode and the car radio |
 | `src/ui`, `index.html` | Dials and menus; see `DESIGN.md` |
 | `public/assets` | Built assets, ready to serve |
@@ -217,6 +219,44 @@ From Wikimedia Commons. Each licence was checked on the track's own page on
 
 Kevin MacLeod's tracks come from [incompetech.com](https://incompetech.com);
 Frank Schroeter's from [filmmusic.io](https://filmmusic.io).
+
+### Audio recordings
+
+Source recordings for engine layers, impacts, sirens, weather, coast and UI
+(`public/assets/audio/manifest.json`). Every file was trimmed, high-pass
+filtered at 22 Hz, DC-removed, peak-normalised, faded (one-shots) or
+correlation-aligned loop crossfaded (40 ms, or 150–250 ms for crickets/surf),
+and re-encoded to 48 kHz AAC-LC (`scripts/assets/audio.mjs`).
+
+| Sample IDs | Source | Author | Licence | Notes / changes |
+|---|---|---|---|---|
+| `vanquish_on_1`, `vanquish_off_1` | [Aston Martin DBS Superleggera engine and exhaust](https://commons.wikimedia.org/wiki/File:Aston_Martin_DBS_Superleggera_-_engine_and_exhaust_sound_(YouTube_UmWT8g7eE4o).opus) | QuickSilver Sound Architects (YouTube) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, 40 ms loop crossfaded, 48 kHz AAC-LC |
+| `gt3_on_1`, `start_v8` | [Mercedes-Benz AMG GT with Fi Exhaust](https://commons.wikimedia.org/wiki/File:Mercedes-Benz_AMG_GT_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_7gjJqa_xtV0).opus) | FiExhaust (YouTube) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, loop crossfaded / faded, 48 kHz AAC-LC |
+| `765lt_on_1`, `765lt_off_1`, `shift_dct`, `backfire_1` | [McLaren 765LT with Fi Exhaust](https://commons.wikimedia.org/wiki/File:McLaren_765LT_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_oBSbWk46miI).opus) | FiExhaust (YouTube) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | McLaren 720S w/ 765LT kit & Fi Exhaust; trimmed, HPF 22 Hz, DC-removed, peak-normalised, loop crossfaded / faded, 48 kHz AAC-LC |
+| `backfire_2`, `backfire_3` | [Jaguar F-Pace with Fi Exhaust](https://commons.wikimedia.org/wiki/File:Jaguar_F-Pace_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_I1VO4DT94gg).opus) | FiExhaust (YouTube) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, faded, 48 kHz AAC-LC |
+| `tyre_squeal` | [Car Tire Squeal Skid Loop](https://opengameart.org/content/car-tire-squeal-skid-loop) | audible-edge (Tom Haigh) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, 40 ms loop crossfaded, 48 kHz AAC-LC |
+| `puddle_splash` | [40 CC0 water splash / slime SFX](https://opengameart.org/content/40-cc0-water-splash-slime-sfx) | rubberduck | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, faded, 48 kHz AAC-LC |
+| `wind_ext` | [Wind1](https://opengameart.org/content/wind1) | Luke.RUSTLTD | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | PureData wind; trimmed, HPF 22 Hz, DC-removed, peak-normalised, 40 ms loop crossfaded, 48 kHz AAC-LC |
+| `crash_light` | [Crash Collision](https://opengameart.org/content/crash-collision) | qubodup | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, faded, 48 kHz AAC-LC |
+| `barrier_hit`, `crash_heavy_1` | [75 CC0 breaking / falling / hit SFX](https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx) | rubberduck | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, faded, 48 kHz AAC-LC |
+| `glass_shatter` | [Glass break](https://opengameart.org/content/glass-break) | Till Behrend | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, faded, 48 kHz AAC-LC |
+| `glass_crack` | [Glass breaking](https://commons.wikimedia.org/wiki/File:Glass_breaking_(Gravity_Sound).wav) | Gravity Sound | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, faded, 48 kHz AAC-LC |
+| `siren_wail`, `siren_yelp`, `siren_phaser` | [Whelen.ogg](https://commons.wikimedia.org/wiki/File:Whelen.ogg) | Heggyhomolit | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, 40 ms loop crossfaded, 48 kHz AAC-LC |
+| `heli_rotor` | [Helicopter SFX](https://opengameart.org/content/helicopter-sfx) | WuxiaScrub | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, 40 ms loop crossfaded, 48 kHz AAC-LC |
+| `horn_car` | [Car Horn](https://commons.wikimedia.org/wiki/File:Car_Horn.wav) | 15HPanska_Ruttner_Jan | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, faded, 48 kHz AAC-LC |
+| `horn_truck` | [Nathan Airchime K5LA](https://commons.wikimedia.org/wiki/File:Sound_of_American_Train_Horn_Nathan_Airchime_K5LA.ogg) | WeenyBeany | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Synthesised K5LA horn; trimmed, HPF 22 Hz, DC-removed, peak-normalised, faded, 48 kHz AAC-LC |
+| `surf_bed` | [On a pebble beach](https://commons.wikimedia.org/wiki/File:On_a_pebble_beach.ogg) | earthcalling | [Public Domain](https://creativecommons.org/publicdomain/mark/1.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, loop crossfaded, 48 kHz AAC-LC |
+| `wave_break_1`, `wave_break_2` | [Beach Ocean Waves](https://opengameart.org/content/beach-ocean-waves) | jasinski | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, faded, 48 kHz AAC-LC |
+| `gulls_1` | [Gull 1](https://commons.wikimedia.org/wiki/File:Gull_1.ogg) | avphillips | [Public Domain](https://creativecommons.org/publicdomain/mark/1.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, faded, 48 kHz AAC-LC |
+| `gulls_2` | [European Herring Gull](https://commons.wikimedia.org/wiki/File:XC707075_-_European_Herring_Gull_-_Larus_argentatus.mp3) | Sonothèque ADVL | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, faded, 48 kHz AAC-LC |
+| `rain_ext`, `rain_int` | [Rain loopable](https://opengameart.org/content/rain-loopable) | Ylmir | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, 40 ms loop crossfaded, 48 kHz AAC-LC |
+| `thunder_1` | [Nosferatu thunderclap](https://commons.wikimedia.org/wiki/File:Nosferatu_thunderclap_-_Richard_Humphries.wav) | Richard Humphries | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, faded, 48 kHz AAC-LC |
+| `thunder_2` | [Thunder storm](https://commons.wikimedia.org/wiki/File:Rhumphries_-_rbh-thunder-storm.ogg) | RHumphries | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, faded, 48 kHz AAC-LC |
+| `foghorn` | [East Brother Island Lighthouse foghorn](https://commons.wikimedia.org/wiki/File:Original_foghorn_at_East_Brother_Island_Lighthouse.ogg) | Elwood P. Dowd | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, faded, 48 kHz AAC-LC |
+| `night_crickets` | [Crickets ambient noise](https://opengameart.org/content/crickets-ambient-noise-loopable) | Wolfgang_ | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, loop crossfaded, 48 kHz AAC-LC |
+| `ui_click`, `ui_hover` | [UI sound effects](https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications) | Robin Lamb | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, faded, 48 kHz AAC-LC |
+| `paint_spray` | [Deodorant spray short](https://commons.wikimedia.org/wiki/File:Deodorant_spray_short.ogg) | ezwa | [Public Domain](https://creativecommons.org/publicdomain/mark/1.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, faded, 48 kHz AAC-LC |
+| `photo_shutter` | [Camera](https://opengameart.org/content/camera) | themightyglider | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, faded, 48 kHz AAC-LC |
 
 ### Code and type
 

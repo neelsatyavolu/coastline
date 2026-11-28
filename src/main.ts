@@ -25,7 +25,10 @@ async function boot(): Promise<void> {
     ? { ...saved, conditions: conditionsFromQuery(location.search) } : saved;
   const choice = initialChoice(loadProgress(), location.search);
   // `?mute` starts a session muted without touching the saved volume (used by automated checks).
-  const startMuted = new URLSearchParams(location.search).has('mute');
+  // In dev builds, `?mute&samples` still fetches and decodes audio samples silently.
+  const params = new URLSearchParams(location.search);
+  const startMuted = params.has('mute');
+  const allowMutedFetch = import.meta.env.DEV && params.has('samples');
   let game: Game | null = null;
   const menu = createMenu(preferences, choice, {
     start: (watch) => game?.menu.start(watch),
@@ -33,6 +36,7 @@ async function boot(): Promise<void> {
     pause: () => game?.menu.pause(),
     change: (next) => game?.menu.change(next),
     choose: (next) => game?.menu.choose(next),
+    ui: (cue) => game?.menu.ui(cue),
   });
 
   try {
@@ -70,7 +74,10 @@ async function boot(): Promise<void> {
     applyConditions(stage, preferences.conditions);
     // Handy for inspecting the scene from the console while developing.
     if (import.meta.env.DEV) Object.assign(window, { coastline: { stage, renderer, THREE, applyConditions } });
-    game = createGame(renderer, stage, menu, preferences, onRoad, (value) => { farAhead = value; }, startMuted);
+    game = createGame(
+      renderer, stage, menu, preferences, onRoad, (value) => { farAhead = value; },
+      startMuted, allowMutedFetch,
+    );
     await game.run();
   } catch (error) {
     console.error(error);

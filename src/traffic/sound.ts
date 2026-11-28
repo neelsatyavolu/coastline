@@ -1,6 +1,8 @@
-/** Turns the vehicles around the camera into what the listener should hear. */
-import { TRAFFIC_VOICES, type TrafficVoice, type TrafficVoices } from '../audio/trafficDsp';
+/** Turns the vehicles around the camera into spatialised TrafficAudioVoice objects and pass-by whooshes. */
+import type { TrafficAudioVoice } from '../audio/types';
+import { curvedRoadVelocity, MAX_TRAFFIC_VOICES, trafficKindFromSpec } from '../audio/world/trafficDsp';
 import { clamp, clamp01 } from '../core/math';
+import { roadY } from '../world/road';
 import { specOf, type EngineKind } from './specs';
 import { halfWidth, worldX, type Vehicle } from './sim/state';
 
@@ -35,7 +37,7 @@ export interface Whooshed {
 }
 
 export interface Soundtrack {
-  readonly voices: TrafficVoices;
+  readonly voices: readonly TrafficAudioVoice[];
   readonly whoosh: Whooshed | null;
 }
 
@@ -55,7 +57,7 @@ export function firingRate(engine: EngineKind, speed: number): number {
 
 /** Pitch multiplier for a source and listener moving along the line between them. */
 export function doppler(listenerTowards: number, sourceAway: number): number {
-  return clamp((SOUND + listenerTowards) / (SOUND + sourceAway), 0.7, 1.45);
+  return clamp((SOUND + listenerTowards) / (SOUND + sourceAway), 0.65, 1.55);
 }
 
 export interface TrafficSound {
@@ -63,9 +65,11 @@ export interface TrafficSound {
 }
 
 export function createTrafficSound(random: () => number = Math.random): TrafficSound {
-  let slots: Array<number | null> = Array.from({ length: TRAFFIC_VOICES }, () => null);
+  let slots: Array<number | null> = Array.from({ length: MAX_TRAFFIC_VOICES }, () => null);
   const ahead = new Map<number, number>();
+  const prevSpeeds = new Map<number, number>();
   const horns = new Map<number, { left: number; rest: number }>();
+  const airBrakes = new Map<number, { left: number; rest: number }>();
   let waiting = 0;
 
   const honk = (id: number, seconds: number): void => {
@@ -74,11 +78,23 @@ export function createTrafficSound(random: () => number = Math.random): TrafficS
     horns.set(id, { left: seconds, rest: 7 });
   };
 
+  const triggerAirBrake = (id: number): void => {
+    const existing = airBrakes.get(id);
+    if (existing && existing.rest > 0) return;
+    airBrakes.set(id, { left: 0.48, rest: 6 });
+  };
+
   return {
     update(cars, listener, player, dt) {
       for (const [id, horn] of horns) {
-        horns.set(id, { left: horn.left - dt, rest: horn.rest - dt });
-        if (horn.rest <= 0) horns.delete(id);
+        const next = { left: horn.left - dt, rest: horn.rest - dt };
+        if (next.rest <= 0) horns.delete(id);
+        else horns.set(id, next);
+      }
+      for (const [id, ab] of airBrakes) {
+        const next = { left: ab.left - dt, rest: ab.rest - dt };
+        if (next.rest <= 0) airBrakes.delete(id);
+        else airBrakes.set(id, next);
       }
 
       let whoosh: Whooshed | null = null;
@@ -90,6 +106,20 @@ export function createTrafficSound(random: () => number = Math.random): TrafficS
         seen.add(car.id);
         const before = ahead.get(car.id);
         ahead.set(car.id, offset);
+        const prevV = prevSpeeds.get(car.id);
+        prevSpeeds.set(car.id, car.v);
+
+        const spec = specOf(car.kind);
+        const tKind = trafficKindFromSpec(spec.id, spec.engine);
+        const derivedAccel = prevV !== undefined && dt > 0 ? (car.v - prevV) / dt : car.accel;
+        // Heavy commercial vehicles vent pneumatic air brakes on hard deceleration or coming to a halt.
+        if (
+          (tKind === 'truck' || tKind === 'bus')
+          && ((Math.min(car.accel, derivedAccel) < -2.0 && car.v < 18) || (prevV !== undefined && prevV > 1.5 && car.v <= 1.5))
+        ) {
+          triggerAirBrake(car.id);
+        }
+
         const closing = Math.abs(player.vs - car.v * car.dir);
         const lateral = car.u - player.u;
         const clearance = Math.abs(lateral) - halfWidth(car) - player.halfWidth;
@@ -114,6 +144,7 @@ export function createTrafficSound(random: () => number = Math.random): TrafficS
       }
       waiting = stuck ? waiting + dt : 0;
       for (const id of ahead.keys()) if (!seen.has(id)) ahead.delete(id);
+      for (const id of prevSpeeds.keys()) if (!seen.has(id)) prevSpeeds.delete(id);
 
       const near = cars
         .map((car) => ({ car, dx: worldX(car) - listener.x, dz: -car.s - listener.z }))
@@ -121,7 +152,7 @@ export function createTrafficSound(random: () => number = Math.random): TrafficS
         .filter((c) => c.distance < HEARD)
         // A voice already playing keeps its place unless clearly out-ranked.
         .sort((a, b) => a.distance * (slots.includes(a.car.id) ? 0.85 : 1) - b.distance * (slots.includes(b.car.id) ? 0.85 : 1))
-        .slice(0, TRAFFIC_VOICES);
+        .slice(0, MAX_TRAFFIC_VOICES);
       const wanted = new Set(near.map((c) => c.car.id));
       slots = slots.map((id) => (id !== null && wanted.has(id) ? id : null));
       for (const { car } of near) {
@@ -130,30 +161,27 @@ export function createTrafficSound(random: () => number = Math.random): TrafficS
         if (free >= 0) slots = slots.map((id, i) => (i === free ? car.id : id));
       }
 
-      const voices = slots.map((id): TrafficVoice | null => {
+      const voices: TrafficAudioVoice[] = [];
+      for (const id of slots) {
+        if (id === null) continue;
         const found = near.find((c) => c.car.id === id);
-        if (!found) return null;
-        const { car, dx, dz, distance } = found;
+        if (!found) continue;
+        const { car } = found;
         const spec = specOf(car.kind);
-        const nx = dx / Math.max(distance, 0.1);
-        const nz = dz / Math.max(distance, 0.1);
-        // Road axis is close enough to -Z for the velocity of both parties.
-        const vz = -car.v * car.dir;
-        const shift = doppler(listener.vx * nx + listener.vz * nz, vz * nz);
-        const fade = clamp01((HEARD - distance) / 40);
-        const level = (fade / (1 + (distance / 7) ** 1.5)) * (1 - 0.55 * listener.interior);
+        const kind = trafficKindFromSpec(spec.id, spec.engine);
         const horn = horns.get(car.id);
-        return {
-          engine: spec.engine,
-          rate: firingRate(spec.engine, car.v) * shift,
-          load: clamp01(0.35 + car.accel * 0.28),
-          level,
-          pan: clamp((nx * listener.rightX + nz * listener.rightZ) * Math.min(1, distance / 3), -1, 1),
-          tyres: clamp01(Math.abs(car.v) / 32),
-          bright: clamp01(1 - distance / 90) * (1 - 0.6 * listener.interior),
-          horn: horn && horn.left > 0 ? spec.horn * shift : 0,
-        };
-      });
+        const ab = airBrakes.get(car.id);
+        voices.push({
+          id: car.id,
+          kind,
+          pos: [worldX(car), roadY(car.s) + 1.2, -car.s],
+          vel: curvedRoadVelocity(car.s, car.v, car.dir),
+          speed: Math.abs(car.v),
+          accel: car.accel,
+          horn: horn !== undefined && horn.left > 0,
+          airBrake: ab !== undefined && ab.left > 0,
+        });
+      }
       return { voices, whoosh };
     },
   };

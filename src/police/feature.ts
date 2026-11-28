@@ -10,6 +10,7 @@
  * counts down, then the car is put back at the roadside with the slate clean.
  */
 import * as THREE from 'three';
+import { fromPoliceSound } from '../audio/world/policeDsp';
 import { speedOf } from '../car/physics';
 import type { GameEvent } from '../game/events';
 import type { Feature, FeatureFactory, FrameContext } from '../game/feature';
@@ -90,6 +91,9 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
   /** Seconds left on the busted sheet; 0 when not busted. */
   let held = 0;
   let relocateTo: number | null = null;
+  let crash = 0;
+  let sinceAudio = 0;
+  let hadPoliceAudio = false;
   const shown: Shown[] = [];
 
   const frustum = new THREE.Frustum();
@@ -260,6 +264,19 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
         if (response.heli) prepare();
       }
       draw(frame);
+      if (frame.audio) {
+        if (crash > 0) {
+          frame.audio.event({ type: 'vehicleCrash', speed: crash, heavy: crash >= 12, glass: crash >= 14 });
+          crash = 0;
+        }
+        sinceAudio += frame.dt;
+        const activeNow = squad.units.length > 0 || response.heli !== null;
+        if ((activeNow && sinceAudio >= 1 / 32) || (hadPoliceAudio && !activeNow) || (activeNow && !hadPoliceAudio)) {
+          sinceAudio = 0;
+          hadPoliceAudio = activeNow;
+          frame.audio.police(fromPoliceSound(feature.police.sound()));
+        }
+      }
       screen.update({
         pursuit, flat, siren: sirenBearing(frame), sirenRed: Math.floor(time * 2.5) % 2 === 0,
         helicopter: response.heli?.sees ?? false, roadblock: response.roadblock !== null, dt: frame.dt,
@@ -287,6 +304,7 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
         if (hit) {
           out = hit.car;
           impact = hit.impact;
+          if (impact > 0) crash = Math.max(crash, impact);
           touched = true;
         }
       }

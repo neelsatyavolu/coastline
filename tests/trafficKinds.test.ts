@@ -11,6 +11,7 @@ import { headroom } from '../src/traffic/sim/headroom';
 import { createRandom, createVehicle } from '../src/traffic/sim/spawn';
 import { halfLength, worldX, type Vehicle } from '../src/traffic/sim/state';
 import { createTraffic } from '../src/traffic/sim/traffic';
+import { trafficKindFromSpec } from '../src/audio/world/trafficDsp';
 import { createTrafficSound, type Listener } from '../src/traffic/sound';
 import { VEHICLES } from '../src/traffic/specs';
 import { lateralX } from '../src/world/road';
@@ -95,10 +96,11 @@ describe('trucks, buses, a sports bike and supercars', () => {
       const sound = createTrafficSound(() => 0);
       // Coming head-on in the player's lane: it sounds and it hoots.
       const truck = { ...createVehicle(1, -1, 90, random, [], kindOf(id)), u: 1.9, v: 20 };
+      const spec = VEHICLES[kindOf(id)]!;
       const voice = sound.update([truck], listener, player, 0.03).voices.find(Boolean);
-      expect(voice?.engine, id).toBe(VEHICLES[kindOf(id)]!.engine);
-      expect(voice!.level, id).toBeGreaterThan(0);
-      expect(voice!.horn, id).toBeGreaterThan(100);
+      expect(voice?.kind, id).toBe(trafficKindFromSpec(spec.id, spec.engine));
+      expect(voice!.speed, id).toBeGreaterThan(0);
+      expect(voice!.horn, id).toBe(true);
     }
     expect(VEHICLES[kindOf('semi')]!.horn).toBeLessThan(VEHICLES[kindOf('jesko')]!.horn);
   });

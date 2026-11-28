@@ -34,6 +34,8 @@ export const createRaceFeature: FeatureFactory = async ({ loader, sky, events })
   /** The last race's finish, left standing while its result is on screen. */
   let finish: number | null = null;
   let crash = 0;
+  let prevPhase: 'countdown' | 'racing' | null = null;
+  let prevCount: number | null = null;
   /** Bumps into the rival count as crashes, once per contact, as with traffic. */
   const contacts = createContactLog();
   let time = 0;
@@ -49,12 +51,33 @@ export const createRaceFeature: FeatureFactory = async ({ loader, sky, events })
         selfDriving: frame.selfDriving, busted: frame.happened.some((e) => e.type === 'busted'),
         around: frame.vehicles().filter((v) => v.id !== director.rival?.id),
       });
-      for (const event of reported) events.emit(event);
+      for (const event of reported) {
+        events.emit(event);
+        if (event.type === 'race') {
+          if (event.outcome === 'won') frame.audio?.event({ type: 'race', cue: 'win' });
+          else if (event.outcome === 'lost') frame.audio?.event({ type: 'race', cue: 'lose' });
+        }
+      }
       if (crash > 0) {
-        frame.audio?.crash(crash);
+        frame.audio?.event({ type: 'vehicleCrash', speed: crash, heavy: crash >= 12, glass: crash >= 14 });
         crash = 0;
       }
       const { race, rival, notice } = director;
+      if (race?.phase === 'countdown') {
+        const count = Math.ceil(race.count - 1e-6);
+        if (count >= 1 && count !== prevCount) {
+          prevCount = count;
+          frame.audio?.event({ type: 'race', cue: 'beep' });
+        }
+        prevPhase = 'countdown';
+      } else if (race?.phase === 'racing') {
+        if (prevPhase === 'countdown') frame.audio?.event({ type: 'race', cue: 'go' });
+        prevPhase = 'racing';
+        prevCount = null;
+      } else {
+        prevPhase = null;
+        prevCount = null;
+      }
       finish = race?.finish ?? (notice ? finish : null);
       gate.show(finish, frame.originS);
       model.update(rival, {

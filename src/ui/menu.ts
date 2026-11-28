@@ -30,6 +30,7 @@ export interface MenuEvents {
   pause(): void;
   change(next: Preferences): void;
   choose(choice: GarageChoice): void;
+  ui?(cue: 'hover' | 'click'): void;
 }
 
 const CONDITION_NAMES: Readonly<Record<Preferences['conditions'], string>> = {
@@ -126,6 +127,26 @@ export function createMenu(initial: Preferences, choice: GarageChoice, on: MenuE
   element('menu-button').addEventListener('click', () => on.pause());
   element('open-garage').addEventListener('click', openGarage);
   element('garage-back').addEventListener('click', closeGarage);
+
+  // Subtle UI feedback for menu buttons and options.
+  const bindUiSound = (root: HTMLElement): void => {
+    root.addEventListener('click', (event) => {
+      const target = (event.target as HTMLElement | null)?.closest('button, label, summary');
+      if (target) on.ui?.('click');
+    });
+    let lastHover: Element | null = null;
+    root.addEventListener('pointerover', (event) => {
+      const target = (event.target as HTMLElement | null)?.closest('button, label, summary');
+      if (target && target !== lastHover) {
+        lastHover = target;
+        on.ui?.('hover');
+      } else if (!target) {
+        lastHover = null;
+      }
+    });
+  };
+  bindUiSound(start);
+  bindUiSound(pause);
   // Esc in the pause garage steps back to the pause sheet rather than driving off.
   addEventListener('keydown', (event) => {
     if (event.code !== 'Escape' || !garageInPause()) return;

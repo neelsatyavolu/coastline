@@ -51,7 +51,7 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
     const { audio, camera, car } = frame;
     if (!audio) return;
     if (crash > 0) {
-      audio.crash(crash);
+      audio.event({ type: 'vehicleCrash', speed: crash, heavy: crash >= 12, glass: crash >= 14 });
       crash = 0;
     }
     sinceSound += frame.dt;
@@ -68,7 +68,7 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
     }, playerOn(car, body), sinceSound);
     sinceSound = 0;
     audio.traffic(track.voices);
-    if (track.whoosh) audio.whoosh(track.whoosh.strength, track.whoosh.pan);
+    if (track.whoosh) audio.event({ type: 'whoosh', strength: track.whoosh.strength, pan: track.whoosh.pan });
   };
 
   const feature: Feature = {

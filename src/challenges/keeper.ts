@@ -2,6 +2,7 @@
  * Keeps score: turns each frame of play into points, figures, achievements and
  * the messages to show for them. Nothing counts while the car drives itself.
  */
+import type { AudioEvent } from '../audio/types';
 import type { CarId } from '../car/catalog/types';
 import type { GameEvent } from '../game/events';
 import { speedIn } from '../ui/hud';
@@ -42,7 +43,10 @@ function trapNotes(happened: readonly GameEvent[], best: number, units: 'mph' | 
   }]));
 }
 
-export function createScorekeeper(store: ProgressStore): Scorekeeper {
+export function createScorekeeper(
+  store: ProgressStore,
+  onAudioEvent?: (event: AudioEvent) => void,
+): Scorekeeper {
   let score: ScoreState = NO_SCORE;
   let sinceSave = 0;
 
@@ -62,7 +66,13 @@ export function createScorekeeper(store: ProgressStore): Scorekeeper {
       if (selfDriving) return NOTHING;
 
       const before = store.current.points;
-      const notes = trapNotes(counted, store.current.best[`trap.${carId}`] ?? 0, units);
+      const bestTrapBefore = store.current.best[`trap.${carId}`] ?? 0;
+      const notes = trapNotes(counted, bestTrapBefore, units);
+      for (const ev of counted) {
+        if (ev.type === 'speedTrap') {
+          onAudioEvent?.({ type: 'speedTrap', record: ev.speed > bestTrapBefore });
+        }
+      }
       const gained = awards.reduce((sum, a) => sum + a.points, 0);
       store.change((p) => ({
         ...p,
@@ -81,8 +91,12 @@ export function createScorekeeper(store: ProgressStore): Scorekeeper {
         popups.push({ kind: 'achievement', title: 'Achievement', detail: a.name, left: ACHIEVEMENT_SECONDS });
       }
       const unlock = nextPaintUnlock(before);
-      if (unlock !== null && store.current.points >= unlock) {
+      const unlockedPaint = unlock !== null && store.current.points >= unlock;
+      if (unlockedPaint) {
         popups.push({ kind: 'achievement', title: 'New paint unlocked', detail: '', left: ACHIEVEMENT_SECONDS });
+      }
+      if (earned.length > 0 || unlockedPaint) {
+        onAudioEvent?.({ type: 'score', cue: 'achievement' });
       }
 
       sinceSave += dt;

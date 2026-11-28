@@ -1,18 +1,59 @@
 import { describe, expect, it } from 'vitest';
-import { echoFor } from '../src/audio/echo';
-import { Soundscape, type SoundState } from '../src/audio/soundscape';
+import { SpaceReverb } from '../src/audio/dsp/reverb';
+import { createGameGraph } from '../src/audio/mixer/gameGraph';
+import { defaultAudioFrame, type AudioFrame } from '../src/audio/types';
 
 const RATE = 48_000;
 
-const state = (patch: Partial<SoundState> = {}): SoundState => ({
-  rpm: 3000, load: 0.8, speed: 0, slip: 0, offroad: 0, scrape: 0, rumble: 0, interior: 0, seaPan: 1, redline: 7500, ...patch,
-});
+function makeFrame(patch: {
+  rpm?: number;
+  load?: number;
+  speed?: number;
+  slip?: number;
+  offroad?: number;
+  scrape?: number;
+  rumble?: -1 | 0 | 1;
+  walls?: number;
+  bridge?: boolean;
+  seaPan?: number;
+  redline?: number;
+} = {}): AudioFrame {
+  const base = defaultAudioFrame();
+  const speed = patch.speed ?? 0;
+  return {
+    ...base,
+    engine: {
+      ...base.engine,
+      rpm: patch.rpm ?? 3000,
+      load: patch.load ?? 0.8,
+      speed,
+      redline: patch.redline ?? 7500,
+    },
+    chassis: {
+      ...base.chassis,
+      speed,
+      slip: patch.slip ?? 0,
+      offroad: patch.offroad ?? 0,
+      scrape: patch.scrape ?? 0,
+      rumble: patch.rumble ?? 0,
+    },
+    env: {
+      ...base.env,
+      walls: patch.walls ?? 0,
+      bridge: patch.bridge ?? false,
+      seaPan: patch.seaPan ?? 1,
+    },
+  };
+}
 
-function render(sound: Soundscape, seconds: number): Float32Array {
-  const out = new Float32Array(Math.ceil((seconds * RATE) / 128) * 128);
-  const right = new Float32Array(128);
-  for (let at = 0; at < out.length; at += 128) sound.render(out.subarray(at, at + 128), right);
-  return out;
+function render(graph: ReturnType<typeof createGameGraph>, seconds: number): [Float32Array, Float32Array] {
+  const total = Math.ceil((seconds * RATE) / 128) * 128;
+  const left = new Float32Array(total);
+  const right = new Float32Array(total);
+  for (let at = 0; at < total; at += 128) {
+    graph.render(left.subarray(at, at + 128), right.subarray(at, at + 128));
+  }
+  return [left, right];
 }
 
 const rms = (x: Float32Array): number => Math.sqrt(x.reduce((n, v) => n + v * v, 0) / x.length);
@@ -23,29 +64,32 @@ function strength(x: Float32Array, hertz: number): number {
   let a = 0;
   let b = 0;
   for (const v of x) [a, b] = [v + coefficient * a - b, a];
-  return Math.sqrt(a * a + b * b - coefficient * a * b) / x.length;
+  return Math.sqrt(Math.max(0, a * a + b * b - coefficient * a * b)) / x.length;
 }
 
-function played(patch: Partial<SoundState>, seconds = 1.5): Float32Array {
-  const sound = new Soundscape(RATE);
-  sound.handle({ type: 'state', state: state(patch) });
-  return render(sound, seconds).slice(RATE / 2);
+function played(patch: Parameters<typeof makeFrame>[0], seconds = 1.5): Float32Array {
+  const graph = createGameGraph(RATE);
+  graph.setCar('gt3');
+  graph.setFrame(makeFrame(patch));
+  return render(graph, seconds)[0].slice(RATE / 2);
 }
 
-describe('soundscape', () => {
+describe('soundscape (unified game graph)', () => {
   it('stays finite and within range across the whole rev range', () => {
-    const sound = new Soundscape(RATE);
+    const graph = createGameGraph(RATE);
+    graph.setCar('gt3');
     for (let rpm = 900; rpm <= 7600; rpm += 335) {
-      sound.handle({ type: 'state', state: state({ rpm, load: rpm % 670 < 335 ? 1 : 0, speed: rpm / 100, slip: 1, offroad: 1, scrape: 20 }) });
-      sound.handle({ type: 'shift', direction: rpm % 2 ? 'up' : 'down' });
-      sound.handle({ type: 'impact', strength: 20 });
-      const out = render(sound, 0.15);
-      expect(out.every((v) => Number.isFinite(v) && Math.abs(v) <= 1)).toBe(true);
+      graph.setFrame(makeFrame({ rpm, load: rpm % 670 < 335 ? 1 : 0, speed: rpm / 100, slip: 1, offroad: 1, scrape: 20 }));
+      graph.handleEvent({ type: 'shift', direction: rpm % 2 ? 'up' : 'down', gear: 3 });
+      graph.handleEvent({ type: 'barrierImpact', speed: 20, side: 1 });
+      const [outL, outR] = render(graph, 0.15);
+      expect(outL.every((v) => Number.isFinite(v) && Math.abs(v) <= 1)).toBe(true);
+      expect(outR.every((v) => Number.isFinite(v) && Math.abs(v) <= 1)).toBe(true);
     }
   });
 
   it('sounds the firing frequency of a V8, which rises with revs', () => {
-    // Eight cylinders fire four times per revolution.
+    // Eight cylinders fire four times per revolution (GT3 cross-plane V8).
     const low = played({ rpm: 2400 });
     const high = played({ rpm: 4800 });
     expect(strength(low, 160)).toBeGreaterThan(strength(low, 133) * 2);
@@ -59,8 +103,9 @@ describe('soundscape', () => {
   });
 
   it('carries the half-order burble of a cross-plane crank', () => {
-    const idle = played({ rpm: 2400 });
-    expect(strength(idle, 40)).toBeGreaterThan(strength(idle, 53) * 1.5);
+    // At 2400 RPM (40 rev/s, 160 Hz firing), cross-plane V8 carries half-firing (80 Hz) & 1.5x crank (60 Hz) burble.
+    const burble = played({ rpm: 2400 });
+    expect(strength(burble, 80)).toBeGreaterThan(strength(burble, 53) * 1.5);
   });
 
   it('is louder on throttle than off it', () => {
@@ -74,22 +119,24 @@ describe('soundscape', () => {
   });
 
   it('clacks through the gearbox on a shift, then settles', () => {
-    const quiet = new Soundscape(RATE);
-    const shifted = new Soundscape(RATE);
-    for (const sound of [quiet, shifted]) {
-      sound.handle({ type: 'state', state: state({ load: 0, rpm: 3000 }) });
-      render(sound, 0.5);
+    const quiet = createGameGraph(RATE);
+    const shifted = createGameGraph(RATE);
+    for (const graph of [quiet, shifted]) {
+      graph.setCar('gt3');
+      graph.setFrame(makeFrame({ load: 0, rpm: 3000 }));
+      render(graph, 0.5);
     }
-    shifted.handle({ type: 'shift', direction: 'down' });
-    const before = strength(render(quiet, 0.03), 1850);
-    expect(strength(render(shifted, 0.03), 1850)).toBeGreaterThan(before * 1.5);
+    shifted.handleEvent({ type: 'shift', direction: 'down', gear: 2 });
+    const before = strength(render(quiet, 0.03)[0], 1850);
+    expect(strength(render(shifted, 0.03)[0], 1850)).toBeGreaterThan(before * 1.5);
   });
 
   it('is cheap enough to leave the audio thread idle most of the time', () => {
-    const sound = new Soundscape(RATE);
-    sound.handle({ type: 'state', state: state({ speed: 60, slip: 0.5 }) });
+    const graph = createGameGraph(RATE);
+    graph.setCar('gt3');
+    graph.setFrame(makeFrame({ speed: 60, slip: 0.5 }));
     const started = performance.now();
-    render(sound, 4);
+    render(graph, 4);
     expect(performance.now() - started).toBeLessThan(800);
   });
 });
@@ -98,13 +145,12 @@ describe('roadside sounds', () => {
   const quiet = { rpm: 1100, load: 0, speed: 20 };
 
   it('drums on a rumble strip, louder on the side that touches it', () => {
-    const sides = (rumble: number): [number, number] => {
-      const sound = new Soundscape(RATE);
-      sound.handle({ type: 'state', state: state({ ...quiet, rumble }) });
-      const left = new Float32Array(RATE);
-      const right = new Float32Array(RATE);
-      for (let at = 0; at + 128 <= RATE; at += 128) sound.render(left.subarray(at, at + 128), right.subarray(at, at + 128));
-      // The groove rate at 20 m/s over 0.32 m spacing.
+    const sides = (rumble: -1 | 0 | 1): [number, number] => {
+      const graph = createGameGraph(RATE);
+      graph.setCar('gt3');
+      graph.setFrame(makeFrame({ ...quiet, rumble }));
+      const [left, right] = render(graph, 1.0);
+      // Groove rate at 20 m/s over 0.32 m spacing is 62.5 Hz.
       return [strength(left, 62.5), strength(right, 62.5)];
     };
     expect(sides(1)[1]).toBeGreaterThan(sides(0)[1] * 2);
@@ -112,18 +158,41 @@ describe('roadside sounds', () => {
   });
 
   it('calls like a gull every so often when stopped by the shore', () => {
-    const sound = new Soundscape(RATE);
-    sound.handle({ type: 'state', state: state({ rpm: 0, load: 0 }) });
-    const out = render(sound, 24);
-    const windows = Array.from({ length: 96 }, (_, i) => strength(out.subarray(i * RATE / 4, (i + 1) * RATE / 4), 1600));
+    const graph = createGameGraph(RATE);
+    graph.setCar('gt3');
+    graph.setFrame(makeFrame({ rpm: 0, load: 0, speed: 0 }));
+    const [out] = render(graph, 24);
+    const windows = Array.from({ length: 96 }, (_, i) => strength(out.subarray((i * RATE) / 4, ((i + 1) * RATE) / 4), 1600));
     const sorted = [...windows].sort((a, b) => a - b);
     expect(sorted.at(-1)!).toBeGreaterThan(sorted[48]! * 4);
     expect(out.every((v) => Number.isFinite(v) && Math.abs(v) <= 1)).toBe(true);
   });
 
-  it('echoes sooner and louder beside a rock cut', () => {
-    expect(echoFor(1, false).delay).toBeLessThan(echoFor(0, false).delay);
-    expect(echoFor(1, false).level).toBeGreaterThan(echoFor(0, false).level * 2);
-    expect(echoFor(0, true).delay).toBeGreaterThan(echoFor(0, false).delay);
+  it('adds stronger early reflection energy beside a rock cut and on a bridge than on the open coast', () => {
+    const measureTail = (preset: 'open' | 'cutting' | 'bridge' | 'tunnel'): number => {
+      const rev = new SpaceReverb(RATE);
+      rev.setPreset(preset);
+      const total = Math.ceil((0.45 * RATE) / 128) * 128;
+      const inL = new Float32Array(total);
+      const inR = new Float32Array(total);
+      const outL = new Float32Array(total);
+      const outR = new Float32Array(total);
+      // Warm up preset crossfade, then fire a sharp impulse at t = 0.1 s
+      const imp = Math.floor(0.1 * RATE);
+      inL[imp] = 1;
+      inR[imp] = 1;
+      for (let at = 0; at < total; at += 128) {
+        rev.processBlock(
+          inL.subarray(at, at + 128),
+          inR.subarray(at, at + 128),
+          outL.subarray(at, at + 128),
+          outR.subarray(at, at + 128),
+          false,
+        );
+      }
+      return rms(outL.subarray(imp + 64, imp + Math.floor(0.25 * RATE)));
+    };
+    expect(measureTail('cutting')).toBeGreaterThan(measureTail('open') * 2);
+    expect(measureTail('bridge')).toBeGreaterThan(measureTail('open') * 1.5);
   });
 });

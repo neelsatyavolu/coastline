@@ -1,6 +1,7 @@
 /** The frame loop: input, physics, world, cameras, sound, dials and drawing. */
 import * as THREE from 'three';
-import { startAudio, type Audio } from '../audio/audio';
+import { startAudio, type AudioHandle } from '../audio/audio';
+import type { AudioFrame, CarId } from '../audio/types';
 import { createMirror } from '../camera/mirror';
 import { createCameraRig, VIEWS } from '../camera/rig';
 import { carById } from '../car/catalog';
@@ -26,6 +27,8 @@ import { applyConditions } from '../world/conditions/apply';
 import { narrow } from '../world/lanes';
 import { roadHeading, toRoadCoords } from '../world/road';
 import { cutHeight, onBridge, terrainHeight } from '../world/terrain';
+import { townWeight } from '../world/towns';
+import { tunnelAt } from '../world/tunnels';
 import { sunVisibility } from '../world/sunShadow';
 import { loadProgress, saveProgress } from './progress';
 import { createSimulation } from './simulation';
@@ -42,13 +45,14 @@ export interface Game {
     start(watch: boolean): void; resume(): void; pause(): void; change(next: Preferences): void;
     /** The garage picked a car or paint. */
     choose(next: GarageChoice): void;
+    ui(cue: 'hover' | 'click'): void;
   };
   run(): Promise<void>;
 }
 
 export function createGame(
   renderer: THREE.WebGLRenderer, stage: Stage, menu: Menu, initial: Preferences, initialChoice: GarageChoice,
-  setFarAhead: (value: number) => void, startMuted = false,
+  setFarAhead: (value: number) => void, startMuted = false, allowMutedFetch = false,
 ): Game {
   const hud = createHud();
   const bendCallout = createBendCallout(element('hud'));
@@ -64,7 +68,7 @@ export function createGame(
   const stats = new URLSearchParams(location.search).has('stats') ? element('stats') : null;
   let preferences = initial;
   let governor = createGovernor(PROFILES[preferences.quality]);
-  let audio: Audio | null = null;
+  let audio: AudioHandle | null = null;
   let phase: Phase = 'title';
   let resumePhase: Phase = 'driving';
   let auto = true;
@@ -80,7 +84,10 @@ export function createGame(
   let frame = 0;
   let last = 0;
   let time = 0;
+  let prevFlat = 0;
   const velocity = new THREE.Vector3();
+  const camFwd = new THREE.Vector3();
+  const camRight = new THREE.Vector3();
   const headroom = (x: number, z: number): number => {
     let high = 0;
     for (const feature of stage.features) high = Math.max(high, feature.headroom?.(x, z) ?? 0);
@@ -92,15 +99,20 @@ export function createGame(
     const { s, u } = toRoadCoords(x, z - originS);
     return Math.max(terrainHeight(s, narrow(s, u)), 0.6);
   };
-  const photo = createPhotoSession(() => (photo.active ? leavePhoto() : enterPhoto()));
+  const photo = createPhotoSession(
+    () => (photo.active ? leavePhoto() : enterPhoto()),
+    () => audio?.event({ type: 'ui', cue: 'photoShutter' }),
+  );
   /** Where leaving photo mode goes back to. */
   let photoFrom: 'driving' | 'paused' = 'driving';
   const radio = createRadio();
+  radio.onChange((st) => audio?.setRadioActive(st.status === 'playing' || st.status === 'loading'));
   createRadioPanel(radio);
   /** Volume and mute, for the game's sound and the radio alike. */
   const applyVolume = (): void => {
     const level = muted ? 0 : preferences.volume;
-    audio?.setVolume(level);
+    audio?.setVolume(preferences.volume);
+    audio?.setMuted(muted);
     // Muted or out of sight, the radio does not stream.
     radio.setAudible(level > 0 && !document.hidden);
   };
@@ -164,16 +176,19 @@ export function createGame(
     simulation.reset();
     rig.snap();
     for (const feature of stage.features) feature.carChanged?.(entry);
-    // Sound: when engine recordings are per car, load the new car's here (and only its).
+    audio?.setCar(entry.spec.id as CarId);
+    audio?.event({ type: 'ui', cue: 'carStart' });
   }, (busy) => menu.setCarBusy(busy));
 
   const choose = (next: GarageChoice): void => {
     wanted = next;
     const entry = carById(next.car);
     if (next.car === swap.current) {
+      const paintChanged = next.paint !== chosen.paint;
       chosen = next;
       saveProgress(withChoice(loadProgress(), next));
       stage.car.setPaint(colourOf(entry, next.paint));
+      if (paintChanged) audio?.event({ type: 'ui', cue: 'paint' });
     }
     // Also cancels a load on the way when the player flicks back to the car on the road.
     swap.request(entry).catch((error) => {
@@ -215,7 +230,8 @@ export function createGame(
     // The garage's camera is circling the car; photo mode opens from the road or the pause sheet.
     if (from === 'paused' && menu.garageView()) return;
     if (from === 'paused') menu.setPaused(false);
-    else audio?.setPaused(true);
+    // Photo mode renders coastal ambience, dimmed radio and shutter click (`camera.view === 'photo'`).
+    audio?.setPaused(false);
     photoFrom = from;
     phase = 'photo';
     input.driving = false;
@@ -233,6 +249,7 @@ export function createGame(
       input.driving = true;
       audio?.setPaused(false);
     } else {
+      audio?.setPaused(true);
       menu.setPaused(true);
     }
     resize();
@@ -372,18 +389,85 @@ export function createGame(
       rig.snap();
     }
 
-    if (audio) {
-      for (const shift of events.shifts) audio.shift(shift);
-      if (events.impact) audio.impact(events.impact);
-      audio.surroundings(Math.min(1, cutHeight(s) / 6), onBridge(s));
-      // The ocean's direction relative to where the camera looks.
-      const facing = rig.camera.getWorldDirection(velocity);
-      audio.update({
-        rpm: car.drivetrain.rpm, load: telemetry.load, speed, slip: telemetry.slip,
-        offroad: telemetry.offroad, scrape: telemetry.scrape, rumble: telemetry.rumble,
-        interior: rig.view === 'cockpit' ? 1 : rig.view === 'hood' ? 0.25 : 0,
-        seaPan: -facing.z, redline: spec.redlineRpm,
-      });
+    if (audio && (phase === 'driving' || phase === 'photo')) {
+      rig.camera.updateMatrixWorld();
+      rig.camera.getWorldDirection(camFwd);
+      camRight.setFromMatrixColumn(rig.camera.matrixWorld, 0).normalize();
+      const camPos = rig.camera.position;
+      const h = roadHeading(s);
+      const seaPan = Math.max(-1, Math.min(1, camRight.x * Math.cos(h) + camRight.z * Math.sin(h)));
+      const tunnel = tunnelAt(s);
+      const rumble: -1 | 0 | 1 = telemetry.rumble < 0 ? -1 : telemetry.rumble > 0 ? 1 : 0;
+      const flat = car.flat ?? 0;
+
+      const audioFrame: AudioFrame = {
+        dt: Math.max(1 / 240, dt),
+        engine: {
+          rpm: car.drivetrain.rpm,
+          load: telemetry.load,
+          brake: controls.brake,
+          speed,
+          gear: car.drivetrain.gear,
+          redline: spec.redlineRpm,
+          limiter: car.drivetrain.limiter > 0,
+        },
+        chassis: {
+          speed,
+          slip: telemetry.slip,
+          offroad: telemetry.offroad,
+          scrape: telemetry.scrape,
+          rumble,
+          tyreDamaged: flat > 0,
+          radiatorDamage: damage.damage.front,
+          bridgeJoint: false,
+          wet: preferences.conditions === 'rain' ? Math.max(0, 1 - tunnel) : 0,
+        },
+        env: {
+          walls: Math.min(1, cutHeight(s) / 6),
+          bridge: onBridge(s),
+          tunnel,
+          town: townWeight(s),
+          conditions: preferences.conditions,
+          seaPan,
+        },
+        camera: {
+          view: photo.active ? 'photo' : rig.view,
+          pos: [camPos.x, camPos.y, camPos.z - originS],
+          fwd: [camFwd.x, camFwd.y, camFwd.z],
+          right: [camRight.x, camRight.y, camRight.z],
+          carPos: [car.x, stage.car.root.position.y, car.z],
+          carVel: [velocity.x, 0, velocity.z],
+          cut: !photo.active && rig.cut,
+          wheelSide: rig.wheelSide,
+        },
+      };
+      audio.update(audioFrame);
+
+      if (phase === 'driving') {
+        for (const shift of events.shifts) {
+          audio.event({ type: 'shift', direction: shift, gear: car.drivetrain.gear });
+        }
+        if (events.impact > 0) {
+          audio.event({ type: 'barrierImpact', speed: events.impact, side: events.barrierSide ?? 0 });
+        }
+        if (flat > prevFlat + 0.5) {
+          audio.event({ type: 'spikeHit' });
+        }
+        prevFlat = flat;
+        for (const ev of happened) {
+          if (ev.type === 'bendAhead') {
+            audio.event({ type: 'bendAhead', grade: ev.grade, direction: ev.direction, distance: ev.distance });
+          } else if (ev.type === 'wanted') {
+            audio.event({ type: 'pursuit', cue: 'wanted', level: ev.level });
+          } else if (ev.type === 'escaped') {
+            audio.event({ type: 'pursuit', cue: 'escaped', level: ev.level });
+          } else if (ev.type === 'busted') {
+            audio.event({ type: 'pursuit', cue: 'busted' });
+          } else if (ev.type === 'nearMiss') {
+            audio.event({ type: 'score', cue: 'nearMiss' });
+          }
+        }
+      }
     }
 
     hud.update({
@@ -490,17 +574,27 @@ export function createGame(
         hud.visible = true;
         menu.hideStart();
         setView(watch ? 6 : 0);
-        startAudio(muted ? 0 : preferences.volume).then((started) => {
+        startAudio(preferences.volume, {
+          initialCar: spec.id as CarId,
+          muted,
+          allowMutedFetch,
+        }).then((started) => {
           audio = started;
+          const st = radio.state();
+          started.setRadioActive(st.status === 'playing' || st.status === 'loading');
+          if (import.meta.env.DEV) Object.assign((window as { coastline?: object }).coastline ?? {}, { audio: started });
           // The volume may have been moved or muted while sound was loading.
           applyVolume();
           radio.connect(started.getRadioInput());
-          if (phase !== 'driving') audio.setPaused(true);
+          if (phase === 'paused') started.setPaused(true);
         }, (error) => console.error('Sound could not start.', error));
       },
       resume,
       pause,
       choose,
+      ui(cue) {
+        audio?.event({ type: 'ui', cue });
+      },
       change(next) {
         const quality = next.quality !== preferences.quality;
         if (next.conditions !== preferences.conditions) applyConditions(stage, next.conditions);
@@ -517,7 +611,12 @@ export function createGame(
       applyQuality();
       addEventListener('resize', resize);
       document.addEventListener('visibilitychange', () => {
-        if (document.hidden) pause();
+        if (document.hidden) {
+          if (phase === 'driving') pause();
+          else audio?.setPaused(true);
+        } else if (phase === 'photo') {
+          audio?.setPaused(false);
+        }
         applyVolume();
       });
       rig.view = 'cinema';

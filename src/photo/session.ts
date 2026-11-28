@@ -47,8 +47,8 @@ export interface PhotoSession {
   drawn(canvas: HTMLCanvasElement): void;
 }
 
-/** `toggle` asks the game to enter or leave. */
-export function createPhotoSession(toggle: () => void): PhotoSession {
+/** `toggle` asks the game to enter or leave; `onShutter` fires when a photo is saved. */
+export function createPhotoSession(toggle: () => void, onShutter?: () => void): PhotoSession {
   const lens = createPhotoCamera();
   const codes = new Set<string>();
   const readPad = browserPad();
@@ -150,6 +150,7 @@ export function createPhotoSession(toggle: () => void): PhotoSession {
     drawn(canvas) {
       if (!wanted) return;
       wanted = false;
+      onShutter?.();
       savePhoto(canvas, photoName(new Date())).then(
         (name) => panel.status(`Saved ${name}`),
         (error) => {

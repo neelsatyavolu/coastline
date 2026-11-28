@@ -1,103 +1,234 @@
-/** Main-thread handle on the synthesiser, which runs in an audio worklet. */
-import { echoFor } from './echo';
-import type { SoundMessage, SoundState } from './soundscape';
-import type { TrafficVoices } from './trafficDsp';
+/** Main-thread audio controller: single AudioWorkletNode graph, radio hook, SampleBank, mute/pause lifecycle. */
+
+import {
+  SampleBank,
+  type FetchLike,
+  type IdleCanceller,
+  type IdleScheduler,
+  type SampleMessagePort,
+} from './samples/bank';
+import type { WorkletMessage } from './soundscape.worklet';
+import type {
+  Audio,
+  AudioEvent,
+  AudioFrame,
+  CarId,
+  PoliceAudioState,
+  TrafficAudioVoice,
+} from './types';
 import workletUrl from './soundscape.worklet.ts?worker&url';
 
-export interface Audio {
-  update(state: SoundState): void;
-  shift(direction: 'up' | 'down'): void;
-  impact(strength: number): void;
-  /** The voices of the vehicles around the listener. */
-  traffic(voices: TrafficVoices): void;
-  whoosh(strength: number, pan: number): void;
-  /** What is close enough to echo off: a rock cut (0..1) or a bridge deck. */
-  surroundings(walls: number, bridge: boolean): void;
-  crash(speed: number): void;
-  setVolume(volume: number): void;
-  /** Silences everything, e.g. while paused. */
-  setPaused(paused: boolean): void;
-  /** Where the radio plays: it follows volume and mute, and carries on while paused. */
-  getRadioInput(): GainNode | null;
+export type { Audio } from './types';
+
+export interface AudioHandle extends Audio {
+  /** Keeps the AudioContext running in lightweight radio-passthrough mode while paused if radio is active. */
+  setRadioActive(active: boolean): void;
+  /** Internal sample bank (exposed for lifecycle tests and dev diagnostics). */
+  readonly bank?: SampleBank;
+  /** Underlying Web Audio nodes (for dev verification; never mutates the 3-node signal path). */
+  readonly debugNodes?: {
+    readonly context: AudioContext;
+    readonly node: AudioWorkletNode;
+    readonly master: GainNode;
+    readonly radioInput: GainNode;
+  };
 }
 
-const SILENT: Audio = {
-  update() {}, shift() {}, impact() {}, traffic() {}, whoosh() {}, surroundings() {}, crash() {}, setVolume() {},
-  setPaused() {}, getRadioInput: () => null,
+export interface StartAudioOptions {
+  readonly initialCar?: CarId;
+  readonly muted?: boolean;
+  /** In dev builds, `?mute&samples` loads and decodes recordings while output stays silent. */
+  readonly allowMutedFetch?: boolean;
+  readonly baseUrl?: string;
+  readonly createContext?: () => AudioContext;
+  readonly createWorkletNode?: (context: AudioContext) => Promise<AudioWorkletNode>;
+  readonly fetchImpl?: FetchLike;
+  readonly scheduleIdle?: IdleScheduler;
+  readonly cancelIdle?: IdleCanceller;
+}
+
+export const SILENT_AUDIO: AudioHandle = {
+  setCar() {},
+  update() {},
+  traffic() {},
+  police() {},
+  event() {},
+  getRadioInput: () => null,
+  setVolume() {},
+  setMuted() {},
+  setPaused() {},
+  setRadioActive() {},
+  dispose() {},
 };
 
-/** Must be called from a click or key press so the browser allows sound. */
-export async function startAudio(volume: number): Promise<Audio> {
-  try {
-    const context = new AudioContext({ latencyHint: 'interactive' });
-    // Safari only unlocks sound if resume() is called before anything is awaited.
-    const unlock = (): void => {
-      if (context.state !== 'running') context.resume().catch((e) => console.warn('Sound is still locked.', e));
-    };
-    unlock();
-    // If the browser suspends audio later, the next input brings it back.
-    addEventListener('keydown', unlock);
-    addEventListener('pointerdown', unlock);
-    await context.audioWorklet.addModule(workletUrl);
-    const node = new AudioWorkletNode(context, 'soundscape', { numberOfInputs: 0, outputChannelCount: [2] });
-    const master = context.createGain();
-    const limiter = context.createDynamicsCompressor();
-    limiter.threshold.value = -8;
-    limiter.knee.value = 6;
-    limiter.ratio.value = 9;
-    limiter.attack.value = 0.004;
-    limiter.release.value = 0.18;
-    // An early reflection gives the exhaust somewhere to echo; `surroundings` shapes it.
-    const echo = context.createDelay(0.4);
-    echo.delayTime.value = 0.085;
-    const echoTone = context.createBiquadFilter();
-    echoTone.type = 'lowpass';
-    echoTone.frequency.value = 1500;
-    const echoLevel = context.createGain();
-    echoLevel.gain.value = 0.16;
-    node.connect(limiter);
-    node.connect(echo).connect(echoTone).connect(echoLevel).connect(limiter);
-    limiter.connect(master).connect(context.destination);
-    master.gain.value = volume;
-    const radio = context.createGain();
-    radio.gain.value = volume;
-    radio.connect(context.destination);
+const RAMP_SEC = 0.035;
+const SUSPEND_DELAY_MS = 55;
 
-    const send = (message: SoundMessage): void => node.port.postMessage(message);
-    let level = volume;
+/** Must be called from a user gesture (Drive / Watch click) so browsers unlock AudioContext. */
+export async function startAudio(volume: number, options: StartAudioOptions = {}): Promise<AudioHandle> {
+  try {
+    const context = options.createContext
+      ? options.createContext()
+      : new AudioContext({ latencyHint: 'interactive' });
+
+    let level = Number.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : 0.7;
+    let muted = options.muted ?? false;
     let paused = false;
-    let heard = -1;
-    const apply = (): void => {
-      master.gain.setTargetAtTime(paused ? 0 : level, context.currentTime, 0.04);
+    let radioActive = false;
+    let disposed = false;
+    let suspendTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const unlock = (): void => {
+      if (disposed || (paused && !radioActive)) return;
+      if (context.state !== 'running') {
+        context.resume().catch((e) => console.warn('Sound is still locked.', e));
+      }
     };
+    // Safari requires resume() before any await inside the user gesture.
+    unlock();
+    globalThis.addEventListener?.('keydown', unlock);
+    globalThis.addEventListener?.('pointerdown', unlock);
+    context.onstatechange = () => {
+      if (!disposed && !paused && context.state === 'suspended') {
+        globalThis.addEventListener?.('keydown', unlock, { once: true });
+        globalThis.addEventListener?.('pointerdown', unlock, { once: true });
+      }
+    };
+
+    const node = options.createWorkletNode
+      ? await options.createWorkletNode(context)
+      : await (async () => {
+          await context.audioWorklet.addModule(workletUrl);
+          return new AudioWorkletNode(context, 'soundscape', {
+            numberOfInputs: 1,
+            numberOfOutputs: 1,
+            outputChannelCount: [2],
+          });
+        })();
+
+    // Exact 3-node Web Audio graph: radioInput -> AudioWorkletNode -> masterGain -> destination
+    const radioInput = context.createGain();
+    const master = context.createGain();
+    const initialGain = muted ? 0 : level;
+    master.gain.value = initialGain;
+    radioInput.gain.value = 1;
+    radioInput.connect(node);
+    node.connect(master);
+    master.connect(context.destination);
+
+    const post = (message: WorkletMessage): void => {
+      if (!disposed) node.port.postMessage(message);
+    };
+
+    const bank = new SampleBank({
+      baseUrl: options.baseUrl,
+      initialCar: options.initialCar ?? 'gt3',
+      muted,
+      allowMutedFetch: options.allowMutedFetch ?? false,
+      port: node.port as unknown as SampleMessagePort,
+      fetchImpl: options.fetchImpl,
+      decodeAudioData: (buf) => context.decodeAudioData(buf),
+      scheduleIdle: options.scheduleIdle,
+      cancelIdle: options.cancelIdle,
+    });
+
+    if (options.initialCar) post({ type: 'car', id: options.initialCar });
+    bank.start(options.initialCar);
+
+    const cancelSuspend = (): void => {
+      if (suspendTimer !== null) {
+        clearTimeout(suspendTimer);
+        suspendTimer = null;
+      }
+    };
+
+    const rampMaster = (target: number): void => {
+      const now = context.currentTime;
+      master.gain.cancelScheduledValues(now);
+      master.gain.setValueAtTime(master.gain.value, now);
+      master.gain.linearRampToValueAtTime(target, now + RAMP_SEC);
+    };
+
+    const syncLifecycle = (): void => {
+      if (disposed) return;
+      const audibleLevel = muted ? 0 : level;
+      const shouldSuspend = paused && !radioActive;
+
+      post({ type: 'pause', paused });
+
+      if (shouldSuspend) {
+        rampMaster(0);
+        cancelSuspend();
+        suspendTimer = setTimeout(() => {
+          suspendTimer = null;
+          if (!disposed && paused && !radioActive && context.state === 'running') {
+            context.suspend().catch(() => {});
+          }
+        }, SUSPEND_DELAY_MS);
+      } else {
+        cancelSuspend();
+        if (context.state === 'suspended') {
+          context.resume().catch(() => {});
+        }
+        rampMaster(audibleLevel);
+      }
+    };
+
     return {
-      update: (state) => send({ type: 'state', state }),
-      shift: (direction) => send({ type: 'shift', direction }),
-      impact: (strength) => send({ type: 'impact', strength }),
-      traffic: (voices) => send({ type: 'traffic', voices }),
-      whoosh: (strength, pan) => send({ type: 'whoosh', strength, pan }),
-      crash: (speed) => send({ type: 'crash', speed }),
-      surroundings: (walls, bridge) => {
-        // Only retune when the scene has changed enough to hear.
-        const key = bridge ? 2 : Math.round(walls * 10) / 10;
-        if (key === heard) return;
-        heard = key;
-        const next = echoFor(walls, bridge);
-        const now = context.currentTime;
-        echo.delayTime.setTargetAtTime(next.delay, now, 0.4);
-        echoLevel.gain.setTargetAtTime(next.level, now, 0.25);
-        echoTone.frequency.setTargetAtTime(next.tone, now, 0.25);
+      bank,
+      debugNodes: { context, node, master, radioInput },
+      setCar(id: CarId) {
+        if (disposed) return;
+        post({ type: 'car', id });
+        bank.setCar(id);
       },
-      setVolume: (next) => {
-        level = next;
-        apply();
-        radio.gain.setTargetAtTime(next, context.currentTime, 0.04);
+      update(frame: AudioFrame) {
+        post({ type: 'frame', frame });
       },
-      setPaused: (next) => { paused = next; apply(); },
-      getRadioInput: () => radio,
+      traffic(voices: readonly TrafficAudioVoice[]) {
+        post({ type: 'traffic', voices });
+      },
+      police(state: PoliceAudioState) {
+        post({ type: 'police', state });
+      },
+      event(e: AudioEvent) {
+        post({ type: 'event', event: e });
+      },
+      getRadioInput: () => (disposed ? null : radioInput),
+      setVolume(next: number) {
+        level = Number.isFinite(next) ? Math.max(0, Math.min(1, next)) : 0;
+        syncLifecycle();
+      },
+      setMuted(next: boolean) {
+        muted = next;
+        bank.setMuted(next);
+        syncLifecycle();
+      },
+      setPaused(next: boolean) {
+        paused = next;
+        syncLifecycle();
+      },
+      setRadioActive(active: boolean) {
+        if (radioActive === active) return;
+        radioActive = active;
+        if (paused) syncLifecycle();
+      },
+      dispose() {
+        if (disposed) return;
+        disposed = true;
+        cancelSuspend();
+        globalThis.removeEventListener?.('keydown', unlock);
+        globalThis.removeEventListener?.('pointerdown', unlock);
+        context.onstatechange = null;
+        bank.dispose();
+        try { radioInput.disconnect(); } catch { /* ignore */ }
+        try { node.disconnect(); } catch { /* ignore */ }
+        try { master.disconnect(); } catch { /* ignore */ }
+        context.close().catch(() => {});
+      },
     };
   } catch (error) {
     console.error('Sound could not start; driving continues without it.', error);
-    return SILENT;
+    return SILENT_AUDIO;
   }
 }

@@ -300,6 +300,10 @@ export class TrafficDsp implements SoundModule {
   private readonly assigned = new Uint8Array(MAX_TRAFFIC_VOICES);
   private readonly snapSlot = new Uint8Array(MAX_TRAFFIC_VOICES);
   private readonly playOpts: { bus: 'world'; gain: number; rate: number; pan: number; loop: boolean; priority: number };
+  private readonly playOptsHorn: {
+    bus: 'world'; gain: number; rate: number; pan: number; loop: boolean; priority: number;
+    spatial: { pos: Vec3; vel: Vec3; dRef: number };
+  };
 
   constructor(sampleRate: number, samples?: SamplePlayer, initialBlockSize = 128) {
     this.samples = samples;
@@ -312,6 +316,10 @@ export class TrafficDsp implements SoundModule {
     this.whooshBp = new SmoothedBiquad('bandpass', sampleRate, 480, 1.0, 0, 0.015);
     this.whooshSub = new SmoothedBiquad('lowpass', sampleRate, 160, 0.8, 0, 0.015);
     this.playOpts = { bus: 'world', gain: 0.3, rate: 1, pan: 0, loop: false, priority: 75 };
+    this.playOptsHorn = {
+      bus: 'world', gain: 0.3, rate: 1, pan: 0, loop: false, priority: 72,
+      spatial: { pos: sList[0]!.posVec, vel: sList[0]!.velVec, dRef: 9 },
+    };
     this.ensureCapacity(initialBlockSize);
   }
 
@@ -328,6 +336,20 @@ export class TrafficDsp implements SoundModule {
 
   setFrame(_frame: AudioFrame): void {}
 
+  private triggerHornSample(slot: TrafficSlot): void {
+    if (!this.samples) return;
+    const isHeavy = slot.kind === 'truck' || slot.kind === 'bus';
+    const id = isHeavy ? 'horn_truck' : slot.kind === 'bike' ? null : 'horn_car';
+    if (!id || !this.samples.hasSample(id)) return;
+    const p = PROFILES[slot.kind];
+    this.playOptsHorn.gain = isHeavy ? 0.36 : 0.28;
+    this.playOptsHorn.rate = slot.kind === 'supercar' ? 1.12 : slot.kind === 'eight' ? 0.90 : slot.kind === 'bus' ? 1.08 : 1.0;
+    this.playOptsHorn.spatial.pos = slot.posVec;
+    this.playOptsHorn.spatial.vel = slot.velVec;
+    this.playOptsHorn.spatial.dRef = p.dRef;
+    this.samples.play(id, this.playOptsHorn as PlaySampleOptions);
+  }
+
   setTraffic(voices: readonly TrafficAudioVoice[]): void {
     const slots = this.slots;
     const used = this.assigned;
@@ -339,7 +361,12 @@ export class TrafficDsp implements SoundModule {
       const v = voices[vi]!;
       for (let si = 0; si < MAX_TRAFFIC_VOICES; si++) {
         if (used[si] === 0 && slots[si]!.id === v.id) {
-          slots[si]!.assign(v, false);
+          const sl = slots[si]!;
+          const hornEdge = v.horn && !sl.prevHorn;
+          sl.prevHorn = v.horn;
+          sl.prevAirBrake = v.airBrake;
+          sl.assign(v, false);
+          if (hornEdge) this.triggerHornSample(sl);
           used[si] = 1;
           break;
         }
@@ -364,7 +391,11 @@ export class TrafficDsp implements SoundModule {
         }
       }
       if (freeSlot >= 0) {
-        slots[freeSlot]!.assign(v, true);
+        const sl = slots[freeSlot]!;
+        sl.assign(v, true);
+        sl.prevHorn = v.horn;
+        sl.prevAirBrake = v.airBrake;
+        if (v.horn) this.triggerHornSample(sl);
         used[freeSlot] = 1;
         this.snapSlot[freeSlot] = 1;
       }
@@ -372,7 +403,11 @@ export class TrafficDsp implements SoundModule {
 
     // 3. Smoothly release unmatched slots
     for (let si = 0; si < MAX_TRAFFIC_VOICES; si++) {
-      if (used[si] === 0) slots[si]!.release();
+      if (used[si] === 0) {
+        slots[si]!.prevHorn = false;
+        slots[si]!.prevAirBrake = false;
+        slots[si]!.release();
+      }
     }
   }
 

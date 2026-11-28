@@ -27,6 +27,10 @@ export type Headroom = (x: number, z: number) => number;
 export interface CameraRig {
   readonly camera: THREE.PerspectiveCamera;
   view: View;
+  /** Which side of the car the wheel camera is currently mounted on (-1 left, 1 right). */
+  readonly wheelSide: -1 | 1;
+  /** True on frames where the camera jumped (view switch, reset, cinema cut) so audio suppresses Doppler spikes. */
+  readonly cut: boolean;
   /** The car the cameras are fixed to: its mounts and chase distance. */
   setCar(entry: CarEntry): void;
   /** Mouse drag in radians. */
@@ -68,6 +72,7 @@ export function createCameraRig(aspect: number): CameraRig {
   let time = 0;
   let roadsideS = 0;
   let wheelSide: 1 | -1 = 1;
+  let cut = false;
   let kick = 0;
   let lift = 0;
   let clearance: Headroom | undefined;
@@ -161,7 +166,10 @@ export function createCameraRig(aspect: number): CameraRig {
     const here = toRoadCoords(car.x, car.z).s;
     const passed = SHOTS[shot] === 'roadside' && here > roadsideS + 45;
     if (shotTime >= SHOT_SECONDS || passed || !settled) {
-      if (settled) shot = (shot + 1) % SHOTS.length;
+      if (settled) {
+        shot = (shot + 1) % SHOTS.length;
+        cut = true;
+      }
       shotTime = 0;
       roadsideS = here + clamp(speedOf(car) * 2.4, 22, 110);
       const u = shot % 2 ? 6.1 : -7;
@@ -220,9 +228,12 @@ export function createCameraRig(aspect: number): CameraRig {
   return {
     camera,
     get view() { return view; },
+    get wheelSide() { return wheelSide; },
+    get cut() { return cut; },
     set view(next: View) {
       view = next;
       settled = false;
+      cut = true;
       orbitYaw = orbitPitch = 0;
       shotTime = SHOT_SECONDS;
       wheelSide = 1;
@@ -230,6 +241,7 @@ export function createCameraRig(aspect: number): CameraRig {
     setCar(entry) {
       look = entry.look;
       settled = false;
+      cut = true;
     },
     look(yaw, pitch) {
       orbitYaw = wrapAngle(orbitYaw + yaw);
@@ -240,6 +252,7 @@ export function createCameraRig(aspect: number): CameraRig {
       distance = clamp(distance * Math.pow(1.1, steps), 0.7, 2.4);
     },
     update(car, model, originS, dt, headroom) {
+      cut = !settled;
       clearance = headroom;
       time += dt;
       idle += dt;
@@ -280,6 +293,7 @@ export function createCameraRig(aspect: number): CameraRig {
     },
     snap() {
       settled = false;
+      cut = true;
       kick = 0;
     },
     impact(speed) {

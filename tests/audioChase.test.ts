@@ -411,12 +411,17 @@ describe('S5: Traffic, Police, Crashes, bendAhead & Game/UI Audio', () => {
     const cleanOut = rClean.render(0.8, () => frame);
 
     let fired = false;
-    const out = renderer.render(2.5, (t) => {
+    const damagedFrame: AudioFrame = {
+      ...frame,
+      chassis: { ...frame.chassis, tyreDamaged: true },
+    };
+    const out = renderer.render(3.2, (t) => {
       if (!fired && t >= 0.2) {
         fired = true;
         renderer.graph.handleEvent({ type: 'spikeHit' });
       }
-      return frame;
+      // Tyre stays damaged from 0.2 s until 2.5 s, then is repaired (tyreDamaged = false)
+      return t >= 0.2 && t < 2.5 ? damagedFrame : frame;
     });
 
     // Puncture hiss in 2.5-6.5 kHz immediately after spikeHit (0.22..0.75 s)
@@ -457,6 +462,30 @@ describe('S5: Traffic, Police, Crashes, bendAhead & Game/UI Audio', () => {
     }
     expect(bestHz).toBeGreaterThanOrEqual(expectedFlapHz * 0.95);
     expect(bestHz).toBeLessThanOrEqual(expectedFlapHz * 1.05);
+
+    // Once tyreDamaged returns to false (after 2.5 s), periodic tyre-flap modulation at wheel rate stops
+    const flapMod = (slice: Float32Array): number => {
+      const len = Math.floor(slice.length / step);
+      const e = new Float32Array(len);
+      let l = 0;
+      let avg = 0;
+      for (let k = 0; k < len; k++) {
+        let sum = 0;
+        const b = k * step;
+        for (let j = 0; j < step; j++) {
+          l = l * 0.9 + slice[b + j]! * 0.1;
+          sum += Math.abs(l);
+        }
+        e[k] = sum / step;
+        avg += e[k]!;
+      }
+      avg /= len;
+      for (let k = 0; k < len; k++) e[k] = e[k]! - avg;
+      return goertzel(e, expectedFlapHz, envRate);
+    };
+    const activeFlapWin = monoMix(out.left, out.right, Math.floor(1.8 * RATE), Math.floor(2.3 * RATE));
+    const repairedWin = monoMix(out.left, out.right, Math.floor(2.65 * RATE), Math.floor(3.15 * RATE));
+    expect(dbfs(flapMod(activeFlapWin)) - dbfs(flapMod(repairedWin))).toBeGreaterThanOrEqual(10.0);
   });
 
   it('bendAhead tight emits 1 pulse panned ≥ 3 dB, severe emits 2 pulses within 300 ms ≥ 3 dB louder, no event = silence', () => {

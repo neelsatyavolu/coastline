@@ -24,6 +24,8 @@ export interface Events {
   readonly shifts: ReadonlyArray<'up' | 'down'>;
   /** Hardest barrier hit this frame, m/s. Features voice their own collisions. */
   readonly impact: number;
+  /** Side of the car that struck the barrier (-1 left, 0 front/rear, 1 right). */
+  readonly barrierSide?: -1 | 0 | 1;
   /** The self-driving car was stuck and has been put back on the road. */
   readonly recovered?: boolean;
   /** What struck the car this frame, side by side. */
@@ -117,6 +119,7 @@ export function createSimulation(
       if (ready !== current) current = previous = ready;
       const shifts: Array<'up' | 'down'> = [];
       let impact = 0;
+      let barrierSide: -1 | 0 | 1 = 0;
       const bumps: Bump[] = [];
       while (carry >= STEP) {
         carry -= STEP;
@@ -132,7 +135,13 @@ export function createSimulation(
         telemetry = result.telemetry;
         clock += STEP;
         let crashed = telemetry.impact > 0;
-        if (crashed) bumps.push(barrierBump(current, telemetry.impact));
+        if (crashed) {
+          const bump = barrierBump(current, telemetry.impact);
+          bumps.push(bump);
+          if (telemetry.impact >= impact) {
+            barrierSide = bump.side === 'left' ? -1 : bump.side === 'right' ? 1 : 0;
+          }
+        }
         if ((crashed || telemetry.scrape > 0) && barriers.touch('barrier', telemetry.impact, clock)) {
           bus.emit({ type: 'crash', target: 'barrier', speed: telemetry.impact });
         }
@@ -167,7 +176,7 @@ export function createSimulation(
         this.reset(toRoadCoords(previous.x, previous.z).s || 0);
       }
       view = interpolate(previous, current, carry / STEP);
-      return { shifts, impact, recovered, bumps };
+      return { shifts, impact, barrierSide, recovered, bumps };
     },
     reset(s = toRoadCoords(current.x, current.z).s) {
       current = previous = view = idling(spawn(s));

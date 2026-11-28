@@ -71,6 +71,9 @@ export class EngineSampleLayer {
   private offBands: IndexedBand[] = [];
   hasShiftDctSample = false;
   hasStartV8Sample = false;
+  hasBackfire1 = false;
+  hasBackfire2 = false;
+  hasBackfire3 = false;
 
   private readonly slotHandle = new Int32Array(4).fill(-1);
   private readonly slotBandIdx = new Int32Array(4).fill(-1);
@@ -151,6 +154,9 @@ export class EngineSampleLayer {
     this.offBands = offList;
     this.hasShiftDctSample = this.samples.hasSample('shift_dct');
     this.hasStartV8Sample = this.samples.hasSample('start_v8');
+    this.hasBackfire1 = this.samples.hasSample('backfire_1');
+    this.hasBackfire2 = this.samples.hasSample('backfire_2');
+    this.hasBackfire3 = this.samples.hasSample('backfire_3');
 
     for (let i = 0; i < 4; i++) {
       const h = this.slotHandle[i]!;

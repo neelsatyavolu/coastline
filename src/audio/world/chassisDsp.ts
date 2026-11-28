@@ -15,7 +15,6 @@ export const RUMBLE_GROOVE_M = 0.32;
 export const BRIDGE_JOINT_SPACING_M = 25;
 
 const TWO_PI = Math.PI * 2;
-const SPIKE_FLAP_DURATION_S = 12;
 
 // Float64Array state indices (zero HeapNumber boxing)
 const C_SPEED = 0, C_SLIP = 1, C_OFFROAD = 2, C_SCRAPE = 3, C_WET = 4, C_BRAKE = 5;
@@ -27,9 +26,9 @@ const C_SQUEAL_PH2 = 24, C_SQUEAL_DRIFT = 25, C_SQUEAL_WOB = 26, C_BROWN_L = 27;
 const C_BROWN_R = 28, C_GRAV_HIT_L = 29, C_GRAV_HIT_R = 30, C_WIND_GUST = 31;
 const C_WIPER_PH = 32, C_WIPER_ON = 33, C_BRAKE_PH = 34, C_FLAP_PH = 35;
 const C_FLAP_ENV = 36, C_FLAP_TONE = 37, C_SPIKE_HISS = 38, C_SPIKE_POP = 39;
-const C_SPIKE_TIMER = 40, C_PUDDLE_TMR = 41, C_PUDDLE_ENV = 42, C_PUDDLE_ATK = 43;
-const C_WHEEL_R = 44, C_WHEELBASE = 45, C_ASPHALT_PH = 46, C_SCRAPE_CHAT = 47;
-const C_STEAM_MOD = 48, C_PREV_RUM = 49, C_SQ_P1 = 50, C_SQ_P2 = 51, C_STATE_LEN = 52;
+const C_PUDDLE_TMR = 40, C_PUDDLE_ENV = 41, C_PUDDLE_ATK = 42;
+const C_WHEEL_R = 43, C_WHEELBASE = 44, C_ASPHALT_PH = 45, C_SCRAPE_CHAT = 46;
+const C_STEAM_MOD = 47, C_PREV_RUM = 48, C_SQ_P1 = 49, C_SQ_P2 = 50, C_STATE_LEN = 51;
 
 interface MutablePlayOpts {
   bus: 'chassis' | 'impact'; gain: number; rate: number; pan: number; loop: boolean; priority: number;
@@ -165,7 +164,6 @@ export class ChassisDsp implements SoundModule {
     if (event.type === 'spikeHit') {
       this.st[C_SPIKE_POP] = 1.0;
       this.st[C_SPIKE_HISS] = 1.0;
-      this.st[C_SPIKE_TIMER] = SPIKE_FLAP_DURATION_S;
       if (this.samples?.hasSample('spike_puncture')) {
         this.playOptsOneShot.bus = 'impact';
         this.playOptsOneShot.gain = 0.55;
@@ -610,7 +608,7 @@ export class ChassisDsp implements SoundModule {
   }
 
   private renderChassisExtras(buses: BusBuffers, frame: AudioFrame, count: number): void {
-    const s = this.st, invSr = this.invSr, blockSec = count * invSr;
+    const s = this.st, invSr = this.invSr;
     const speed = s[C_SPEED]!, scrape = s[C_SCRAPE]!, rad = s[C_RAD]!;
     const cockpit = s[C_COCKPIT]!, hood = s[C_HOOD]!, bumper = s[C_BUMPER]!;
     const rumbleLvl = s[C_RUMBLE_LVL]!, prevRumLvl = s[C_PREV_RUM]!, rumbleSide = s[C_RUMBLE_SIDE]!;
@@ -720,9 +718,8 @@ export class ChassisDsp implements SoundModule {
       s[C_SCRAPE_CHAT] = scCh;
     }
 
-    // Spike puncture hiss + blown tyre flap at wheel rotation rate speed/(2*pi*r)
-    let spikeTimer = s[C_SPIKE_TIMER]!, spikePop = s[C_SPIKE_POP]!, spikeHiss = s[C_SPIKE_HISS]!;
-    if (spikeTimer > 0) { spikeTimer = spikeTimer - blockSec > 0 ? spikeTimer - blockSec : 0; s[C_SPIKE_TIMER] = spikeTimer; }
+    // Spike puncture hiss + blown tyre flap at wheel rotation rate speed/(2*pi*r) following tyreDamaged only
+    let spikePop = s[C_SPIKE_POP]!, spikeHiss = s[C_SPIKE_HISS]!;
     if (spikePop > 1e-4 || spikeHiss > 1e-4) {
       this.hissHp.processBlockTo(nBufA, t1, count);
       const popDecay = this.popDecay, hissDecay = this.hissDecay;
@@ -735,7 +732,7 @@ export class ChassisDsp implements SoundModule {
       s[C_SPIKE_POP] = spikePop > -1e-20 && spikePop < 1e-20 ? 0 : spikePop;
       s[C_SPIKE_HISS] = spikeHiss > -1e-20 && spikeHiss < 1e-20 ? 0 : spikeHiss;
     }
-    if ((frame.chassis.tyreDamaged || spikeTimer > 0) && speed > 1.0) {
+    if (frame.chassis.tyreDamaged && speed > 1.0) {
       let fPh = s[C_FLAP_PH]!, fEnv = s[C_FLAP_ENV]!, fTone = s[C_FLAP_TONE]!;
       const fStep = (speed / (TWO_PI * s[C_WHEEL_R]!)) * invSr, fDecay = this.flapDecay;
       for (let i = 0; i < count; i++) {

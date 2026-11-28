@@ -39,6 +39,9 @@ export class EngineRig implements SoundModule {
   private rngState = 0x5a7f13c9 | 1;
   private frameReady = false;
   private limiterFlag = false;
+  private backfireIdx = 0;
+  private backfireCool = 0;
+  private readonly fxOpts = { bus: 'engine' as const, gain: 0.16, rate: 1, pan: 0, loop: false, priority: 35 };
 
   private carId: CarId = 'gt3';
   private recipe: EngineRecipe = getEngineRecipe('gt3');
@@ -307,6 +310,20 @@ export class EngineRig implements SoundModule {
     else this.renderIce(buses, count);
   }
 
+  private triggerBackfireSample(): void {
+    if (!this.samples || this.backfireCool > 0) return;
+    const sl = this.sampleLayer;
+    if (!sl.hasBackfire1 && !sl.hasBackfire2 && !sl.hasBackfire3) return;
+    const pick = this.backfireIdx++ % 3;
+    const id =
+      pick === 0 && sl.hasBackfire1 ? 'backfire_1'
+      : pick === 1 && sl.hasBackfire2 ? 'backfire_2'
+      : sl.hasBackfire3 ? 'backfire_3'
+      : sl.hasBackfire1 ? 'backfire_1' : 'backfire_2';
+    this.samples.play(id, this.fxOpts);
+    this.backfireCool = Math.round(0.14 * this.sampleRate);
+  }
+
   private renderIce(buses: BusBuffers, count: number): void {
     const r = this.recipe, s = this.st, scBuf = this.scratch;
     const sr = this.sampleRate, invSr = this.invSr;
@@ -423,6 +440,7 @@ export class EngineRig implements SoundModule {
 
       const slot = Math.floor(crankPhase * cyl) % cyl;
       if (cutSamples > 0) cutSamples--;
+      if (this.backfireCool > 0) this.backfireCool--;
 
       // Time-based rev limiter (17-21 Hz bounce) and ramped combustion gate (~0.18 gain, 3 ms)
       const limOn = limiter || (rpm >= redline - 35 && load > 0.45);
@@ -516,6 +534,12 @@ export class EngineRig implements SoundModule {
           const pNext = overrunEnv * (0.65 + 0.55 * uNoise);
           if (pNext > popEnv) popEnv = pNext;
           popFreq = r.overrunToneHz * (0.75 + 0.55 * uNoise); popPhase = 0;
+          if (pNext > 0.22 && this.backfireCool <= 0) {
+            const bg = 0.16 * r.overrunGain * pNext;
+            this.fxOpts.gain = bg < 0.05 ? 0.05 : bg > 0.30 ? 0.30 : bg;
+            this.fxOpts.rate = 0.94 + 0.06 * (this.backfireIdx % 3);
+            this.triggerBackfireSample();
+          }
         }
       }
       if (popEnv > 1e-4) {
