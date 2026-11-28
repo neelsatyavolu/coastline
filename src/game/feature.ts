@@ -10,7 +10,8 @@ import type { CarSpec } from '../car/catalog/types';
 import type { CarState } from '../car/physics';
 import type { Loader } from '../core/assets';
 import type { Quality } from '../render/quality';
-import type { TrafficLevel } from '../traffic/sim/state';
+import type { Box } from '../traffic/sim/collision';
+import type { TrafficLevel, Vehicle } from '../traffic/sim/state';
 import type { MapMarker } from '../ui/minimap';
 import type { Lod } from '../world/chunkTypes';
 import type { Sky } from '../world/sky';
@@ -22,6 +23,8 @@ export interface FeatureContext {
   readonly sky: Sky;
   /** Where to report what happens in the game. */
   readonly events: EventBus;
+  /** The features made before this one, in `FEATURES` order. */
+  readonly features?: readonly Feature[];
 }
 
 export interface FrameContext {
@@ -86,6 +89,12 @@ export interface Feature {
   reset?(car: CarState): void;
   /** Height above the road a camera at this world point needs to stay out of things. */
   headroom?(x: number, z: number): number;
+  /** Other road users, for features that must steer round them. */
+  vehicles?(): readonly Vehicle[];
+  /** Footprints other road users must keep out of (police cars and roadblocks). */
+  blocks?(): readonly Box[];
+  /** Once, a distance down the road to put the player's car back at (after being busted). */
+  relocate?(): number | null;
   /** Vehicles to show on the road strip. */
   mapMarkers?(): readonly MapMarker[];
   /**

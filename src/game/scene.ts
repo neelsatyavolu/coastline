@@ -77,7 +77,7 @@ export async function createStage(
   const features: Feature[] = [];
   const events = createEventBus();
   // One at a time, so a failure names the feature that caused it.
-  for (const factory of FEATURES) features.push(await factory({ renderer, loader, sky, events }));
+  for (const factory of FEATURES) features.push(await factory({ renderer, loader, sky, events, features }));
   const world = createWorld(materials, props, sky.sunDirection, farAhead, features);
   const effects = createEffects();
   scene.add(sunLight, sunLight.target, sky.mesh, ocean.mesh, world.group, car.root, effects.group);

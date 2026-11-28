@@ -8,6 +8,7 @@ import { createAir } from '../world/air/air';
 import { createTunnels } from '../world/tunnel/feature';
 import { createPlaces } from '../world/places/feature';
 import { createTrafficFeature } from '../traffic/feature';
+import { createPoliceFeature } from '../police/feature';
 import type { FeatureFactory } from './feature';
 
 export const FEATURES: readonly FeatureFactory[] = [
@@ -22,4 +23,6 @@ export const FEATURES: readonly FeatureFactory[] = [
   createPlaces,
   createAir,
   createTrafficFeature,
+  // After traffic: it steers round the vehicles traffic reports.
+  createPoliceFeature,
 ];

@@ -85,6 +85,7 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
       return hit;
     },
     autopilotLimit: (car) => traffic.limit(car),
+    vehicles: () => traffic.vehicles,
     reset(car) {
       traffic.clearAround(car);
       encounters.reset();
