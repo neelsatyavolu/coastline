@@ -91,6 +91,20 @@ const read = (p: Profile, s: number): number => {
 };
 
 /**
+ * The fastest a car at `s` travelling `dir` may go for every curve ahead (not
+ * only the sharp sections), taking `grip` m/s² sideways and braking at `decel`.
+ * A plain scan; for one or two cars (the rival, police units), not traffic.
+ */
+export function cornerSpeed(s: number, dir: 1 | -1, decel: number, grip = 9.5): number {
+  let limit = 150;
+  for (let d = 0; 2 * decel * d < limit * limit; d += 4) {
+    const k = Math.abs(roadCurvature(s + dir * d));
+    limit = Math.min(limit, Math.sqrt(grip / Math.max(k, 1e-4) + 2 * decel * d));
+  }
+  return limit;
+}
+
+/**
  * The fastest a car at `s` travelling `dir` may go for the sharp bends, keeping
  * under `lateral` m/s² round them and braking at no more than `decel`.
  * Infinity away from any section.

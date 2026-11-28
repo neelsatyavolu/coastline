@@ -191,7 +191,7 @@ body:has(#pause:not([hidden])) :is(#hud, .rear-mirror) { visibility: hidden; }
 .hud-top { position: absolute; top: var(--edge); right: var(--edge); display: flex; align-items: center; gap: 24px; font-weight: 500; }
 #camera-name { opacity: 0; transition: opacity 0.4s; }
 #camera-name.shown { opacity: 1; }
-#menu-button { pointer-events: auto; cursor: pointer; padding: 4px 12px; background: rgb(7 19 24 / 48%); border: 0; border-radius: 6px; }
+#menu-button { flex: none; white-space: nowrap; pointer-events: auto; cursor: pointer; padding: 4px 12px; background: rgb(7 19 24 / 48%); border: 0; border-radius: 6px; }
 
 .postmile {
   position: absolute; left: var(--edge); bottom: var(--edge);

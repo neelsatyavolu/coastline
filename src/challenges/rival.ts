@@ -8,7 +8,7 @@ import { clamp, damp, smoothstep } from '../core/math';
 import { hash } from '../core/noise';
 import { VEHICLES } from '../traffic/specs';
 import { halfLength, halfWidth, perMetre, type Vehicle } from '../traffic/sim/state';
-import { roadCurvature } from '../world/road';
+import { cornerSpeed } from '../world/bendSpeed';
 import { barrierLand, barrierSea, laneCentre, openLanes, widen } from '../world/lanes';
 import { openSpot, nextTrap, trapAt } from './speedTrap';
 
@@ -58,20 +58,6 @@ export function rivalSpot(n: number): number {
     places.set(n, at);
   }
   return at;
-}
-
-/** Sideways grip and top speed the rival plans its bends with, m/s² and m/s. */
-const CORNER_GRIP = 9.5;
-const PLAN_TOP = 150;
-
-/** Fastest the rival may go at `s` to take every bend ahead, braking at `decel`. */
-function cornerLimit(s: number, decel: number): number {
-  let limit = PLAN_TOP;
-  for (let d = 0; 2 * decel * d < limit * limit; d += 4) {
-    const k = Math.abs(roadCurvature(s + d));
-    limit = Math.min(limit, Math.sqrt(CORNER_GRIP / Math.max(k, 1e-4) + 2 * decel * d));
-  }
-  return limit;
 }
 
 export const parkedRival = (s: number): Vehicle => ({
@@ -175,7 +161,7 @@ export function rivalStep(
   const road = obstacles(quarry, around);
   const factor = pace(car.s - quarry.s);
   const target = Math.min(
-    top * factor, cornerLimit(car.s, PLAN_BRAKE) * Math.min(1, factor), followLimit(car, road),
+    top * factor, cornerSpeed(car.s, 1, PLAN_BRAKE) * Math.min(1, factor), followLimit(car, road),
   );
   const v = target > car.v
     ? Math.min(target, car.v + Math.min(ACCEL, POWER / Math.max(car.v, 1)) * factor * dt)

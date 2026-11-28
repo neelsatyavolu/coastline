@@ -21,14 +21,15 @@ export function lookAhead(speed: number): number {
   return 9 + speed * 0.62 - 6 * (1 - smoothstep(14, 30, speed));
 }
 
-export function autopilot(spec: CarSpec, car: CarState, cruise = 31): Controls {
+/** `lane` is the offset across the road to hold (the right-hand lane unless a feature asks otherwise). */
+export function autopilot(spec: CarSpec, car: CarState, cruise = 31, lane = LANE_CENTRE): Controls {
   const speed = speedOf(car);
   const { s, u } = toRoadCoords(car.x, car.z);
   const grip = surfaceGrip.value;
   // Pure pursuit towards a point further ahead the faster we go.
   const look = lookAhead(speed);
   // Aiming a little past the lane centre pulls the car back to it sooner.
-  const aim = LANE_CENTRE + clamp((LANE_CENTRE - u) * CORRECTION, -1, 1);
+  const aim = lane + clamp((lane - u) * CORRECTION, -1, 1);
   const targetX = lateralX(s + look, aim);
   const bearing = Math.atan2(targetX - car.x, -(-(s + look) - car.z));
   const error = wrapAngle(bearing - car.heading);

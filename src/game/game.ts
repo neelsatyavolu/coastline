@@ -353,6 +353,13 @@ export function createGame(
         carId: spec.id, units: preferences.units, vehicles,
       });
     }
+    // A feature may put the car back on the road (the police, after being busted).
+    for (const feature of stage.features) {
+      const back = feature.relocate?.();
+      if (back === null || back === undefined) continue;
+      simulation.reset(back);
+      rig.snap();
+    }
 
     if (audio) {
       for (const shift of events.shifts) audio.shift(shift);

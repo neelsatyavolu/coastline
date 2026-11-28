@@ -65,7 +65,12 @@ export interface CarState {
   /** Body-frame accelerations, used for weight transfer and body motion. */
   readonly accelForward: number;
   readonly accelRight: number;
+  /** Seconds left on tyres torn by a police spike strip; they grip FLAT_GRIP as well meanwhile. */
+  readonly flat?: number;
 }
+
+/** Share of the grip left on tyres torn by spikes. */
+export const FLAT_GRIP = 0.55;
 
 export interface Telemetry {
   /** 0..1 how hard the tyres are sliding. */
@@ -163,7 +168,7 @@ export function stepCar(
   const { spec } = settings;
   const { s, u } = toRoadCoords(car.x, car.z);
   const offroad = onBridge(s) ? 0 : smoothstep(SHOULDER - 0.4, SHOULDER + 1.1, Math.abs(narrow(s, u)));
-  const grip = spec.grip * surfaceGrip.value * (1 - 0.42 * offroad);
+  const grip = spec.grip * surfaceGrip.value * (1 - 0.42 * offroad) * (car.flat ? FLAT_GRIP : 1);
   const analogue = controls.analogue === true;
   const throttle = damp(car.throttle, controls.throttle, analogue ? TRIGGER_RATE : controls.throttle > car.throttle ? 11 : 18, dt);
   const brakeInput = damp(car.brake, controls.brake, analogue ? TRIGGER_RATE : controls.brake > car.brake ? 13 : 20, dt);
@@ -293,6 +298,7 @@ export function stepCar(
       drivetrain: power.drivetrain,
       accelForward: damp(car.accelForward, accelForward, 22, dt),
       accelRight: damp(car.accelRight, accelRight, 22, dt),
+      ...(car.flat ? { flat: Math.max(0, car.flat - dt) } : {}),
     },
     telemetry: {
       slip: slide * (1 - offroad * 0.7), offroad, impact: contact.impact, scrape: contact.scrape,
