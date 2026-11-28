@@ -3,6 +3,7 @@ import { lerp } from '../../core/math';
 import { CHUNK_LENGTH, INSTANCE_STRIDE, type ChunkData, type ScatterKind } from '../chunkTypes';
 import { sceneCoords } from '../lanes';
 import { sitesBetween, type Site } from '../sites';
+import { builtUp, townWeight } from '../towns';
 import { drivewayFor, trackDistance } from './placement';
 import { grazersIn } from './roadside/pasture';
 
@@ -47,10 +48,10 @@ export function rockClearance(index: number): (s: number, u: number, reach: numb
   const s0 = index * CHUNK_LENGTH;
   const tracks = sitesBetween(s0 - 60, s0 + CHUNK_LENGTH + 60).flatMap((site) => drivewayFor(site) ?? []);
   const grazers = grazersIn(index);
-  return (s, u, reach) => reach > LOOSE_REACH || (
+  return (s, u, reach) => !builtUp(s, u) && (reach > LOOSE_REACH || (
     tracks.every((track) => trackDistance(track, s, u) > 1.8 + reach)
     && grazers.every((g) => Math.hypot(g.s - s, g.u - u) > 1.4 + reach)
-  );
+  ));
 }
 
 /** Trees and bushes would swallow the stock grazing beside the road. */
@@ -62,7 +63,8 @@ export function clearForLandmarks(index: number, scatter: ChunkData['scatter']):
   const s0 = index * CHUNK_LENGTH;
   const sites = sitesBetween(s0 - 60, s0 + CHUNK_LENGTH + 60);
   const grazers = grazersIn(index);
-  if (sites.length === 0 && grazers.length === 0) return scatter;
+  const town = townWeight(s0) > 0 || townWeight(s0 + CHUNK_LENGTH) > 0;
+  if (sites.length === 0 && grazers.length === 0 && !town) return scatter;
   return Object.fromEntries(Object.entries(scatter).map(([kind, list]) => {
     const kept: number[] = [];
     for (let i = 0; i < list.length; i += INSTANCE_STRIDE) {
@@ -72,7 +74,9 @@ export function clearForLandmarks(index: number, scatter: ChunkData['scatter']):
       const width = list[i + 4]!;
       const overStock = BULKY.has(kind as ScatterKind)
         && grazers.some((g) => Math.hypot(g.s - s, g.u - u) < 1.6 + width * 0.45);
-      if (!overStock && !isBuiltOn(sites, kind as ScatterKind, s, u, width)) {
+      // Poles stay: the wires strung between them come from their own schedule.
+      const inTown = town && kind !== 'pole' && builtUp(s, u);
+      if (!overStock && !inTown && !isBuiltOn(sites, kind as ScatterKind, s, u, width)) {
         kept.push(...list.subarray(i, i + INSTANCE_STRIDE));
       }
     }

@@ -31,7 +31,7 @@ const rounded = (
 function spar(from: Point, to: Point, radius: number, colour: THREE.ColorRepresentation): THREE.BufferGeometry {
   const a = new THREE.Vector3(...from);
   const b = new THREE.Vector3(...to);
-  const geometry = new THREE.CylinderGeometry(radius * 0.7, radius, a.distanceTo(b), 5, 1, true);
+  const geometry = new THREE.CylinderGeometry(radius * 0.7, radius, a.distanceTo(b), 8, 1, true);
   geometry.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(THREE.Object3D.DEFAULT_UP, b.clone().sub(a).normalize()));
   const middle = a.add(b).multiplyScalar(0.5);
   return paint(geometry.translate(middle.x, middle.y, middle.z), colour);
@@ -62,7 +62,7 @@ const PROFILE: ReadonlyArray<readonly [number, number]> = [
   [1.025, 1], [1.02, 0.9], [0.995, 0.86], [0.985, 0.66], [0.97, 0.5], [0.955, 0.39],
   [0.87, -0.05], [0.7, -0.34], [0.42, -0.5], [0, -0.58],
 ];
-const STATIONS = 17;
+const STATIONS = 30;
 
 /**
  * A lofted hull pointing down -Z, floating with its waterline at y = 0. Each

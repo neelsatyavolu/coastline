@@ -6,6 +6,7 @@ import { MeshBuilder, type Vec3 } from './meshBuilder';
 import { sceneX } from './lanes';
 import { roadSurfaceOffset, roadY } from './road';
 import { BRIDGE_DEPTH, bridgeInCell, cutHeight, onBridge, terrainHeight, type Bridge } from './terrain';
+import { townWeight } from './towns';
 
 export const STEEL_RAIL_U = 6.95;
 export const TIMBER_RAIL_U = -7.9;
@@ -99,7 +100,7 @@ function timberRail(s0: number, lod: Lod): MeshData | null {
   const mesh = new MeshBuilder();
   spans(s0, 3, (a, b) => {
     const middle = (a + b) / 2;
-    if (onBridge(middle) || cutHeight(middle) > 2.2) return;
+    if (onBridge(middle) || cutHeight(middle) > 2.2 || townWeight(middle) > 0) return;
     // Every post settled differently; rails follow the post at each end.
     const key = (s: number): number => Math.round(s / 3);
     const sag = (s: number): number => (hash(key(s), 961) - 0.5) * 0.07;

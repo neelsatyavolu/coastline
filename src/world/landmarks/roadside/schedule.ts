@@ -7,6 +7,8 @@ import { advisorySpeed, bendsBetween, type Bend } from '../../bends';
 import { roadCurvature } from '../../road';
 import { sitesBetween, siteInCell, type Site } from '../../sites';
 import { bridgeInCell, cutHeight, onBridge } from '../../terrain';
+import { townWeight } from '../../towns';
+import { tunnelCover } from '../../tunnels';
 import { drivewayFor, trackDistance } from '../placement';
 
 const WALL_CELL = 430;
@@ -23,7 +25,7 @@ const nearVista = (s: number): boolean => {
 
 /** Stretches where a mortared stone parapet replaces the seaward steel rail. */
 export function stoneWallAt(s: number): boolean {
-  if (s < 0 || onBridge(s)) return false;
+  if (s < 0 || onBridge(s) || tunnelCover(s) > 0 || townWeight(s) > 0) return false;
   if (nearVista(s)) return true;
   const cell = Math.floor(s / WALL_CELL);
   if (hash(cell, 931) > 0.4) return false;
@@ -41,10 +43,10 @@ export const wallCovers = (s: number): boolean =>
   stoneWallAt((Math.floor(s / WALL_LENGTH) + 0.5) * WALL_LENGTH);
 
 /** True where the steel rail runs: it butts against the parapet's end piers. */
-export const railedAt = (s: number): boolean => !onBridge(s) && !wallCovers(s)
+export const railedAt = (s: number): boolean => !onBridge(s) && tunnelCover(s) === 0 && townWeight(s) === 0 && !wallCovers(s)
   && !wallCovers(s - WALL_PIER_REACH) && !wallCovers(s + WALL_PIER_REACH);
 
-const standable = (s: number): boolean => !onBridge(s) && cutHeight(s) < 1;
+const standable = (s: number): boolean => !onBridge(s) && cutHeight(s) < 1 && townWeight(s) === 0;
 
 const inDriveway = (s: number): boolean => sitesBetween(s - 60, s + 60).some((site) => {
   const track = drivewayFor(site);
@@ -261,7 +263,7 @@ function everySign(from: number, to: number): Sign[] {
       out.push({ s, u: SEAWARD, forward: true, face: { kind: 'warning', warning: 'rocks' } });
     }
   });
-  return out.filter((sign) => sign.s >= from && sign.s < to && !onBridge(sign.s));
+  return out.filter((sign) => sign.s >= from && sign.s < to && !onBridge(sign.s) && tunnelCover(sign.s) === 0);
 }
 
 export function signsBetween(from: number, to: number): Sign[] {

@@ -12,6 +12,7 @@ import { hash } from '../core/noise';
 import { BEND_SPACING, LANE_MARGIN, bendInCell } from './bends';
 import { lateralX, toRoadCoords, type RoadCoords } from './road';
 import { BRIDGE_SPACING, bridgeInCell } from './terrain';
+import { TUNNEL_APPROACH, tunnelsBetween } from './tunnels';
 
 export const LANE_WIDTH = 3.5;
 export const BASE_HALF_WIDTH = 5.4;
@@ -26,7 +27,7 @@ export const TAPER_PER_LANE = 160;
  */
 const LANE_HOLD = 170;
 /** No extra lanes this close to a bridge deck. */
-const BRIDGE_CLEAR = 60;
+const BRIDGE_CLEAR = 30;
 /** Beyond this, `laneEndAhead` reports Infinity. */
 export const LANE_END_RANGE = 400;
 
@@ -34,8 +35,8 @@ export const LANE_END_RANGE = 400;
 export function sectionLanes(k: number): 1 | 2 | 3 {
   if (k <= 0) return 1;
   const roll = hash(k, 611);
-  // Weighted to the wide end: bends and bridges take much of it away again.
-  return roll < 0.1 ? 1 : roll < 0.25 ? 2 : 3;
+  // Weighted to the wide end: bends, bridges and tunnels take much of it away again.
+  return roll < 0.03 ? 1 : roll < 0.08 ? 2 : 3;
 }
 
 /** Spacing of two lanes' tapers when they come or go together. */
@@ -80,7 +81,7 @@ function scheduledRuns(level: 2 | 3, from: number, to: number): Piece[] {
   return runs;
 }
 
-/** Stretches with only one lane each way: bridges and sharp bends, with their margins, in order. */
+/** Stretches with only one lane each way: bridges, sharp bends and tunnels, with their margins, in order. */
 function narrowZones(from: number, to: number): Piece[] {
   const zones: Piece[] = [];
   for (let c = Math.floor(from / BRIDGE_SPACING) - 1; c <= Math.floor(to / BRIDGE_SPACING) + 1; c++) {
@@ -92,6 +93,9 @@ function narrowZones(from: number, to: number): Piece[] {
   for (let c = Math.floor(from / BEND_SPACING) - 1; c <= Math.floor(to / BEND_SPACING) + 1; c++) {
     const bend = bendInCell(c);
     if (bend) zones.push({ a: bend.start - LANE_MARGIN, b: bend.end + LANE_MARGIN });
+  }
+  for (const tunnel of tunnelsBetween(from, to)) {
+    zones.push({ a: tunnel.start - TUNNEL_APPROACH - LANE_MARGIN, b: tunnel.end + TUNNEL_APPROACH + LANE_MARGIN });
   }
   return zones.sort((p, q) => p.a - q.a);
 }

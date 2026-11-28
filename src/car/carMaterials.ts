@@ -1,6 +1,6 @@
 /** Turns a car model's source materials into the game's, by the roles in its look. */
 import * as THREE from 'three';
-import { bindAtmosphere } from '../world/atmosphere';
+import { atmosphere, bindAtmosphere } from '../world/atmosphere';
 import type { CarLook, MaterialRole, MaterialRule } from './catalog/types';
 
 type Standard = THREE.MeshStandardMaterial;
@@ -71,6 +71,9 @@ function shade(material: Standard, sun: { value: number }, paint: boolean): void
   material.onBeforeCompile = (shader) => {
     bindAtmosphere(shader.uniforms);
     shader.uniforms.uCarSun = sun;
+    shader.uniforms.uCabinFill = cabinFill;
+    // The haze colour follows the sky through the day and the weather.
+    shader.uniforms.uCabinSky = atmosphere.uHazeNear;
     // Seen from inside the cabin, the paint's far face is bare carbon, not mirrored lettering.
     if (paint && material.normalMap) {
       shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
@@ -78,8 +81,11 @@ function shade(material: Standard, sun: { value: number }, paint: boolean): void
         #include <opaque_fragment>`);
     }
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uCarSun;')
+      .replace('#include <common>', '#include <common>\nuniform float uCarSun;\nuniform float uCabinFill;\nuniform vec3 uCabinSky;')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        // Strongest on faces turned up and back towards the driver, from the glass ahead.
+        float towardsGlass = max(dot(normal, vec3(0.0, 0.55, 0.84)), 0.0);
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * uCabinSky * uCabinFill * (0.3 + 0.7 * towardsGlass);
         reflectedLight.directDiffuse *= uCarSun;
         reflectedLight.directSpecular *= uCarSun;
         #ifdef USE_CLEARCOAT
@@ -88,6 +94,13 @@ function shade(material: Standard, sun: { value: number }, paint: boolean): void
   };
   material.customProgramCacheKey = () => (paint ? 'car-paint' : 'car');
 }
+
+/**
+ * Daylight spilling through the windscreen onto the cabin, 0 outside the
+ * cockpit view. Sky-coloured and soft, strongest on faces turned towards the
+ * glass, and fading with the sky.
+ */
+export const cabinFill = { value: 0 };
 
 export function refine(source: Standard, look: CarLook, paint: number, sun: { value: number }): Refined {
   const rule = ruleFor(look, source.name);

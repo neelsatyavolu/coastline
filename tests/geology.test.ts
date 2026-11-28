@@ -144,7 +144,8 @@ describe('rocks', () => {
       for (const rock of rocksForChunk(index, 0)) {
         if (rock.model !== 'boulder' || creekNear(index) !== null) continue;
         const x = rock.matrix[12]!;
-        const { s, u } = toRoadCoords(x, rock.matrix[14]!);
+        // The ground is read at narrow-road offsets, wherever the road is wide.
+        const { s, u } = sceneCoords(x, rock.matrix[14]!);
         // Rocks on the ragged cliff face are pushed sideways with it, so their
         // offset can't be read back from where they stand.
         const { bluff, cliff } = coastShape(s);

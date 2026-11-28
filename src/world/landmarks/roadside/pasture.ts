@@ -3,13 +3,14 @@ import { randomStream } from '../../../core/noise';
 import { CHUNK_LENGTH } from '../../chunkTypes';
 import { siteInCell, type Site } from '../../sites';
 import { cutHeight, onBridge } from '../../terrain';
+import { townWeight } from '../../towns';
 
 /** Length of one stretch of wire fence, along the road. */
 export const FENCE_LENGTH = 4;
 export const FENCE_U = -9.9;
 const REACH = 150;
-/** Cut faces and creeks interrupt the grazing. */
-const open = (s: number): boolean => s > 0 && !onBridge(s) && cutHeight(s) < 0.8;
+/** Cut faces, creeks and towns interrupt the grazing. */
+const open = (s: number): boolean => s > 0 && !onBridge(s) && cutHeight(s) < 0.8 && townWeight(s) === 0;
 
 export interface Grazer {
   readonly kind: 'cow' | 'horse' | 'sheep';

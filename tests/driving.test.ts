@@ -4,6 +4,7 @@ import { GT3 } from '../src/car/catalog/gt3';
 import { NO_CONTROLS, spawn, speedOf, stepCar, type CarState, type Controls, type Settings } from '../src/car/physics';
 import { createSimulation } from '../src/game/simulation';
 import { barrierSea } from '../src/world/lanes';
+import { openLanes } from '../src/world/lanes';
 import { BARRIER_SEA, roadHeading, toRoadCoords } from '../src/world/road';
 import { wrapAngle } from '../src/core/math';
 
@@ -50,7 +51,8 @@ describe('reversing', () => {
 describe('handbrake with help on', () => {
   for (const assist of ['full', 'sport'] as const) {
     it(`never spins in ${assist}, however long it is held`, () => {
-      for (const s of [2400, 8000]) {
+      // One lane each way: the barriers are near enough to catch a long slide.
+      for (const s of [200, 8000]) {
         for (const hold of [0.4, 1, 2.5]) {
           for (const steer of [1, -1]) {
             for (const throttle of [0, 1]) {
@@ -67,6 +69,24 @@ describe('handbrake with help on', () => {
       }
     });
   }
+
+  it('slides further with room to, on a wide stretch, and still comes back', () => {
+    expect(openLanes(2180)).toBe(2);
+    for (const assist of ['full', 'sport'] as const) {
+      for (const hold of [0.4, 1, 2.5]) {
+        for (const steer of [1, -1]) {
+          let worst = 0;
+          const end = run(moving(2180, 25, 3), 4, (_, t) => (t < hold
+            ? { steer, handbrake: true }
+            : { steer: t < hold + 0.4 ? -steer : 0, throttle: 1 }), { spec: GT3.spec, assist, transmission: 'auto' }, (car) => {
+            worst = Math.max(worst, bodySlip(car));
+          });
+          expect(worst, `${assist} hold ${hold} steer ${steer}`).toBeLessThan(0.9);
+          expect(bodySlip(end), `${assist} hold ${hold} steer ${steer}`).toBeLessThan(0.1);
+        }
+      }
+    }
+  });
 
   it('lets throttle sustain the slide', () => {
     const coast = run(moving(8000, 25, 3), 0.9, () => ({ steer: 0.4, handbrake: true }));
