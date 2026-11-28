@@ -37,62 +37,118 @@ export function sectionLanes(k: number): 1 | 2 | 3 {
   return roll < 0.4 ? 1 : roll < 0.72 ? 2 : 3;
 }
 
-/** Lanes gained `x` metres into a change of `lanes` lanes: one smooth taper per lane, held apart. */
-function tapers(x: number, lanes: number): number {
-  let gained = 0;
-  for (let i = 0; i < lanes; i++) {
-    const start = i * (TAPER_PER_LANE + LANE_HOLD);
-    gained += smoothstep(start, start + TAPER_PER_LANE, x);
-  }
-  return gained;
-}
+/** Spacing of two lanes' tapers when they come or go together. */
+const LANE_STEP = TAPER_PER_LANE + LANE_HOLD;
+/**
+ * Full-width road a lane needs between its tapers: the 50, 100 and 150 m
+ * merge arrows for traffic either way, each 4.6 m long, plus a margin.
+ */
+const MIN_FULL = 170;
+/** Bridges are never further apart than this, so no lane runs longer. */
+const SEARCH = 3200;
 
-/** The plain schedule: each section's lane count, tapering in at its start. */
-function scheduled(s: number): number {
-  const k = Math.floor(s / SECTION_LENGTH);
-  const from = sectionLanes(k - 1);
-  const to = sectionLanes(k);
-  if (from === to) return to;
-  return from + Math.sign(to - from) * tapers(s - k * SECTION_LENGTH, Math.abs(to - from));
-}
-
-/** Most lanes allowed near bridges: one on and around the deck, stepping up to three. */
-function bridgeCap(s: number): number {
-  const cell = Math.floor(s / BRIDGE_SPACING);
-  let cap = 3;
-  for (let c = cell - 1; c <= cell + 1; c++) {
-    const bridge = bridgeInCell(c);
-    // Measured from the end of the stretch that `onBridge` counts as the bridge.
-    const away = Math.abs(s - bridge.centre) - (bridge.halfSpan + 12);
-    cap = Math.min(cap, 1 + tapers(away - BRIDGE_CLEAR, 2));
-  }
-  return cap;
-}
-
-/** One lane each way through a sharp bend and LANE_MARGIN either side, stepping up to three. */
-function bendCap(s: number): number {
-  const cell = Math.floor(s / BEND_SPACING);
-  let cap = 3;
-  for (let c = cell - 1; c <= cell + 1; c++) {
-    const bend = bendInCell(c);
-    if (!bend) continue;
-    const away = Math.max(bend.start - s, s - bend.end) - LANE_MARGIN;
-    cap = Math.min(cap, 1 + tapers(away, 2));
-  }
-  return cap;
+/**
+ * Where an extra lane is: its taper in starts at `a`, its taper out ends at
+ * `b`, and it is full width from a + TAPER_PER_LANE to b - TAPER_PER_LANE.
+ */
+interface Piece {
+  readonly a: number;
+  readonly b: number;
 }
 
 /**
- * Limits on the lane count, each a function of `s` that tapers no faster than
- * one lane per TAPER_PER_LANE metres. Add one here to force fewer lanes in a
- * kind of section (bends, towns); the lane count is the lowest of them all.
+ * The schedule's runs of lane `level` (2 or 3) over `[from, to]`, before
+ * bridges and bends: at a section boundary each lane gained or lost tapers in
+ * turn, LANE_STEP apart, the inner lane opening first and closing last.
  */
-const CAPS: readonly ((s: number) => number)[] = [bridgeCap, bendCap];
+function scheduledRuns(level: 2 | 3, from: number, to: number): Piece[] {
+  const runs: Piece[] = [];
+  let start: number | null = sectionLanes(Math.floor(from / SECTION_LENGTH)) >= level ? from : null;
+  for (let j = Math.floor(from / SECTION_LENGTH) + 1; j * SECTION_LENGTH <= to; j++) {
+    const before = sectionLanes(j - 1);
+    const after = sectionLanes(j);
+    const boundary = j * SECTION_LENGTH;
+    if (before < level && level <= after) {
+      start = boundary + (level - before - 1) * LANE_STEP;
+    } else if (after < level && level <= before && start !== null) {
+      runs.push({ a: start, b: boundary + (before - level) * LANE_STEP + TAPER_PER_LANE });
+      start = null;
+    }
+  }
+  if (start !== null) runs.push({ a: start, b: to });
+  return runs;
+}
 
-/** Lanes per direction, continuous from 1 to 3 through the tapers. */
+/** Stretches with only one lane each way: bridges and sharp bends, with their margins, in order. */
+function narrowZones(from: number, to: number): Piece[] {
+  const zones: Piece[] = [];
+  for (let c = Math.floor(from / BRIDGE_SPACING) - 1; c <= Math.floor(to / BRIDGE_SPACING) + 1; c++) {
+    const bridge = bridgeInCell(c);
+    // Measured from the end of the stretch that `onBridge` counts as the bridge.
+    const reach = bridge.halfSpan + 12 + BRIDGE_CLEAR;
+    zones.push({ a: bridge.centre - reach, b: bridge.centre + reach });
+  }
+  for (let c = Math.floor(from / BEND_SPACING) - 1; c <= Math.floor(to / BEND_SPACING) + 1; c++) {
+    const bend = bendInCell(c);
+    if (bend) zones.push({ a: bend.start - LANE_MARGIN, b: bend.end + LANE_MARGIN });
+  }
+  return zones.sort((p, q) => p.a - q.a);
+}
+
+/**
+ * The parts of `runs` inside `limits` and outside every zone, keeping only
+ * those long enough for both tapers and the merge arrows.
+ */
+function cut(runs: readonly Piece[], limits: readonly Piece[], zones: readonly Piece[]): Piece[] {
+  const out: Piece[] = [];
+  for (const run of runs) {
+    for (const limit of limits) {
+      let a = Math.max(run.a, limit.a);
+      const b = Math.min(run.b, limit.b);
+      for (const zone of [...zones, { a: b, b: Infinity }]) {
+        const end = Math.min(b, zone.a);
+        if (end - a >= 2 * TAPER_PER_LANE + MIN_FULL) out.push({ a, b: end });
+        a = Math.max(a, zone.b);
+        if (a >= b) break;
+      }
+    }
+  }
+  return out;
+}
+
+const share = (piece: Piece, s: number): number =>
+  smoothstep(piece.a, piece.a + TAPER_PER_LANE, s) - smoothstep(piece.b - TAPER_PER_LANE, piece.b, s);
+
+/** The extra-lane pieces touching each section, worked out once. */
+const piecesBySection = new Map<number, readonly Piece[]>();
+
+function piecesNear(k: number): readonly Piece[] {
+  let pieces = piecesBySection.get(k);
+  if (pieces) return pieces;
+  // A lane never runs past a bridge, and bridges are under SEARCH apart.
+  const from = k * SECTION_LENGTH - SEARCH;
+  const to = (k + 1) * SECTION_LENGTH + SEARCH;
+  const zones = narrowZones(from, to);
+  const two = cut(scheduledRuns(2, from, to), [{ a: from, b: to }], zones);
+  // The third lane stays a LANE_HOLD inside the second.
+  const inside = two.map((p) => ({ a: p.a + LANE_STEP, b: p.b - LANE_STEP }));
+  const three = cut(scheduledRuns(3, from, to), inside, []);
+  const lo = k * SECTION_LENGTH;
+  const hi = lo + SECTION_LENGTH;
+  pieces = [...two, ...three].filter((p) => p.b > lo && p.a < hi);
+  piecesBySection.set(k, pieces);
+  return pieces;
+}
+
+/**
+ * Lanes per direction, continuous from 1 to 3 through the tapers. Every extra
+ * lane opens fully and has full-width road for its merge arrows, or is not
+ * opened at all; none comes within BRIDGE_CLEAR of a bridge or LANE_MARGIN of
+ * a sharp bend.
+ */
 export function laneCount(s: number): number {
-  let n = scheduled(s);
-  for (const cap of CAPS) n = Math.min(n, cap(s));
+  let n = 1;
+  for (const piece of piecesNear(Math.floor(s / SECTION_LENGTH))) if (s > piece.a && s < piece.b) n += share(piece, s);
   return n;
 }
 

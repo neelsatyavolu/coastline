@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { randomStream } from '../../../core/noise';
 import { CHUNK_LENGTH } from '../../chunkTypes';
-import { sceneX } from '../../lanes';
+import { extraWidth, narrow, sceneX } from '../../lanes';
 import { roadGrade, roadHeading, roadSlopeX, roadSurfaceOffset, roadY } from '../../road';
 import { sitesBetween } from '../../sites';
 import { sunVisibility, type SunDirection } from '../../sunShadow';
@@ -35,6 +35,9 @@ export interface ChunkRoadside {
 
 const AMBER = new THREE.Color(1, 0.55, 0.05);
 const WHITE = new THREE.Color(0.85, 0.86, 0.82);
+/** Offsets outside the real edge line, on the narrow road, of the edge studs and verge gravel. */
+const STUD_U = 4.12;
+const GRAVEL_U = 4.55;
 const STONES = [0x8f8374, 0x6c6157, 0xa89a85, 0x5a534d].map((hex) => new THREE.Color(hex));
 
 const euler = new THREE.Euler();
@@ -146,7 +149,10 @@ function studs(s0: number, out: Item[]): void {
   };
   for (let s = s0; s < s0 + CHUNK_LENGTH; s += 8) {
     add(s, 0, 0.002, AMBER, [1, 1, 1.1]);
-    for (const u of [-4.12, 4.12]) if ((s - s0) % 16 === 0) add(s + 3, u, 0.002, WHITE, [0.85, 0.85, 0.9]);
+    // Just outside the edge lines, wherever they are on a wide road.
+    for (const side of [-1, 1]) {
+      if ((s - s0) % 16 === 0) add(s + 3, narrow(s + 3, side * (STUD_U + extraWidth(s + 3))), 0.002, WHITE, [0.85, 0.85, 0.9]);
+    }
     // Reflector tabs on the steel rail.
     if (railedAt(s + 2.4)) add(s + 2.4, 6.9, 0.64, AMBER, [0.35, 1, 0.7], Math.PI / 2);
   }
@@ -160,7 +166,8 @@ function pebbles(s0: number, index: number, out: Item[]): void {
     const side = random() < 0.5 ? -1 : 1;
     const fallen = side < 0 && i % 9 === 0 && cutHeight(s) > 3;
     const reach = Math.pow(random(), 0.55);
-    const u = side * (fallen ? 6.4 + random() * 1.1 : 4.55 + reach * 1.7);
+    // Gravel lies from the real edge line out; fallen rock beyond the barrier line.
+    const u = fallen ? side * (6.4 + random() * 1.1) : narrow(s, side * (GRAVEL_U + extraWidth(s) + reach * 1.7));
     const size = fallen ? 0.07 + random() * random() * 0.22 : 0.012 + random() * random() * 0.05 * (0.4 + reach);
     const colour = STONES[Math.floor(random() * STONES.length)]!;
     const yaw = random() * Math.PI * 2;
