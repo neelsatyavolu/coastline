@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GT3 } from '../src/car/catalog/gt3';
 import { NO_CONTROLS, spawn, type CarState, type Settings } from '../src/car/physics';
 import type { Feature } from '../src/game/feature';
-import { createContactLog, createEventBus, type GameEvent } from '../src/game/events';
+import { HARD_HIT, createContactLog, createEventBus, type GameEvent } from '../src/game/events';
 import { createDriftWatch } from '../src/game/drift';
 import { DEFAULT_PROGRESS, loadProgress, parseProgress, saveProgress } from '../src/game/progress';
 import { STEP, createSimulation } from '../src/game/simulation';
@@ -58,6 +58,24 @@ describe('contact log', () => {
     expect(log.touch(2, 5, 2.0)).toBe(true);
     log.clear();
     expect(log.touch(1, 5, 2.1)).toBe(true);
+  });
+
+  it('reports again, once, when a gentle contact turns into a hard hit', () => {
+    const log = createContactLog();
+    expect(log.touch(1, 2, 0)).toBe(true);
+    expect(log.touch(1, 5.9, 0.2)).toBe(false);
+    expect(log.touch(1, 6, 0.5)).toBe(true);
+    expect(log.touch(1, 12, 0.7)).toBe(false);
+    expect(log.touch(1, 2, 0.9)).toBe(false);
+    expect(log.touch(1, 9, 1.1)).toBe(false);
+  });
+
+  it('takes its own bar for a hard hit', () => {
+    const log = createContactLog(HARD_HIT.police);
+    expect(log.touch(1, 6.5, 0)).toBe(true);
+    expect(log.touch(1, 7.9, 0.2)).toBe(false);
+    expect(log.touch(1, 8, 0.4)).toBe(true);
+    expect(log.touch(1, 8.5, 0.6)).toBe(false);
   });
 });
 
