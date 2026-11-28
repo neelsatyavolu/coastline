@@ -6,7 +6,7 @@ import { MeshoptSimplifier } from 'meshoptimizer';
 import { WHEELS } from '../../../src/car/modelContract.ts';
 import { smallestAxis } from '../../../src/car/modelGeometry.ts';
 import { boundsOf, detach, rotate } from './source.mjs';
-import { matchesPart } from './select.mjs';
+import { islandsOf, matchesPart, trianglesOf } from './select.mjs';
 import { creaseNormals } from './normals.mjs';
 
 const translation = ([x, y, z]) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1];
@@ -73,24 +73,46 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const normalise = (v) => { const l = Math.hypot(...v); return v.map((x) => x / l); };
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
-/** Maps the dash canvas flat across the screen: u to the right, v upwards. */
-function planarUv(doc, primitives) {
-  const normal = smallestAxis(vertices(primitives));
+/** A flat projection of these points: u to the right, v upwards (or away from the driver when lying flat). */
+function planarFrame(points) {
+  const normal = smallestAxis(points);
   const right = normalise([1 - normal[0] * normal[0], -normal[0] * normal[1], -normal[0] * normal[2]]);
   let up = cross(normal, right);
   if (up[1] < 0) up = up.map((v) => -v);
-  const all = vertices(primitives);
-  const us = all.map((p) => dot(p, right));
-  const vs = all.map((p) => dot(p, up));
+  const us = points.map((p) => dot(p, right));
+  const vs = points.map((p) => dot(p, up));
   const [u0, u1, v0, v1] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
+  return (p) => [(dot(p, right) - u0) / (u1 - u0 || 1), (dot(p, up) - v0) / (v1 - v0 || 1)];
+}
+
+/** Maps the dash canvas flat across the screen: u to the right, v upwards. */
+function planarUv(doc, primitives) {
+  const map = planarFrame(vertices(primitives));
   const e = [0, 0, 0];
   for (const p of primitives) {
     const position = p.getAttribute('POSITION');
     const uv = new Float32Array(position.getCount() * 2);
-    for (let i = 0; i < position.getCount(); i++) {
-      position.getElement(i, e);
-      uv[i * 2] = (dot(e, right) - u0) / (u1 - u0 || 1);
-      uv[i * 2 + 1] = (dot(e, up) - v0) / (v1 - v0 || 1);
+    for (let i = 0; i < position.getCount(); i++) uv.set(map(position.getElement(i, e)), i * 2);
+    p.setAttribute('TEXCOORD_0', doc.createAccessor().setType('VEC2').setArray(uv).setBuffer(doc.getRoot().listBuffers()[0]));
+  }
+}
+
+/** As `planarUv`, but each connected piece is a display of its own showing the whole dash. */
+function planarUvEach(doc, primitives) {
+  const e = [0, 0, 0];
+  for (const p of primitives) {
+    const position = p.getAttribute('POSITION');
+    const triangles = trianglesOf(p);
+    const { islandOf } = islandsOf(p, triangles);
+    const pieces = new Map();
+    for (let t = 0; t < triangles.count; t++) {
+      if (!pieces.has(islandOf[t])) pieces.set(islandOf[t], new Set());
+      for (let k = 0; k < 3; k++) pieces.get(islandOf[t]).add(triangles.indices[t * 3 + k]);
+    }
+    const uv = new Float32Array(position.getCount() * 2);
+    for (const piece of pieces.values()) {
+      const map = planarFrame([...piece].map((i) => position.getElement(i, e).slice()));
+      for (const i of piece) uv.set(map(position.getElement(i, e)), i * 2);
     }
     p.setAttribute('TEXCOORD_0', doc.createAccessor().setType('VEC2').setArray(uv).setBuffer(doc.getRoot().listBuffers()[0]));
   }
@@ -168,7 +190,20 @@ export function assemble(doc, scene, slices, place, config) {
     if (!groups.has(slice.group)) groups.set(slice.group, []);
     groups.get(slice.group).push(primitive);
   }
-  if (config.screenQuad) groups.set('screen', [screenQuad(doc, config.screenQuad)]);
+  // A quad is the display for a model without one, or a second one beside it.
+  const quad = config.screenQuad ? screenQuad(doc, config.screenQuad) : null;
+  if (quad) {
+    const own = groups.get('screen') ?? [];
+    // The game draws every display with its own canvas, so beside the model's own display
+    // the quad shares its material and attributes and costs no extra draw.
+    if (own.length) {
+      quad.setMaterial(own[0].getMaterial());
+      for (const p of own) for (const semantic of p.listSemantics()) {
+        if (!['POSITION', 'NORMAL', 'TEXCOORD_0'].includes(semantic)) p.setAttribute(semantic, null);
+      }
+    }
+    groups.set('screen', [...own, quad]);
+  }
   const car = doc.createNode('car');
   scene.addChild(car);
   const add = (name, parent, primitives, origin = [0, 0, 0]) => {
@@ -184,7 +219,13 @@ export function assemble(doc, scene, slices, place, config) {
   const facts = {};
   for (const name of ['body', 'overhead', 'screen', 'mirrors', 'lamps_head', 'lamps_brake']) {
     const primitives = groups.get(name);
-    if (name === 'screen' && primitives && config.screenUv === 'planar') planarUv(doc, primitives);
+    if (name === 'screen' && primitives && config.screenUv === 'planar-each') planarUvEach(doc, primitives);
+    if (name === 'screen' && primitives && config.screenUv === 'planar') {
+      // Each display shows the whole dash.
+      const others = primitives.filter((p) => p !== quad);
+      if (others.length) planarUv(doc, others);
+      if (quad) planarUv(doc, [quad]);
+    }
     if (primitives || name === 'body' || name === 'overhead') add(name, car, primitives);
   }
   const steering = groups.get('steering');

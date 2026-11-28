@@ -3,7 +3,8 @@
  * sky, for checking a built model. Query options (all optional): `view`, `paint`
  * (index), `steer` (-1..1), `brake` (0/1), `speed` (m/s, spins the wheels),
  * `debug` (hub, axle and steering axis markers, and the spec's box).
- * `window.carLab` drives it from scripts: `set({ view, paint, steer, brake, speed, debug })`, `info()`.
+ * `window.carLab` drives it from scripts: `set({ view, paint, steer, brake, speed, debug })`, `info()`,
+ * `pick(x, y)` (what a pixel shows, in the car's frame).
  */
 import * as THREE from 'three';
 import { createLoader } from '../core/assets';
@@ -201,7 +202,17 @@ export async function runCarLab(canvas: HTMLCanvasElement): Promise<void> {
       credit: entry.look.credit,
     };
   };
-  Object.assign(window, { carLab: { set, info, ready: () => loading } });
+  /** What the pixel (x, y) shows: the mesh and the point in the car's frame, to place parts. */
+  const pick = (x: number, y: number): object | null => {
+    if (!model) return null;
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), camera);
+    const hit = ray.intersectObject(model.root, true)[0];
+    if (!hit) return null;
+    const local = model.body.worldToLocal(hit.point.clone());
+    return { name: hit.object.name, parent: hit.object.parent?.name, point: local.toArray().map((v) => +v.toFixed(3)) };
+  };
+  Object.assign(window, { carLab: { set, info, pick, ready: () => loading } });
 
   let last = performance.now();
   renderer.setAnimationLoop((now) => {

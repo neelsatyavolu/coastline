@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { CARS } from '../src/car/catalog';
 import { rpmLabel } from '../src/car/dashScreen';
 import {
-  LIMITS, REQUIRED_NODES, WHEELS, meshCentreInParent, originOf, readGlbJson, summariseGlb, type GlbSummary,
+  LIMITS, REQUIRED_NODES, WHEELS, apply, meshCentreInParent, originOf, readGlbJson, summariseGlb, type GlbSummary,
 } from '../src/car/modelContract';
 import { camberOf, cornerOf, smallestAxis } from '../src/car/modelGeometry';
 
@@ -59,6 +59,17 @@ describe.each(CARS.map((entry) => [entry.spec.id, entry] as const))('the %s mode
       expect(Math.abs(radius - spec.wheelRadius), key).toBeLessThan(0.04);
       expect(Math.abs(hub(key)[1] - radius), `${key} hub height is its radius`).toBeLessThan(0.02);
     }
+  });
+
+  it('has a live display in front of the driver', () => {
+    const screen = glb.nodes.indexOf(glb.node('screen')!);
+    expect(screen).toBeGreaterThanOrEqual(0);
+    // The screen and the unnamed children meshopt moves its meshes into.
+    const parts = glb.nodes.filter((n, i) => i === screen || n.parent === screen);
+    const xs = parts.flatMap((n) => (n.meshBox ? [n.meshBox.min, n.meshBox.max].map((c) => apply(n.world, c)[0]) : []));
+    const eye = look.mounts.cockpit.eye[0];
+    expect(Math.min(...xs), 'reaches the driver').toBeLessThan(eye + 0.08);
+    expect(Math.max(...xs), 'reaches the driver').toBeGreaterThan(eye - 0.08);
   });
 
   it('carries the source credit', () => {

@@ -30,8 +30,9 @@
 //                keeping edges sharper than `degrees`
 //   textures     { size: 1024, sizes: [{ match: /material/, size }], quality: 88 }
 //   screenQuad   { centre, width, height, tilt }: adds a display (game axes, tilt in
-//                degrees leaning back) to a model that has none
-//   screenUv     'planar' maps the dash canvas flat across `screen`; 'source' keeps UVs
+//                degrees leaning back), to a model that has none or beside its own
+//   screenUv     'planar' maps the dash canvas flat across `screen`; 'planar-each' maps it
+//                onto each connected piece (a cluster and a centre display); 'source' keeps UVs
 //   steeringRake degrees the steering column rises towards the driver (default 15);
 //                or steeringAxis, a game-frame axis pointing at the driver
 //   overheadCover { centre: [x, y, z], radius }: disc shown when `overhead` is hidden

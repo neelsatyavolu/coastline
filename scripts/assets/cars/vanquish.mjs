@@ -45,6 +45,8 @@ export default {
     { material: /^(material|Base_Geo|GrilleNoAlpha1_Geo)$/, ratio: 0.7, error: 0.0008 },
   ],
   textures: { size: 512, quality: 82 },
+  // The cluster behind the wheel has no face of its own to draw on: a display is added there.
+  screenQuad: { centre: [-0.372, 0.885, -0.272], width: 0.27, height: 0.085, tilt: 15 },
   screenUv: 'planar',
   steeringRake: 12.9,
 };

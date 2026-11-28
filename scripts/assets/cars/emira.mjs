@@ -23,6 +23,8 @@ export default {
   // The calipers were authored glowing.
   materials: [{ match: /MAT_Brake1/, edit: (m) => m.setEmissiveFactor([0, 0, 0]).setEmissiveTexture(null) }],
   textures: { size: 512, quality: 85 },
+  // The cluster's own fixed "0 N" picture is covered by a live display.
+  screenQuad: { centre: [-0.315, 0.795, -0.714], width: 0.25, height: 0.075, tilt: 22 },
   screenUv: 'planar',
   steeringRake: 15.8,
 };

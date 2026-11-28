@@ -50,6 +50,12 @@ export default {
       islandIn: { min: [-0.09, 0.43, 0.39], max: [0.09, 0.71, 0.51] },
       where: (t) => t.island.triangles === 585,
     },
+    // The instrument cluster behind the wheel: a second display.
+    {
+      group: 'screen', material: /InteriorA_Material1$/,
+      islandIn: { min: [0.14, 0.68, 0.54], max: [0.46, 0.83, 0.65] },
+      where: (t) => t.island.triangles === 447,
+    },
     { group: 'mirrors', material: /Coloured_Material1$/, where: (t) => Math.abs(t.c[0]) > 0.92 && t.island.triangles === 151 },
     { group: 'lamps_head', material: /LightA_Material1$/, where: (t) => t.c[2] > 1 },
     { group: 'lamps_brake', material: /LightA_Material1$/, where: (t) => t.c[2] < -1 },
@@ -65,6 +71,6 @@ export default {
     { match: /^red_glass$/, edit: paintLens },
   ],
   textures: { size: 1024, quality: 85 },
-  screenUv: 'planar',
+  screenUv: 'planar-each',
   steeringRake: 6.8,
 };
