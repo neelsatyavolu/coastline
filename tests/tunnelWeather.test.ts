@@ -89,6 +89,25 @@ describe('headlamps in a tunnel', () => {
   });
 });
 
+describe('lamps left over from a tunnel', () => {
+  it('are not drawn at the next one', () => {
+    const stage = driveAt('golden', INSIDE, 1);
+    const layout = layoutLamps(boxIn(stage.car.body, stage.car.body));
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 1.5, -4);
+    const draw = (s: number): void => {
+      renderOrigin.s = s;
+      clock += 100;
+      stage.scene.onBeforeRender(renderer, stage.scene, camera, null as never, null as never, null as never);
+    };
+    // Added while still lit, then never drawn: the road ahead is open.
+    drawVehicleLamps(new THREE.Matrix4().makeTranslation(0, 0, -20), layout);
+    draw(OUTSIDE);
+    draw(INSIDE);
+    expect(glows(stage)).toBe(4);
+  });
+});
+
 describe('the light of a tunnel’s lamps', () => {
   const lamplight = (stage: Stage): THREE.HemisphereLight | undefined =>
     stage.scene.getObjectByProperty('type', 'HemisphereLight') as THREE.HemisphereLight | undefined;

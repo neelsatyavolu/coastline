@@ -188,6 +188,11 @@ export function createLamps(): Lamps {
       settings = next;
       shared.uScatter.value = next.scatter;
       group.visible = next.lamps > 0;
+      // Anything added for a frame that will not be sent is forgotten.
+      if (next.lamps <= 0) {
+        glowCount = poolCount = coneCount = 0;
+        marked = null;
+      }
     },
     vehicle(placement, layout, options = {}) {
       if (settings.lamps <= 0) return;
