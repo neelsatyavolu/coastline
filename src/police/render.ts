@@ -1,7 +1,8 @@
 /**
  * Draws the police: the two car models, their red and blue light bars, a wash
  * of the same colours on the road round each car, and their lamps after dark.
- * The models load the first time the police are needed, not before Drive.
+ * The models load in the background soon after the coast appears (see the
+ * feature), and are drawn only once their shaders and textures are ready.
  */
 import * as THREE from 'three';
 import type { Loader } from '../core/assets';
@@ -10,6 +11,7 @@ import { surfaceHeight } from '../world/terrain';
 import { lateralX } from '../world/road';
 import { boxIn, drawVehicleLamps, layoutLamps, type LampLayout } from '../world/conditions/headlights';
 import { lens } from '../world/conditions/lens';
+import { warmUp } from '../render/warm';
 import { glowMaterial } from './glow';
 import { UNIT_SIZE, worldHeading, type Unit, type UnitKind } from './driver';
 
@@ -191,27 +193,26 @@ export function createPoliceRender(loader: Loader, renderer?: THREE.WebGLRendere
     kindOf.delete(id);
   };
 
-  /** Compiles the cars' shaders before the first one is seen, so the chase does not start with a stall. */
-  const warm = async (scene: THREE.Object3D | null): Promise<void> => {
+  /** Compiles the cars' shaders and uploads their textures before the first one is seen, so the chase does not start with a stall. */
+  const warm = async (scene: THREE.Object3D | null, loaded: ReadonlyMap<UnitKind, Template>): Promise<void> => {
     if (!renderer || !(scene instanceof THREE.Scene)) return;
-    const copies = [...templates.values()].map(instance);
-    for (const copy of copies) {
-      copy.root.position.set(0, -500, 0);
-      group.add(copy.root);
-    }
-    const camera = new THREE.PerspectiveCamera();
-    const done = renderer.compileAsync(group, camera, scene);
-    for (const copy of copies) group.remove(copy.root);
-    await done.catch((error: unknown) => console.warn('Police shaders compile on first sight instead.', error));
+    const copies = new THREE.Group();
+    copies.position.set(0, -500, 0);
+    for (const template of loaded.values()) copies.add(instance(template).root);
+    await warmUp(renderer, copies, scene).catch((error: unknown) => console.warn('Police shaders compile on first sight instead.', error));
   };
 
   const render: PoliceRender = {
     group,
     get ready() { return templates.size === 2; },
     prepare(scene) {
+      // The cars are drawn only once warmed, or the first to show would stall the frame.
+      const loaded = new Map<UnitKind, Template>();
       loading ??= Promise.all((Object.keys(MODELS) as UnitKind[]).map(async (kind) => {
-        templates.set(kind, prepareTemplate(await loader.model(MODELS[kind])));
-      })).then(() => warm(scene), (error) => {
+        loaded.set(kind, prepareTemplate(await loader.model(MODELS[kind])));
+      })).then(() => warm(scene, loaded)).then(() => {
+        for (const [kind, template] of loaded) templates.set(kind, template);
+      }, (error) => {
         console.error('The police cars could not be loaded.', error);
       });
     },
