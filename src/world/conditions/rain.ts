@@ -12,6 +12,8 @@ const DROPS = 9000;
 const PUFFS = 480;
 const BOX = new THREE.Vector3(32, 18, 32);
 const SCREEN = new THREE.Vector2(1.6, 0.8);
+/** How much further out the windscreen hangs than it is sized for. */
+const SCREEN_DEPTH = 1.6;
 
 export interface RainFrame {
   readonly camera: THREE.Camera;
@@ -121,8 +123,11 @@ export function createRain(): Rain {
     if (screen.parent !== body) body.add(screen);
     eye.copy(camera.getWorldPosition(eye));
     body.worldToLocal(eye);
-    // Ahead of the driver's eyes and leaning back, centred on the car.
-    screen.position.set(0, eye.y + 0.02, eye.z - 0.95);
+    // Ahead of the driver's eyes and leaning back, centred on the car. Then pushed
+    // away from the eye, which looks the same from the seat but lets the dash and
+    // pillars hide whatever of the glass and blades would be drawn across them.
+    screen.position.set(0, eye.y + 0.02, eye.z - 0.95).sub(eye).multiplyScalar(SCREEN_DEPTH).add(eye);
+    screen.scale.setScalar(SCREEN_DEPTH);
     screen.rotation.set(-1.05, 0, 0);
   };
 

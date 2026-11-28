@@ -65,6 +65,24 @@ describe('the mirror in bad light', () => {
     expect(mirrorTint.toArray()).toEqual([1, 1, 1]);
   });
 
+  it('hangs the windscreen beyond the dashboard, looking the same size from the seat', () => {
+    const stage = fakeStage();
+    applyConditions(stage, 'rain');
+    const { cockpit } = cameras(stage);
+    draw(stage, cockpit);
+    const screen = part(stage, 'windscreen rain');
+    const eye = cockpit.position;
+    // Nearer than this the blades and drops are drawn across the dash and the wheel.
+    expect(eye.z - screen.position.z).toBeGreaterThan(1.3);
+    const depth = screen.scale.x;
+    expect(screen.scale.toArray()).toEqual([depth, depth, depth]);
+    // Scaled about the eye: dividing it out gives the place it was drawn for.
+    const unscaled = screen.position.clone().sub(eye).divideScalar(depth).add(eye);
+    expect(unscaled.x).toBeCloseTo(0, 6);
+    expect(unscaled.y).toBeCloseTo(eye.y + 0.02, 6);
+    expect(unscaled.z).toBeCloseTo(eye.z - 0.95, 6);
+  });
+
   it('leaves the windscreen and the speed of the car alone', () => {
     const stage = fakeStage();
     applyConditions(stage, 'rain');
