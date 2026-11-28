@@ -26,6 +26,7 @@ interface Target {
 
 const TARGETS: readonly Target[] = [
   { id: 'p1', kw: 674, nm: 900, kg: 1550, gears: 7, redline: 8300, top: 350, sprint: 2.8, size: [4.59, 1.95, 1.19], wheelbase: 2.67 },
+  { id: '765lt', kw: 563, nm: 800, kg: 1415, gears: 7, redline: 8100, top: 330, sprint: 2.8, size: [4.6, 1.93, 1.16], wheelbase: 2.67 },
 ];
 
 const DT = 1 / 120;
