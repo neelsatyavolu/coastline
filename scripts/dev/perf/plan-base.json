@@ -1,0 +1,61 @@
+{
+ "live": 15,
+ "warm": 3,
+ "benchFrames": 1000,
+ "scenarios": [
+  {
+   "name": "golden",
+   "path": "base-dist",
+   "query": "",
+   "views": [
+    "chase",
+    "far",
+    "cockpit",
+    "hood",
+    "bumper",
+    "wheel",
+    "cinema"
+   ]
+  },
+  {
+   "name": "busy traffic",
+   "path": "base-dist",
+   "query": "",
+   "prefs": {
+    "traffic": "busy"
+   },
+   "views": [
+    "chase",
+    "cockpit"
+   ]
+  },
+  {
+   "name": "wide road",
+   "path": "base-dist",
+   "s": 4100,
+   "views": [
+    "chase",
+    "cockpit"
+   ]
+  },
+  {
+   "name": "town",
+   "path": "base-dist",
+   "s": 1550,
+   "views": [
+    "chase",
+    "cinema"
+   ]
+  },
+  {
+   "name": "tunnel",
+   "path": "base-dist",
+   "s": 10800,
+   "warm": 2,
+   "views": [
+    "chase",
+    "cockpit"
+   ]
+  }
+ ]
+}

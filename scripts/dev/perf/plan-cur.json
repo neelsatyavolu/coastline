@@ -1,0 +1,178 @@
+{
+ "live": 15,
+ "warm": 3,
+ "benchFrames": 1000,
+ "scenarios": [
+  {
+   "name": "golden",
+   "path": "cur-dist",
+   "query": "conditions=golden",
+   "views": [
+    "chase",
+    "far",
+    "cockpit",
+    "hood",
+    "bumper",
+    "wheel",
+    "cinema"
+   ]
+  },
+  {
+   "name": "dusk",
+   "path": "cur-dist",
+   "query": "conditions=dusk",
+   "views": [
+    "chase",
+    "far",
+    "cockpit",
+    "hood",
+    "bumper",
+    "wheel",
+    "cinema"
+   ]
+  },
+  {
+   "name": "night",
+   "path": "cur-dist",
+   "query": "conditions=night",
+   "views": [
+    "chase",
+    "far",
+    "cockpit",
+    "hood",
+    "bumper",
+    "wheel",
+    "cinema"
+   ]
+  },
+  {
+   "name": "rain",
+   "path": "cur-dist",
+   "query": "conditions=rain",
+   "views": [
+    "chase",
+    "far",
+    "cockpit",
+    "hood",
+    "bumper",
+    "wheel",
+    "cinema"
+   ]
+  },
+  {
+   "name": "fog",
+   "path": "cur-dist",
+   "query": "conditions=fog",
+   "views": [
+    "chase",
+    "far",
+    "cockpit",
+    "hood",
+    "bumper",
+    "wheel",
+    "cinema"
+   ]
+  },
+  {
+   "name": "car one1",
+   "path": "cur-dist",
+   "query": "car=one1",
+   "views": [
+    "chase",
+    "cockpit"
+   ]
+  },
+  {
+   "name": "car w1",
+   "path": "cur-dist",
+   "query": "car=w1",
+   "views": [
+    "chase",
+    "cockpit"
+   ]
+  },
+  {
+   "name": "car jesko",
+   "path": "cur-dist",
+   "query": "car=jesko",
+   "views": [
+    "chase",
+    "cockpit"
+   ]
+  },
+  {
+   "name": "busy traffic",
+   "path": "cur-dist",
+   "query": "",
+   "prefs": {
+    "traffic": "busy"
+   },
+   "views": [
+    "chase",
+    "cockpit"
+   ]
+  },
+  {
+   "name": "wide road",
+   "path": "cur-dist",
+   "s": 4100,
+   "views": [
+    "chase",
+    "cockpit"
+   ]
+  },
+  {
+   "name": "town",
+   "path": "cur-dist",
+   "s": 1550,
+   "views": [
+    "chase",
+    "cinema"
+   ]
+  },
+  {
+   "name": "tunnel",
+   "path": "cur-dist",
+   "s": 10800,
+   "warm": 2,
+   "views": [
+    "chase",
+    "cockpit"
+   ]
+  },
+  {
+   "name": "L5 chase golden",
+   "path": "cur-dist",
+   "wanted": 5,
+   "views": [
+    "chase",
+    "far",
+    "cockpit",
+    "cinema"
+   ]
+  },
+  {
+   "name": "L5 chase night",
+   "path": "cur-dist",
+   "query": "conditions=night",
+   "wanted": 5,
+   "views": [
+    "chase",
+    "cockpit"
+   ]
+  },
+  {
+   "name": "L5 chase rain busy",
+   "path": "cur-dist",
+   "query": "conditions=rain",
+   "prefs": {
+    "traffic": "busy"
+   },
+   "wanted": 5,
+   "views": [
+    "chase",
+    "wheel"
+   ]
+  }
+ ]
+}
