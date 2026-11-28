@@ -28,6 +28,11 @@ export interface Hit {
 export interface Traffic {
   readonly vehicles: readonly Vehicle[];
   level: TrafficLevel;
+  /**
+   * Vehicles driven by something else (the rival): these drivers see them and
+   * keep clear, but never move them or touch them. Ids must not clash with traffic.
+   */
+  others: readonly Vehicle[];
   /** Advances one fixed step; returns the pushed player, a `spec` car, if anything touched. */
   step(player: CarState, dt: number, spec: CarSpec): Hit | null;
   /** Takes away whatever is around a car that has just been put on the road. */
@@ -59,6 +64,7 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
   let turn: 1 | -1 = 1;
   let frozen = false;
   let still = false;
+  let others: readonly Vehicle[] = [];
 
   const clear = (player: Player): void => {
     vehicles = vehicles.filter((c) => c.s - player.s < -CLEAR_BEHIND || c.s - player.s > CLEAR_AHEAD);
@@ -71,6 +77,8 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
 
   return {
     get vehicles() { return vehicles; },
+    get others() { return others; },
+    set others(next) { others = next; },
     get level() { return level; },
     set level(next) {
       if (next === level) return;
@@ -94,9 +102,10 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
       if (level === 'off' && !frozen) return null;
 
       const before = vehicles;
+      const seen = others.length > 0 ? before.concat(others) : before;
       let cars = still
-        ? before.map((c) => (c.stun > 0 ? drive(c, before, player, dt) : c))
-        : separate(before.map((c) => drive(c, before, player, dt)));
+        ? before.map((c) => (c.stun > 0 ? drive(c, seen, player, dt) : c))
+        : separate(before.map((c) => drive(c, seen, player, dt)));
       let pushed = car;
       let impact = 0;
       const contacts: Touch[] = [];

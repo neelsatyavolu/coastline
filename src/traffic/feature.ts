@@ -73,6 +73,8 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
     group: fleet.group,
     update(frame) {
       traffic.level = frame.traffic;
+      // The rival (and anything else another feature drives) is seen, so no one drives into it.
+      traffic.others = frame.vehicles().filter((v) => !shown.includes(v));
       render(frame);
       listen(frame);
     },
@@ -89,7 +91,9 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
       traffic.clearAround(car);
       encounters.reset();
     },
+    takeOver: () => encounters.forgetPasses(),
     headroom: (x, z) => headroom(shown, x, z),
+    vehicles: () => shown,
     mapMarkers: () => shown.map(({ s, u, dir }) => ({ s, u, dir, kind: 'traffic' })),
   };
 

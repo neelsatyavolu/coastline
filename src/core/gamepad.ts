@@ -1,7 +1,7 @@
 /**
  * Gamepad driving in the browser's standard mapping: left stick to steer,
  * triggers for the pedals, A handbrake, bumpers to shift, Y camera, X back onto
- * the road and Start for the menu. The keyboard and the pad share the car: a
+ * the road, B to race a rival stopped beside and Start for the menu. The keyboard and the pad share the car: a
  * held driving key wins, otherwise whichever was used last has it.
  */
 import type { Controls } from '../car/physics';
@@ -14,9 +14,9 @@ const PEDAL_SLACK = 0.03;
 /** Some triggers stop a hair short of 1; from here up the pedal is on the floor. */
 const PEDAL_FLOOR = 0.98;
 
-const BUTTON = { handbrake: 0, reset: 2, camera: 3, shiftDown: 4, shiftUp: 5, brake: 6, throttle: 7, menu: 9 } as const;
+const BUTTON = { handbrake: 0, race: 1, reset: 2, camera: 3, shiftDown: 4, shiftUp: 5, brake: 6, throttle: 7, menu: 9 } as const;
 const PRESSES: ReadonlyArray<readonly [number, Action]> = [
-  [BUTTON.camera, 'camera'], [BUTTON.reset, 'reset'], [BUTTON.menu, 'menu'],
+  [BUTTON.camera, 'camera'], [BUTTON.reset, 'reset'], [BUTTON.race, 'race'], [BUTTON.menu, 'menu'],
 ];
 
 /** The parts of a browser `Gamepad` that are read. */

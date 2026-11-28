@@ -3,33 +3,51 @@ import * as THREE from 'three';
 import { startAudio, type Audio } from '../audio/audio';
 import { createMirror } from '../camera/mirror';
 import { createCameraRig, VIEWS } from '../camera/rig';
+import { carById } from '../car/catalog';
+import type { CarEntry } from '../car/catalog/types';
+import { createDamageKeeper } from '../car/damage/state';
+import { createWear } from '../car/damage/visuals';
 import { speedOf } from '../car/physics';
 import { createInput, type Action } from '../core/input';
 import { savePreferences, staysMuted, type Preferences } from '../core/settings';
+import { createCarSwap } from '../garage/carSwap';
+import { withChoice, type GarageChoice } from '../garage/choice';
+import { createTurntable } from '../garage/turntable';
+import { createPhotoSession } from '../photo/session';
+import { createRadio } from '../radio/radio';
+import { createRadioPanel } from '../radio/panel';
 import { createPost } from '../render/post';
 import { PROFILES, basePixelRatio, createGovernor } from '../render/quality';
 import { createBendCallout } from '../ui/bendCallout';
 import { createHud, element, speedIn } from '../ui/hud';
 import type { Menu } from '../ui/menu';
 import { createMinimap } from '../ui/minimap';
+import { applyConditions } from '../world/conditions/apply';
+import { narrow } from '../world/lanes';
 import { roadHeading, toRoadCoords } from '../world/road';
-import { cutHeight, onBridge } from '../world/terrain';
+import { cutHeight, onBridge, terrainHeight } from '../world/terrain';
 import { sunVisibility } from '../world/sunShadow';
+import { loadProgress, saveProgress } from './progress';
 import { createSimulation } from './simulation';
+import { createWheelWatch } from './takeOver';
 import type { Stage } from './scene';
 
 /** The render origin jumps in whole texture tiles so nothing visibly moves. */
 const ORIGIN_STEP = 1920;
 
-type Phase = 'title' | 'driving' | 'paused';
+type Phase = 'title' | 'driving' | 'paused' | 'photo';
 
 export interface Game {
-  readonly menu: { start(watch: boolean): void; resume(): void; pause(): void; change(next: Preferences): void };
+  readonly menu: {
+    start(watch: boolean): void; resume(): void; pause(): void; change(next: Preferences): void;
+    /** The garage picked a car or paint. */
+    choose(next: GarageChoice): void;
+  };
   run(): Promise<void>;
 }
 
 export function createGame(
-  renderer: THREE.WebGLRenderer, stage: Stage, menu: Menu, initial: Preferences,
+  renderer: THREE.WebGLRenderer, stage: Stage, menu: Menu, initial: Preferences, initialChoice: GarageChoice,
   setFarAhead: (value: number) => void, startMuted = false,
 ): Game {
   const hud = createHud();
@@ -40,7 +58,9 @@ export function createGame(
   const rig = createCameraRig(innerWidth / innerHeight);
   rig.setCar(stage.entry);
   const simulation = createSimulation(60, stage.features, stage.events);
-  const { spec } = stage.entry;
+  let spec = stage.entry.spec;
+  let chosen = initialChoice;
+  const turntable = createTurntable();
   const stats = new URLSearchParams(location.search).has('stats') ? element('stats') : null;
   let preferences = initial;
   let governor = createGovernor(PROFILES[preferences.quality]);
@@ -48,6 +68,10 @@ export function createGame(
   let phase: Phase = 'title';
   let resumePhase: Phase = 'driving';
   let auto = true;
+  const wheel = createWheelWatch();
+  const damage = createDamageKeeper();
+  let wear = createWear(stage.car, stage.entry);
+  stage.scene.add(wear.group);
   let muted = startMuted;
   let originS = 0;
   /** Distance already on the clock when the drive began. */
@@ -62,17 +86,38 @@ export function createGame(
     for (const feature of stage.features) high = Math.max(high, feature.headroom?.(x, z) ?? 0);
     return high;
   };
-  if (import.meta.env.DEV) Object.assign((window as { coastline?: object }).coastline ?? {}, { simulation, rig, mirror });
+  const vehicles = () => stage.features.flatMap((feature) => feature.vehicles?.() ?? []);
+  /** Height of the ground or sea under a point as drawn, for the photo camera. */
+  const groundUnder = (x: number, z: number): number => {
+    const { s, u } = toRoadCoords(x, z - originS);
+    return Math.max(terrainHeight(s, narrow(s, u)), 0.6);
+  };
+  const photo = createPhotoSession(() => (photo.active ? leavePhoto() : enterPhoto()));
+  /** Where leaving photo mode goes back to. */
+  let photoFrom: 'driving' | 'paused' = 'driving';
+  const radio = createRadio();
+  createRadioPanel(radio);
+  /** Volume and mute, for the game's sound and the radio alike. */
+  const applyVolume = (): void => {
+    const level = muted ? 0 : preferences.volume;
+    audio?.setVolume(level);
+    // Muted or out of sight, the radio does not stream.
+    radio.setAudible(level > 0 && !document.hidden);
+  };
+  applyVolume();
+  if (import.meta.env.DEV) Object.assign((window as { coastline?: object }).coastline ?? {}, { simulation, rig, mirror, damage, radio });
 
   const resize = (): void => {
     const ratio = basePixelRatio(innerWidth, innerHeight, devicePixelRatio);
-    renderer.setPixelRatio(preferences.quality === 'high' ? Math.min(devicePixelRatio, 2) : ratio);
+    // A photo is taken at the screen's full resolution, whatever the governor has chosen.
+    const sharp = preferences.quality === 'high' || photo.active;
+    renderer.setPixelRatio(sharp ? Math.min(devicePixelRatio, 2) : ratio);
     renderer.setSize(innerWidth, innerHeight, false);
     rig.camera.aspect = innerWidth / innerHeight;
     rig.camera.updateProjectionMatrix();
     const profile = PROFILES[preferences.quality];
     post.resize(renderer.domElement.width, renderer.domElement.height, {
-      samples: profile.samples, scale: governor.scale, glare: preferences.quality !== 'low',
+      samples: profile.samples, scale: photo.active ? 1 : governor.scale, glare: preferences.quality !== 'low',
     });
   };
 
@@ -86,9 +131,48 @@ export function createGame(
 
   const input = createInput(renderer.domElement, {
     action: (a) => act(a),
-    look: (yaw, pitch) => rig.look(yaw, pitch),
-    zoom: (steps) => rig.zoom(steps),
+    look: (yaw, pitch) => (photo.active ? photo.look(yaw, pitch) : rig.look(yaw, pitch)),
+    zoom: (steps) => (photo.active ? photo.zoom(steps) : rig.zoom(steps)),
   });
+
+  const colourOf = (entry: CarEntry, paint: number): number =>
+    (entry.look.paints[paint] ?? entry.look.paints[0])?.colour ?? 0xffffff;
+
+  // Changing cars: the new model is loaded and its shaders compiled before the old one goes.
+  // The damage shaders patch the model's materials, so its wear is made before they compile.
+  const swap = createCarSwap(spec.id, async (entry) => {
+    const model = await stage.loadCar(entry, colourOf(entry, chosen.car === entry.spec.id ? chosen.paint : 0));
+    const carWear = createWear(model, entry);
+    await renderer.compileAsync(model.root, rig.camera, stage.scene);
+    return { model, wear: carWear, dispose: () => { carWear.dispose(); model.dispose(); } };
+  }, (entry, { model, wear: carWear }) => {
+    stage.setCar(entry, model);
+    wear.dispose();
+    wear = carWear;
+    stage.scene.add(wear.group);
+    // A different car comes without dents, unless a chase is on (no repairs then either).
+    damage.repair();
+    if (chosen.car === entry.spec.id) model.setPaint(colourOf(entry, chosen.paint));
+    spec = entry.spec;
+    rig.setCar(entry);
+    // The new car starts at rest in its lane where the old one was.
+    simulation.reset();
+    rig.snap();
+    for (const feature of stage.features) feature.carChanged?.(entry);
+    // Sound: when engine recordings are per car, load the new car's here (and only its).
+  }, (busy) => menu.setCarBusy(busy));
+
+  const choose = (next: GarageChoice): void => {
+    chosen = next;
+    saveProgress(withChoice(loadProgress(), next));
+    const entry = carById(next.car);
+    if (next.car === swap.current) stage.car.setPaint(colourOf(entry, next.paint));
+    // Also cancels a load on the way when the player flicks back to the car on the road.
+    swap.request(entry).catch((error) => {
+      console.error(`The ${entry.spec.name} could not be loaded.`, error);
+      hud.announce(`The ${entry.spec.name} could not be loaded`);
+    });
+  };
 
   const setView = (index: number): void => {
     const view = VIEWS[index % VIEWS.length]!;
@@ -106,16 +190,50 @@ export function createGame(
   };
 
   const resume = (): void => {
-    if (phase !== 'paused') return;
+    if (phase !== 'paused' || swap.busy) return;
     phase = resumePhase;
     input.driving = true;
     audio?.setPaused(false);
     menu.setPaused(false);
   };
 
+  /** Freezes the world where it is and hands the camera to the player. */
+  function enterPhoto(): void {
+    const from = phase;
+    if (swap.busy || (from !== 'driving' && from !== 'paused')) return;
+    // The garage's camera is circling the car; photo mode opens from the road or the pause sheet.
+    if (from === 'paused' && menu.garageView()) return;
+    if (from === 'paused') menu.setPaused(false);
+    else audio?.setPaused(true);
+    photoFrom = from;
+    phase = 'photo';
+    input.driving = false;
+    stage.scene.userData.frozen = true;
+    photo.enter(rig.camera, rig.view === 'cockpit');
+    resize();
+  }
+
+  function leavePhoto(): void {
+    if (phase !== 'photo') return;
+    photo.leave(rig.camera);
+    stage.scene.userData.frozen = false;
+    phase = photoFrom;
+    if (phase === 'driving') {
+      input.driving = true;
+      audio?.setPaused(false);
+    } else {
+      menu.setPaused(true);
+    }
+    resize();
+  }
+
   function act(action: Action): void {
-    if (action === 'menu') {
-      if (phase === 'paused') resume();
+    if (action === 'photo') {
+      if (photo.active) leavePhoto();
+      else enterPhoto();
+    } else if (action === 'menu') {
+      if (phase === 'photo') leavePhoto();
+      else if (phase === 'paused') resume();
       else pause();
     } else if (action === 'camera') {
       setView(VIEWS.findIndex((v) => v.id === rig.view) + 1);
@@ -124,16 +242,20 @@ export function createGame(
     } else if (action === 'reset') {
       simulation.reset();
       rig.snap();
+      const repair = damage.repair();
+      if (repair !== 'none') hud.announce(repair === 'repaired' ? 'Repaired' : 'No repairs during a chase');
     } else if (action === 'autopilot') {
       auto = !auto;
       if (!auto && rig.view === 'cinema') setView(0);
       hud.announce(auto ? 'The car is driving. Steer to take over.' : 'You have the wheel');
     } else if (action === 'mute') {
       muted = !muted;
-      audio?.setVolume(muted ? 0 : preferences.volume);
+      applyVolume();
       hud.announce(muted ? 'Sound off' : 'Sound on');
     } else if (action === 'hud') {
       hud.visible = !hud.visible;
+    } else if (action === 'race') {
+      for (const feature of stage.features) feature.interact?.();
     } else if (action === 'fullscreen') {
       const request = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
       request.catch((error) => console.warn('Full screen is unavailable here.', error));
@@ -144,7 +266,7 @@ export function createGame(
     frame++;
     // Read first: the gamepad's Start button may pause or resume during this call.
     const controls = input.read();
-    const running = phase !== 'paused';
+    const running = phase === 'driving' || phase === 'title';
     const step = running ? dt : 0;
     time += step;
 
@@ -154,11 +276,15 @@ export function createGame(
       if (rig.view === 'cinema') setView(0);
       hud.announce('You have the wheel');
     }
+    // Paused frames are left out, so the first frame of play after a take-over is the car's.
+    const { selfDriving, tookOver } = running ? wheel.frame(auto) : { selfDriving: auto, tookOver: false };
+    if (tookOver) simulation.takeOver();
     const events = running
       ? simulation.advance(step, controls, { ...preferences, spec }, auto)
       : { shifts: [], impact: 0 };
     // Held back while paused, so nothing is scored or chased on a still frame.
     const happened = running ? stage.events.drain() : [];
+    damage.step(events.bumps ?? [], happened, step, selfDriving);
     const car = simulation.view;
     const telemetry = simulation.telemetry;
     const speed = speedOf(car);
@@ -185,12 +311,16 @@ export function createGame(
     });
     velocity.set(Math.sin(car.heading) * car.vf, 0, -Math.cos(car.heading) * car.vf);
     // The scene is drawn smaller than the canvas, so pixel-sized things follow that.
-    const renderHeight = Math.round(renderer.domElement.height * governor.scale);
+    const renderHeight = Math.round(renderer.domElement.height * (photo.active ? 1 : governor.scale));
     stage.effects.update(step, {
       contacts: stage.car.rearContacts, slip: telemetry.slip, offroad: telemetry.offroad, speed, velocity,
       car, spec, position: stage.car.root.position, impact: events.impact, scrape: running ? telemetry.scrape : 0, renderHeight,
     });
-    stage.car.setCockpitView(rig.view === 'cockpit');
+    // While the garage is open its camera circles the car, whatever the view.
+    const garage = phase === 'driving' ? null : menu.garageView();
+    const cockpit = photo.active ? photo.inCabin : rig.view === 'cockpit' && !garage;
+    stage.car.setCockpitView(cockpit);
+    wear.update({ damage: damage.damage, car, originS, dt: step, cockpit, renderHeight });
     if (events.recovered) {
       rig.snap();
       hud.announce('Back on the road');
@@ -199,8 +329,19 @@ export function createGame(
       rig.impact(events.impact);
       hud.jolt(events.impact);
     }
-    rig.update(car, stage.car, originS, dt, headroom);
-    const rear = mirror.aim(rig.view);
+    if (photo.active) {
+      const at = stage.car.root.position;
+      photo.frame(rig.camera, dt, [at.x, at.y + 0.7, at.z], groundUnder);
+    } else {
+      rig.update(car, stage.car, originS, dt, headroom);
+    }
+    if (garage) turntable.apply(rig.camera, stage.car.root, car.heading, spec, originS, dt, garage);
+    else if (turntable.active) {
+      turntable.release(rig.camera);
+      rig.snap();
+    }
+    // A photo has no mirror hung over it.
+    const rear = mirror.aim(photo.active ? 'chase' : rig.view);
     stage.aimSun(stage.car.root.position);
     stage.ocean.update(time, rig.camera);
     stage.props.time.value = time;
@@ -208,7 +349,8 @@ export function createGame(
     for (const feature of stage.features) {
       feature.update?.({
         time, dt: step, carS: s, originS, camera: rig.camera, mirror: rear, car, speed, view: rig.view,
-        quality: preferences.quality, traffic: preferences.traffic, audio, renderHeight, happened, selfDriving: auto,
+        quality: preferences.quality, traffic: preferences.traffic, audio, renderHeight, happened, selfDriving,
+        carId: spec.id, units: preferences.units, vehicles,
       });
     }
 
@@ -242,10 +384,12 @@ export function createGame(
     hud.quiet = auto && rig.view === 'cinema';
 
     renderer.info.reset();
-    const blurView = rig.view === 'cinema' || rig.view === 'cockpit' ? 0.35 : 1;
+    const blurView = garage ? 0.2 : rig.view === 'cinema' || cockpit ? 0.35 : 1;
     post.render(stage.scene, rig.camera, {
-      blur: THREE.MathUtils.smoothstep(speed, 25, 85) * 0.05 * blurView, time, shafts: rig.view === 'cockpit' ? 0.22 : 1,
+      blur: photo.active ? 0 : THREE.MathUtils.smoothstep(speed, 25, 85) * 0.05 * blurView,
+      time, shafts: cockpit ? 0.22 : 1,
     });
+    photo.drawn(renderer.domElement);
     // Like the dials, the mirror steps back while the menu is open.
     if (running) mirror.render(step, time);
 
@@ -261,6 +405,8 @@ export function createGame(
     const elapsed = Math.max(0, (now - last) / 1000);
     last = now;
     step_(Math.min(0.1, elapsed));
+    // Full-resolution photo frames say nothing about how fast the drive runs.
+    if (photo.active) return;
     // Unclamped, so the governor can tell a stall from a slow frame.
     const scale = governor.sample(elapsed);
     if (scale !== null) resize();
@@ -304,16 +450,23 @@ export function createGame(
     renderer.setAnimationLoop(tick);
     return result;
   };
-  if (import.meta.env.DEV) Object.assign((window as { coastline?: object }).coastline ?? {}, { bench });
+  if (import.meta.env.DEV) {
+    Object.assign((window as { coastline?: object }).coastline ?? {}, {
+      bench, garage: { swap, choose, request: (id: string) => swap.request(carById(id)) },
+    });
+  }
 
   return {
     menu: {
       start(watch) {
-        if (phase !== 'title') return;
+        if (phase !== 'title' || swap.busy) return;
         phase = 'driving';
         auto = watch;
         // Driving starts from rest; watching carries on from where the tour is.
-        if (!watch) simulation.reset(20);
+        if (!watch) {
+          simulation.reset(20);
+          damage.reset();
+        }
         setOff = simulation.distance;
         input.driving = true;
         hud.visible = true;
@@ -322,18 +475,21 @@ export function createGame(
         startAudio(muted ? 0 : preferences.volume).then((started) => {
           audio = started;
           // The volume may have been moved or muted while sound was loading.
-          audio.setVolume(muted ? 0 : preferences.volume);
-          if (phase === 'paused') audio.setPaused(true);
+          applyVolume();
+          radio.connect(started.getRadioInput());
+          if (phase !== 'driving') audio.setPaused(true);
         }, (error) => console.error('Sound could not start.', error));
       },
       resume,
       pause,
+      choose,
       change(next) {
         const quality = next.quality !== preferences.quality;
+        if (next.conditions !== preferences.conditions) applyConditions(stage, next.conditions);
         muted = staysMuted(muted, preferences.volume, next.volume);
         preferences = next;
         savePreferences(next);
-        audio?.setVolume(muted ? 0 : next.volume);
+        applyVolume();
         if (quality) applyQuality();
       },
     },
@@ -344,6 +500,7 @@ export function createGame(
       addEventListener('resize', resize);
       document.addEventListener('visibilitychange', () => {
         if (document.hidden) pause();
+        applyVolume();
       });
       rig.view = 'cinema';
       stage.car.update(simulation.view, 0, 1 / 60, {

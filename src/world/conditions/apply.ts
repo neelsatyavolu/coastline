@@ -279,7 +279,8 @@ function lightVehicles(stage: Stage, state: State, player: Player | null, cockpi
 
 function frame(stage: Stage, state: State, renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, height: number): void {
   const now = performance.now() / 1000;
-  const dt = state.last ? Math.min(0.1, now - state.last) : 0;
+  // Photo mode freezes the weather along with everything else.
+  const dt = state.last && !stage.scene.userData.frozen ? Math.min(0.1, now - state.last) : 0;
   state.last = now;
   state.time += dt;
   const cameraZ = camera.getWorldPosition(eye).z;

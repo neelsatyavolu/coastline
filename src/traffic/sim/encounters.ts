@@ -39,6 +39,8 @@ export interface Encounters {
   step(spec: CarSpec, car: CarState, vehicles: readonly Vehicle[], touches: readonly Touch[], dt: number): void;
   /** Forgets passes and contacts under way, as when the car is moved. */
   reset(): void;
+  /** Forgets passes under way, as when the player takes over from the self-driving car. */
+  forgetPasses(): void;
 }
 
 export function createEncounters(events: EventBus): Encounters {
@@ -92,6 +94,9 @@ export function createEncounters(events: EventBus): Encounters {
     reset() {
       passes.clear();
       contacts.clear();
+    },
+    forgetPasses() {
+      passes.clear();
     },
   };
 }

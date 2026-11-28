@@ -1,12 +1,14 @@
 # Coastline
 
-A driving game that runs in the browser: an endless Pacific coast highway at
-golden hour, a Mercedes-AMG GT3 and other traffic. Built with Vite, TypeScript
+A driving game that runs in the browser: an endless Pacific coast highway, ten
+cars to choose from, five skies from golden hour to night, rain and fog, and
+other traffic. Built with Vite, TypeScript
 and three.js on WebGL 2. The road and terrain are generated as you drive, and
 all sound is synthesised in the page.
 
 This is a non-commercial fan project. It has no link to, and no endorsement
-from, Mercedes-Benz, Mercedes-AMG, Red Bull or Ferrari.
+from, Mercedes-Benz, Mercedes-AMG, Red Bull, Aston Martin, Lotus, Porsche,
+McLaren, Rimac, Koenigsegg or Ferrari.
 
 ## Run it
 
@@ -54,25 +56,55 @@ drive itself.
 | Space | Handbrake |
 | Q, E | Shift down, up (manual gearbox) |
 | C, or 1 to 7 | Camera: chase, wide chase, cockpit, bonnet, front splitter, wheel, cinematic |
-| R | Put the car back on the road |
+| R | Put the car back on the road, and repair it unless the police are after you |
+| Enter | Race a rival you have stopped beside |
 | P | Let the car drive itself (steer or use a pedal to take over) |
 | M | Mute |
 | H | Hide the dials |
 | F | Full screen |
-| Esc | Pause and settings |
+| O | Photo mode |
+| Esc | Pull over: settings, radio and the garage |
 | Mouse drag, wheel | Look around, zoom |
 
 A gamepad in the browser's standard mapping works alongside the keys: left stick
 to steer, triggers for the pedals, A handbrake, bumpers to shift (manual
-gearbox), Y camera, X back onto the road, Start for the pause sheet. Press Drive
-with the mouse or keyboard first. A held driving key overrides the pad.
+gearbox), Y camera, X back onto the road, B to race a rival, Start for the pause sheet. In the menus
+the d-pad or left stick moves and changes a choice, A presses and B goes back, so
+the pad can choose a car and press Drive; sound then starts at the next key press
+or click, because browsers only let those start it. A held driving key overrides
+the pad.
 
 The strip at the left shows the next 600 m of road with its lanes and traffic,
-and the cockpit and bonnet views have a rear-view mirror.
+and the cockpit and bonnet views have a rear-view mirror. A yellow plate at the
+top left warns of a sharp bend ahead, with its safe speed and distance, and turns
+red once it is too late to brake for it.
 
-The pause sheet sets driving help, gearbox, traffic, units, graphics and sound.
-Settings are saved in the browser. A self-driving car that gets stuck is put
+Near misses, drifts, police escapes and race wins earn points, which unlock
+paint colours, and there are achievements to collect. Speed traps stand about
+every 4 km, and a rival waits about every 6 km for a 3 km sprint. Hits dent and
+scratch the car but never change how it drives.
+
+The garage, on the start screen and in the pause sheet, chooses the car and its
+paint (with each car's power, weight, top speed, 0-100 km/h time and model
+credit), the time of day and weather, and the traffic. Paint colours past the
+first open as points add up. Only the chosen car's
+model is downloaded. The pause sheet also sets driving help, gearbox, units,
+graphics and sound, and shows points, best figures and achievements. Choices,
+points and records are saved in the browser; `?car=<id>` and
+`?conditions=<id>` override them for one visit. A self-driving car that gets stuck is put
 back on the road after a few seconds.
+
+**Photo mode** (O, or the button in the pause sheet) freezes the world and frees
+the camera, up to 40 m from the car: drag to look, W A S D to move, E and Q to
+rise and sink, the wheel to zoom (14 to 135 mm), Z and X to tilt. Pick a filter,
+press Save PNG (or Enter) for a picture at the screen's full resolution, and H to
+hide the controls. On a gamepad the sticks move and look, the triggers sink and
+rise, the bumpers tilt, the d-pad zooms and changes filter, A saves, Y hides the
+controls and B goes back.
+
+**The radio**, in the pause sheet, has three stations: Surf, Night drive and
+Lounge. It is off on every visit, downloads a track only while it is on and the
+sound is audible, and keeps playing while the pause sheet or photo mode is open.
 
 ## Layout
 
@@ -82,8 +114,10 @@ back on the road after a few seconds.
 | `src/car`, `src/camera` | Physics, drivetrain, car model, cameras |
 | `src/traffic` | Traffic simulation, drawing and sound |
 | `src/world` | Road, terrain, sea, sky, plants and landmarks |
+| `src/challenges` | Points, achievements, speed traps and rival races |
 | `src/render` | Post-processing and the resolution governor |
 | `src/audio` | Synthesised engine, tyres, wind, sea and traffic |
+| `src/photo`, `src/radio` | Photo mode and the car radio |
 | `src/ui`, `index.html` | Dials and menus; see `DESIGN.md` |
 | `public/assets` | Built assets, ready to serve |
 
@@ -103,6 +137,7 @@ build. Run them from the project root.
 | `node scripts/assets/pack-foliage.mjs` | Foliage atlas (run after the render) | No |
 | `node scripts/assets/traffic.mjs` | Traffic vehicles, wheels, plates and shadows | Yes |
 | `node scripts/assets/optimize-car.mjs <id>` | One player car, e.g. `gt3` | No |
+| `node scripts/assets/radio.mjs` | Radio music (needs ffmpeg) | No |
 
 `traffic.mjs` looks for Blender in `/opt/homebrew/bin` and `/Applications`; set
 `BLENDER` to use another one. The player cars are not downloaded for you: get each
@@ -165,6 +200,23 @@ or rendered into cards:
 
 Other plant cards (poppy, lupine, cypress, eucalyptus, seed heads and twigs) are
 drawn by `scripts/assets/foliage-drawn.mjs`.
+
+### Radio music
+
+From Wikimedia Commons. Each licence was checked on the track's own page on
+2026-11-28; every track is re-encoded to AAC and matched in loudness.
+
+| Track and source page | Author | Licence | Station |
+|---|---|---|---|
+| [Surf Shimmy](https://commons.wikimedia.org/wiki/File:Surf_Shimmy_%28ISRC_USUAN1700018%29.mp3) | Kevin MacLeod | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Surf |
+| [Sock Hop](https://commons.wikimedia.org/wiki/File:Sock_Hop_%28ISRC_USUAN1100495%29.mp3) | Kevin MacLeod | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Surf |
+| [Driving to the Night](https://commons.wikimedia.org/wiki/File:Driving_to_the_Night_by_Frank_Schroeter.ogg) | Frank Schroeter | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Night drive |
+| [Journey To The 80s](https://commons.wikimedia.org/wiki/File:Journey_To_The_80s_by_Frank_Schroeter.ogg) | Frank Schroeter | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Night drive |
+| [Kool Kats](https://commons.wikimedia.org/wiki/File:Kool_Kats_%28ISRC_USUAN1100601%29.mp3) | Kevin MacLeod | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Lounge |
+| [I Knew a Guy](https://commons.wikimedia.org/wiki/File:I_Knew_a_Guy_%28ISRC_USUAN1100199%29.mp3) | Kevin MacLeod | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Lounge |
+
+Kevin MacLeod's tracks come from [incompetech.com](https://incompetech.com);
+Frank Schroeter's from [filmmusic.io](https://filmmusic.io).
 
 ### Code and type
 

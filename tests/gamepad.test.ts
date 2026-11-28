@@ -89,13 +89,15 @@ describe('the standard mapping', () => {
     expect(driver.drive(IDLE_KEYS).shiftUp).toBe(false);
   });
 
-  it('gives Y, X and Start as one action per press', () => {
+  it('gives Y, X, B and Start as one action per press', () => {
     const driver = createGamepadDriver();
     expect(driver.poll(pad({ down: [3] }))).toEqual(['camera']);
     expect(driver.poll(pad({ down: [3] }))).toEqual([]);
     expect(driver.poll(pad({ down: [2] }))).toEqual(['reset']);
     expect(driver.poll(pad({ down: [9] }))).toEqual(['menu']);
-    expect(driver.poll(pad({ down: [1, 8, 12] }))).toEqual([]);
+    // B starts a race beside a rival, as Enter does.
+    expect(driver.poll(pad({ down: [1] }))).toEqual(['race']);
+    expect(driver.poll(pad({ down: [8, 12] }))).toEqual([]);
   });
 
   it('pulls all the way to full and lets go to nothing', () => {

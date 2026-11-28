@@ -8,6 +8,9 @@ import { createAir } from '../world/air/air';
 import { createTunnels } from '../world/tunnel/feature';
 import { createPlaces } from '../world/places/feature';
 import { createTrafficFeature } from '../traffic/feature';
+import { createScoringFeature } from '../challenges/feature';
+import { createSpeedTrapFeature } from '../challenges/trapFeature';
+import { createRaceFeature } from '../challenges/raceFeature';
 import type { FeatureFactory } from './feature';
 
 export const FEATURES: readonly FeatureFactory[] = [
@@ -22,4 +25,8 @@ export const FEATURES: readonly FeatureFactory[] = [
   createPlaces,
   createAir,
   createTrafficFeature,
+  // After traffic: the rival drives round it.
+  createSpeedTrapFeature,
+  createRaceFeature,
+  createScoringFeature,
 ];

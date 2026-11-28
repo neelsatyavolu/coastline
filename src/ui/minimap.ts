@@ -23,7 +23,7 @@ const FIRST_DIVIDER = 3.65;
 export interface MapMarker {
   readonly s: number;
   readonly u: number;
-  readonly kind: 'traffic' | 'police';
+  readonly kind: 'traffic' | 'police' | 'rival';
   /** The way it is driving: 1 towards increasing distance. */
   readonly dir?: 1 | -1;
 }
@@ -150,12 +150,14 @@ export function createMinimap(parent: HTMLElement): Minimap {
     line(pen, rows, (row) => (row.left + row.right) / 2);
 
     for (const mark of marks) {
-      const police = mark.kind === 'police';
-      const [w, h] = police ? [7, 10] : [5, 8];
-      pen.globalAlpha = !police && mark.oncoming ? 0.75 : 1;
-      pen.fillStyle = police ? colour.police : mark.oncoming ? colour.haze : colour.fog;
+      // Police and a rival are larger and outlined, so they stand out from traffic.
+      const singled = mark.kind !== 'traffic';
+      const [w, h] = singled ? [7, 10] : [5, 8];
+      pen.globalAlpha = !singled && mark.oncoming ? 0.75 : 1;
+      pen.fillStyle = mark.kind === 'police' ? colour.police
+        : mark.kind === 'rival' ? colour.line : mark.oncoming ? colour.haze : colour.fog;
       pen.fillRect(mark.x - w / 2, mark.y - h / 2, w, h);
-      if (!police) continue;
+      if (!singled) continue;
       pen.lineWidth = 1;
       pen.strokeStyle = colour.fog;
       pen.strokeRect(mark.x - w / 2, mark.y - h / 2, w, h);

@@ -1,7 +1,10 @@
 import * as THREE from 'three';
+import { carById } from './car/catalog';
 import { loadPreferences } from './core/settings';
 import { createGame, type Game } from './game/game';
+import { loadProgress } from './game/progress';
 import { createStage } from './game/scene';
+import { initialChoice } from './garage/choice';
 import { PROFILES } from './render/quality';
 import { element } from './ui/hud';
 import { createMenu } from './ui/menu';
@@ -16,15 +19,20 @@ async function boot(): Promise<void> {
     await runCarLab(element<HTMLCanvasElement>('view'));
     return;
   }
-  const preferences = loadPreferences();
+  const saved = loadPreferences();
+  // `?conditions=` and `?car=` set this visit's choice (automated checks use them).
+  const preferences = location.search.includes('conditions=')
+    ? { ...saved, conditions: conditionsFromQuery(location.search) } : saved;
+  const choice = initialChoice(loadProgress(), location.search);
   // `?mute` starts a session muted without touching the saved volume (used by automated checks).
   const startMuted = new URLSearchParams(location.search).has('mute');
   let game: Game | null = null;
-  const menu = createMenu(preferences, {
+  const menu = createMenu(preferences, choice, {
     start: (watch) => game?.menu.start(watch),
     resume: () => game?.menu.resume(),
     pause: () => game?.menu.pause(),
     change: (next) => game?.menu.change(next),
+    choose: (next) => game?.menu.choose(next),
   });
 
   try {
@@ -48,12 +56,15 @@ async function boot(): Promise<void> {
     });
 
     let farAhead = PROFILES[preferences.quality].farAhead;
-    const stage = await createStage(renderer, () => farAhead, (f) => menu.progress(f * 0.6, 'Loading the coast'));
-    // `?conditions=dusk|night|rain|fog` for testing until the menu offers a choice.
-    applyConditions(stage, conditionsFromQuery(location.search));
+    const entry = carById(choice.car);
+    const stage = await createStage(
+      renderer, () => farAhead, (f) => menu.progress(f * 0.6, 'Loading the coast'),
+      entry, entry.look.paints[choice.paint]!.colour,
+    );
+    applyConditions(stage, preferences.conditions);
     // Handy for inspecting the scene from the console while developing.
     if (import.meta.env.DEV) Object.assign(window, { coastline: { stage, renderer, THREE, applyConditions } });
-    game = createGame(renderer, stage, menu, preferences, (value) => { farAhead = value; }, startMuted);
+    game = createGame(renderer, stage, menu, preferences, choice, (value) => { farAhead = value; }, startMuted);
     await game.run();
   } catch (error) {
     console.error(error);
