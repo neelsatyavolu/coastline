@@ -7,6 +7,7 @@
 import { isSubnormalNumber, SmoothedBiquad } from '../dsp/primitives';
 import type { PlaySampleOptions, SamplePlayer } from '../samples/player';
 import type { AudioEvent, AudioFrame, BusBuffers, CarId, SoundModule } from '../types';
+import { EventsDsp } from './eventsDsp';
 
 const TWO_PI = Math.PI * 2;
 
@@ -28,6 +29,7 @@ interface MutablePlayOpts {
 
 export class EnvDsp implements SoundModule {
   private readonly samples?: SamplePlayer;
+  private readonly events: EventsDsp;
   private rngA = 0x517cc1b7 | 1;
   private rngB = 0x9e3779b9 | 1;
   private rngC = 0x27d4eb2d | 1;
@@ -72,6 +74,7 @@ export class EnvDsp implements SoundModule {
 
   constructor(sampleRate: number, samples?: SamplePlayer, initialBlockSize = 128) {
     this.samples = samples;
+    this.events = new EventsDsp(sampleRate, samples, initialBlockSize);
     this.invSr = 1 / sampleRate;
     this.waveDecay = Math.exp(-1 / (1.35 * sampleRate));
     this.dropDecay = Math.exp(-1 / (0.004 * sampleRate));
@@ -125,12 +128,13 @@ export class EnvDsp implements SoundModule {
 
   setCar(id: CarId): void { this.openTop = id === 'vanquish'; }
   setFrame(_frame: AudioFrame): void {}
-  handleEvent(_event: AudioEvent): void {}
+  handleEvent(event: AudioEvent): void { this.events.handleEvent(event); }
 
   reset(): void {
     this.st.fill(0);
     this.initTimers();
     this.stopLoops();
+    this.events.reset();
     for (let i = 0; i < this.allFilters.length; i++) this.allFilters[i]!.reset();
   }
 
@@ -183,7 +187,7 @@ export class EnvDsp implements SoundModule {
     const s = this.st;
     for (let i = 0; i < E_STATE_LEN; i++) if (isSubnormalNumber(s[i]!)) return true;
     for (let i = 0; i < this.allFilters.length; i++) if (this.allFilters[i]!.hasSubnormalState()) return true;
-    return false;
+    return this.events.hasSubnormalState();
   }
 
   private updateEnvControls(frame: AudioFrame, count: number): void {
@@ -612,5 +616,6 @@ export class EnvDsp implements SoundModule {
     this.updateEnvControls(frame, count);
     this.renderCoastAndWeather(buses, count);
     this.renderNightTownTunnel(buses, count);
+    this.events.render(buses, frame, count);
   }
 }
