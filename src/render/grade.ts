@@ -3,6 +3,7 @@
  * tone curve, golden-hour colour grade, vignette and grain.
  */
 import * as THREE from 'three';
+import { lens } from '../world/conditions/lens';
 import { fullscreenPass } from './fullscreen';
 
 /** Tests how much of the sun is in the open: three vertices instead of every pixel. */
@@ -40,6 +41,8 @@ uniform float uShaftStrength;
 uniform float uBlur;
 uniform float uTime;
 uniform float uAspect;
+uniform float uExposure;
+uniform float uNight;
 varying vec2 vUv;
 varying float vOpen;
 
@@ -98,10 +101,12 @@ void main() {
     colour += lensGlare(vUv) * uSunStrength;
   }
   // The eye stops down a little when it faces the sun.
-  float exposure = 0.94 - 0.2 * uSunStrength * (0.55 + 0.45 * vOpen);
+  float exposure = (0.94 - 0.2 * uSunStrength * (0.55 + 0.45 * vOpen)) * uExposure;
   colour = filmic(colour * exposure);
 
   float light = dot(colour, vec3(0.2126, 0.7152, 0.0722));
+  // Night vision: in the dark, colour drains and what is left turns blue.
+  colour = mix(colour, vec3(light) * vec3(0.72, 0.9, 1.3), uNight * 0.6 * (1.0 - smoothstep(0.0, 0.3, light)));
   // Teal in the shade, amber in the light.
   colour *= mix(vec3(0.93, 1.0, 1.09), vec3(1.06, 0.995, 0.91), smoothstep(0.04, 0.72, light));
   // Lift muted colours more than vivid ones.
@@ -122,4 +127,5 @@ export const createGradePass = (): THREE.ShaderMaterial => fullscreenPass(FRAGME
   uScene: { value: null }, uBloom: { value: null }, uShafts: { value: null },
   uSun: { value: new THREE.Vector2(0.5, 0.5) }, uSunStrength: { value: 0 }, uShaftStrength: { value: 1 },
   uBlur: { value: 0 }, uTime: { value: 0 }, uAspect: { value: 1.6 },
+  uExposure: lens.uExposure, uNight: lens.uNight,
 }, { vertexShader: VERTEX });

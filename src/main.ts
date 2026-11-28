@@ -5,6 +5,8 @@ import { createStage } from './game/scene';
 import { PROFILES } from './render/quality';
 import { element } from './ui/hud';
 import { createMenu } from './ui/menu';
+import { applyConditions } from './world/conditions/apply';
+import { conditionsFromQuery } from './world/conditions/presets';
 import './ui/styles.css';
 
 async function boot(): Promise<void> {
@@ -47,8 +49,10 @@ async function boot(): Promise<void> {
 
     let farAhead = PROFILES[preferences.quality].farAhead;
     const stage = await createStage(renderer, () => farAhead, (f) => menu.progress(f * 0.6, 'Loading the coast'));
+    // `?conditions=dusk|night|rain|fog` for testing until the menu offers a choice.
+    applyConditions(stage, conditionsFromQuery(location.search));
     // Handy for inspecting the scene from the console while developing.
-    if (import.meta.env.DEV) Object.assign(window, { coastline: { stage, renderer, THREE } });
+    if (import.meta.env.DEV) Object.assign(window, { coastline: { stage, renderer, THREE, applyConditions } });
     game = createGame(renderer, stage, menu, preferences, (value) => { farAhead = value; }, startMuted);
     await game.run();
   } catch (error) {

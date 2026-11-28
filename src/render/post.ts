@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import { atmosphere } from '../world/atmosphere';
+import { lens } from '../world/conditions/lens';
 import { createBloom } from './bloom';
 import { fullscreenPass, type Draw } from './fullscreen';
 import { createGradePass } from './grade';
@@ -73,6 +74,7 @@ export function createPost(renderer: THREE.WebGLRenderer): Post {
       if (glare) {
         toSun.copy(atmosphere.uSunDisc.value).transformDirection(camera.matrixWorldInverse);
         projectSun(toSun.x, toSun.y, toSun.z, camera.projectionMatrix.elements, sun);
+        sun.strength *= lens.uGlare.value;
       }
       const uniforms = grade.uniforms;
       uniforms.uSun!.value.set(sun.u, sun.v);

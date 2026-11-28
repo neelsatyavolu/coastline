@@ -11,6 +11,7 @@ import { extraWidth, narrow } from '../world/lanes';
 import { collideWithBarriers, leaningOn } from './barriers';
 import type { CarSpec } from './catalog/types';
 import { initialDrivetrain, stepDrivetrain, type Drivetrain, type ShiftEvent, type Transmission } from './drivetrain';
+import { surfaceGrip } from '../world/conditions/grip';
 
 const GRAVITY = 9.81;
 /** Where the rumble strips lie outside the edge lines of the narrow road, and how near a tyre must be. */
@@ -154,7 +155,7 @@ export function stepCar(
   const { spec } = settings;
   const { s, u } = toRoadCoords(car.x, car.z);
   const offroad = onBridge(s) ? 0 : smoothstep(SHOULDER - 0.4, SHOULDER + 1.1, Math.abs(narrow(s, u)));
-  const grip = spec.grip * (1 - 0.42 * offroad);
+  const grip = spec.grip * surfaceGrip.value * (1 - 0.42 * offroad);
   const throttle = damp(car.throttle, controls.throttle, controls.throttle > car.throttle ? 11 : 18, dt);
   const brakeInput = damp(car.brake, controls.brake, controls.brake > car.brake ? 13 : 20, dt);
   // Tyres cranked into a rail would only grind the car to a halt against it.
