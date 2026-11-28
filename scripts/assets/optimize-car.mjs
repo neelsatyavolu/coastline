@@ -20,6 +20,8 @@
 //                only inside its tyre)
 //   corners      { FL: /node/, FR, RL, RR } for 'named'
 //   groups       rules, first match wins; unmatched triangles go to `body`
+//   merge        [{ from: /material/, to: 'material name' }]: draw one material with
+//                another that looks the same, to save draws; rules still see `from`
 //   simplify     [{ material?, node?, group?, ratio, error?, lockBorder? }]
 //   materials    [{ match: /material name/, edit(material) }], at build time
 //   textures     { size: 1024, sizes: [{ match: /material/, size }], quality: 88 }
@@ -91,6 +93,16 @@ const root = doc.getRoot();
 const scene = root.getDefaultScene() ?? root.listScenes()[0];
 
 const { parts, skipped } = readParts(doc, config);
+for (const { from, to } of config.merge ?? []) {
+  const target = root.listMaterials().find((m) => m.getName() === to);
+  if (!target) throw new Error(`merge: the source has no material "${to}"`);
+  // Only parts with the same vertex attributes join into one draw.
+  const keep = parts.find((p) => p.material === to)?.primitive.listSemantics();
+  for (const { primitive } of parts.filter((p) => from.test(p.material))) {
+    primitive.setMaterial(target);
+    for (const semantic of primitive.listSemantics()) if (keep && !keep.includes(semantic)) primitive.setAttribute(semantic, null);
+  }
+}
 const frame = toFrameM(parts, { ...config, length });
 const rotation = orientation(config.forward, config.up);
 const hubs = findHubs(parts, config.tyres, rotation);
