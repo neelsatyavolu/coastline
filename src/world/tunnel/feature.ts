@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import type { Feature, FeatureFactory } from '../../game/feature';
 import { CHUNK_LENGTH } from '../chunkTypes';
+import { renderOrigin } from '../conditions/shelter';
 import { terrainSurface } from '../geology/terrainMaterial';
 import { disposeInstances, landmarkMaterial, litInstances, loadSurfaces } from '../landmarks/material';
 import { lateralX, roadY } from '../road';
@@ -15,6 +16,7 @@ export const createTunnels: FeatureFactory = async ({ loader, sky }) => {
   const material = landmarkMaterial(surfaces);
   const sun: SunDirection = [sky.sunDirection.x, sky.sunDirection.y, sky.sunDirection.z];
   const feature: Feature = {
+    update({ originS }) { renderOrigin.s = originS; },
     buildChunk(index, lod) {
       const s0 = index * CHUNK_LENGTH;
       const objects: THREE.Object3D[] = [];

@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import {
   DROP_FRAGMENT, DROP_VERTEX, SCREEN_FRAGMENT, SCREEN_VERTEX, SPRAY_FRAGMENT, SPRAY_VERTEX,
 } from './rainShaders';
+import { roofUniform } from './shelter';
 
 const DROPS = 9000;
 const PUFFS = 480;
@@ -23,6 +24,8 @@ export interface RainFrame {
   /** The car body, when the camera is in the cockpit. */
   readonly cockpit: THREE.Object3D | null;
   readonly beam: { readonly position: THREE.Vector3; readonly direction: THREE.Vector3; readonly power: number };
+  /** The player's car is in a tunnel: no spray, and the windscreen dries. */
+  readonly roofed: boolean;
 }
 
 export interface Rain {
@@ -55,7 +58,7 @@ export function createRain(): Rain {
     uCentre: { value: new THREE.Vector3() }, uBox: { value: BOX }, uTime: { value: 0 },
     uFall: { value: new THREE.Vector3(1.6, -10.5, 0.8) }, uCarVelocity: { value: new THREE.Vector3() },
     uNear: { value: 0.4 }, uBeamPos: { value: new THREE.Vector3() }, uBeamDir: { value: new THREE.Vector3(0, 0, -1) },
-    uBeamPower: { value: 0 }, uAmbient: ambient, uRain: rainAmount,
+    uBeamPower: { value: 0 }, uAmbient: ambient, uRain: rainAmount, uRoof: roofUniform,
   };
   const drops = new THREE.Mesh(streaks(), new THREE.ShaderMaterial({
     uniforms: dropUniforms, vertexShader: DROP_VERTEX, fragmentShader: DROP_FRAGMENT,
@@ -75,7 +78,8 @@ export function createRain(): Rain {
   }));
 
   const screenUniforms = {
-    uTime: { value: 0 }, uRain: rainAmount, uSpeed: { value: 0 }, uSize: { value: SCREEN }, uAmbient: ambient,
+    // Water on the glass, which outlasts the rain by a moment under a roof.
+    uTime: { value: 0 }, uRain: { value: 0 }, uSpeed: { value: 0 }, uSize: { value: SCREEN }, uAmbient: ambient,
   };
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(SCREEN.x, SCREEN.y), new THREE.ShaderMaterial({
     uniforms: screenUniforms, vertexShader: SCREEN_VERTEX, fragmentShader: SCREEN_FRAGMENT,
@@ -126,6 +130,7 @@ export function createRain(): Rain {
     group,
     set(rain, light) {
       rainAmount.value = rain;
+      screenUniforms.uRain.value = rain;
       ambient.value.copy(light);
       group.visible = rain > 0;
       if (rain <= 0) screen.removeFromParent();
@@ -141,7 +146,9 @@ export function createRain(): Rain {
       dropUniforms.uBeamDir.value.copy(frame.beam.direction);
       dropUniforms.uBeamPower.value = frame.beam.power;
 
-      owed += dt * Math.min(frame.speed, 60) * 1.6 * rainAmount.value;
+      const glass = screenUniforms.uRain;
+      glass.value = THREE.MathUtils.damp(glass.value, frame.roofed ? 0 : rainAmount.value, 1.6, dt);
+      owed += frame.roofed ? 0 : dt * Math.min(frame.speed, 60) * 1.6 * rainAmount.value;
       while (owed >= 1 && frame.speed > 4) {
         owed -= 1;
         for (const contact of frame.contacts) emit(contact, frame.velocity, frame.speed);

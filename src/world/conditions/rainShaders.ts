@@ -11,6 +11,7 @@ uniform float uNear;
 uniform vec3 uBeamPos;
 uniform vec3 uBeamDir;
 uniform float uBeamPower;
+uniform vec3 uRoof;
 varying float vAlpha;
 varying float vLit;
 varying float vSide;
@@ -34,7 +35,9 @@ void main() {
   vec3 edge = abs(local) / (uBox * 0.5);
   float far = 1.0 - smoothstep(0.7, 1.0, max(edge.x, max(edge.y, edge.z)));
   float near = smoothstep(uNear, uNear + 0.8, length(local));
-  vAlpha = far * near;
+  // No drop shows under a tunnel's roof, seen from inside or through its mouth.
+  float roofed = step(p.z, uRoof.x) * step(uRoof.y, p.z) * step(p.y, uRoof.z);
+  vAlpha = far * near * (1.0 - roofed);
   vec3 d = p - uBeamPos;
   float along = dot(d, uBeamDir);
   float across = length(d - uBeamDir * along);
@@ -142,7 +145,7 @@ void main() {
     if (r < 1.0) {
       float rim = smoothstep(0.55, 1.0, r);
       float glint = exp(-dot(d + vec2(0.06, -0.08), d + vec2(0.06, -0.08)) * 220.0);
-      colour = vec4(uAmbient * (0.35 + rim * 0.55) + glint * 0.9, 0.18 + rim * 0.32);
+      colour = vec4(uAmbient * (0.35 + rim * 0.55) + glint * 0.9, (0.18 + rim * 0.32) * min(1.0, uRain * 3.0));
     }
   }
   // A light film of water where nothing has wiped for a while.

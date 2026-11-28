@@ -3,10 +3,12 @@
  * whatever the stage was built with: the first call records it, and choosing
  * golden again puts every value back. Effects that move each frame (lamps,
  * rain) run from the scene's `onBeforeRender`, so the game loop needs no change.
+ * In tunnels (`./shelter`) lamps are lit in every condition and weather stops.
  */
 import * as THREE from 'three';
 import type { Stage } from '../../game/scene';
 import { atmosphere } from '../atmosphere';
+import { tunnelAt } from '../tunnels';
 import { surfaceGrip } from './grip';
 import {
   BEAM_CANDELA, createBeams, createLamps, layoutLamps, boxIn, scanTraffic, useLamps, type LampLayout, type Lamps,
@@ -14,8 +16,15 @@ import {
 import { lens } from './lens';
 import { PRESETS, gripFor, type ConditionsId, type Preset } from './presets';
 import { createRain, type Rain } from './rain';
+import { placeRoof, roadS, tunnelLamps, underRoof } from './shelter';
 import { patchSkyDome, setSkyLook, skyPanorama, skyUniforms } from './sky';
 import { patchWetRoad, wetUniforms } from './wet';
+
+const LAMPS_OFF = { lamps: 0, scatter: 0, wet: 0 } as const;
+/** Golden hour's lamps: lit only on vehicles in or at a tunnel. */
+const LAMPS_IN_TUNNELS = { lamps: 0.8, scatter: 0, wet: 0, where: tunnelLamps } as const;
+/** Share of the haze that does not reach deep under a roof. */
+const HAZE_SHELTER = 0.75;
 
 type HazeKey = 'uHazeNear' | 'uHazeSun' | 'uHazeBlue' | 'uHazeGlow';
 const HAZE_KEYS: readonly HazeKey[] = ['uHazeNear', 'uHazeSun', 'uHazeBlue', 'uHazeGlow'];
@@ -94,7 +103,6 @@ function setup(stage: Stage): State {
   const before = stage.scene.onBeforeRender.bind(stage.scene);
   stage.scene.onBeforeRender = (renderer, scene, camera, target, ...rest) => {
     before(renderer, scene, camera, target, ...rest);
-    if (state.id === 'golden') return;
     const view = camera as THREE.PerspectiveCamera;
     const height = (target as unknown as THREE.RenderTarget | null)?.height ?? renderer.domElement.height;
     // The mirror looks again at the frame just drawn: nothing moves on for it.
@@ -175,15 +183,15 @@ export function applyConditions(stage: Stage, id: ConditionsId): void {
   surfaceGrip.value = gripFor(id);
   if (id === 'golden') {
     restore(stage, state);
-    state.lamps.set({ lamps: 0, scatter: 0, wet: 0 });
+    state.lamps.set(LAMPS_OFF);
     state.rain.set(0, new THREE.Color());
     state.player?.beams.removeFromParent();
-    useLamps(null);
+    useLamps(state.lamps);
     return;
   }
   const preset = PRESETS[id];
   dress(stage, state, id, preset);
-  state.lamps.set({ lamps: preset.lamps, scatter: preset.scatter, wet: preset.wet });
+  state.lamps.set({ lamps: preset.lamps, scatter: preset.scatter, wet: preset.wet, dry: underRoof });
   state.rain.set(preset.rain, new THREE.Color().fromArray(preset.haze.near).multiplyScalar(1.3));
   useLamps(state.lamps);
   state.player?.beams.removeFromParent();
@@ -230,46 +238,73 @@ export function insideCabin({ min, max }: THREE.Box3, eye: THREE.Vector3): boole
     && eye.z > min.z + (max.z - min.z) * 0.38 && eye.z < max.z;
 }
 
+/** Works out how fast the player's car is going and whether it is braking, from where it was drawn. */
+function follow(state: State, body: THREE.Object3D, dt: number): void {
+  body.getWorldPosition(here);
+  const step = here.distanceTo(state.previous);
+  // The render origin jumps now and then; that is not speed.
+  if (dt > 0 && step < 150 * dt) {
+    const speed = step / dt;
+    state.braking = THREE.MathUtils.damp(state.braking, (state.speed - speed) / dt > 3 ? 1 : 0, 10, dt);
+    state.speed = speed;
+    state.velocity.subVectors(here, state.previous).divideScalar(dt);
+  }
+  state.previous.copy(here);
+}
+
+/** Lamps of every vehicle for this view; the player's last, so the mirror can leave them out. */
+function lightVehicles(stage: Stage, state: State, player: Player | null, cockpit: boolean): void {
+  const traffic = stage.scene.getObjectByName('traffic');
+  if (traffic) scanTraffic(traffic, state.lamps);
+  state.lamps.ownNext();
+  if (!player) return;
+  carry(player.beams, player.body);
+  // In golden light there are no spot lights, so a flat pool stands in for the beams.
+  const pool = state.id === 'golden';
+  state.lamps.vehicle(player.body.matrixWorld, player.layout, { pool, braking: state.braking, glows: !cockpit });
+}
+
 function frame(stage: Stage, state: State, renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, height: number): void {
   const now = performance.now() / 1000;
   const dt = state.last ? Math.min(0.1, now - state.last) : 0;
   state.last = now;
   state.time += dt;
-  if (!state.environments.has(state.id)) buildEnvironment(stage, state, renderer);
-  wetUniforms.uWetTime.value = state.time;
+  const cameraZ = camera.getWorldPosition(eye).z;
+  const roofInView = placeRoof(cameraZ);
 
   const player = attachPlayer(stage, state);
   const cockpit = player ? insideCabin(player.box, player.body.worldToLocal(camera.getWorldPosition(eye))) : false;
-  const traffic = stage.scene.getObjectByName('traffic');
-  if (traffic) scanTraffic(traffic, state.lamps);
-  state.lamps.ownNext();
+  if (player) follow(state, player.body, dt);
+
+  if (state.id === 'golden') {
+    // Nothing moves in golden light but the lamps of a tunnel.
+    state.lamps.set(roofInView ? LAMPS_IN_TUNNELS : LAMPS_OFF);
+    if (!roofInView) return;
+    lightVehicles(stage, state, player, cockpit);
+    state.lamps.flush(camera, height);
+    return;
+  }
+
+  if (!state.environments.has(state.id)) buildEnvironment(stage, state, renderer);
+  wetUniforms.uWetTime.value = state.time;
+  const preset = PRESETS[state.id];
+  atmosphere.uHazeDensity.value = preset.haze.density * (1 - HAZE_SHELTER * tunnelAt(roadS(cameraZ)));
+  lightVehicles(stage, state, player, cockpit);
+  state.lamps.flush(camera, height);
+
   if (player) {
-    carry(player.beams, player.body);
-    player.body.getWorldPosition(here);
-    const step = here.distanceTo(state.previous);
-    // The render origin jumps now and then; that is not speed.
-    if (dt > 0 && step < 150 * dt) {
-      const speed = step / dt;
-      state.braking = THREE.MathUtils.damp(state.braking, (state.speed - speed) / dt > 3 ? 1 : 0, 10, dt);
-      state.speed = speed;
-      state.velocity.subVectors(here, state.previous).divideScalar(dt);
-    }
-    state.previous.copy(here);
-    state.lamps.vehicle(player.body.matrixWorld, player.layout, { pool: false, braking: state.braking, glows: !cockpit });
     player.body.getWorldQuaternion(quaternion);
     forward.set(0, 0, -1).applyQuaternion(quaternion);
     nose.copy(player.layout.front).setY(player.layout.heads[0]?.y ?? 0.6);
     beam.position.copy(player.body.localToWorld(nose));
     beam.direction.copy(forward);
   }
-  state.lamps.flush(camera, height);
-
-  const preset = PRESETS[state.id as Exclude<ConditionsId, 'golden'>];
   beam.power = preset.lamps;
   state.rain.update({
     camera, time: state.time, dt, velocity: state.velocity, speed: state.speed,
     contacts: (stage.car as { rearContacts?: readonly THREE.Vector3[] }).rearContacts ?? [],
     cockpit: cockpit && player ? player.body : null, beam,
+    roofed: player ? underRoof(state.previous.z) : false,
   });
 }
 

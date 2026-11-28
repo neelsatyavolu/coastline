@@ -65,6 +65,10 @@ export interface LampSettings {
   readonly scatter: number;
   /** Water on the road that mirrors the lamps. */
   readonly wet: number;
+  /** Lights only the vehicles at these scene z; all of them when left out. */
+  readonly where?: (z: number) => boolean;
+  /** Where the road stays dry whatever the weather, so nothing mirrors there. */
+  readonly dry?: (z: number) => boolean;
 }
 
 export interface Lamps {
@@ -189,12 +193,14 @@ export function createLamps(): Lamps {
       if (settings.lamps <= 0) return;
       const power = settings.lamps;
       placement.decompose(world, rotation, scale);
+      if (settings.where && !settings.where(world.z)) return;
+      const wet = settings.dry?.(world.z) ? 0 : settings.wet;
       aim.set(0, 0, -1).applyQuaternion(rotation);
       const groundY = world.y + layout.front.y;
       for (const lamp of layout.heads) {
         world.copy(lamp).applyMatrix4(placement);
         if (options.glows !== false) glow(world, aim, HEAD, 7 * power, 0.32, 0);
-        if (settings.wet > 0) glow(ground.set(world.x, groundY, world.z), null, HEAD, 2.2 * power * settings.wet, 0.32, 1);
+        if (wet > 0) glow(ground.set(world.x, groundY, world.z), null, HEAD, 2.2 * power * wet, 0.32, 1);
         if (settings.scatter > 0 && coneCount < CONES) {
           matrix.compose(world, tilted.copy(rotation).multiply(dip), coneScale);
           cones.setMatrixAt(coneCount++, matrix);
@@ -205,7 +211,7 @@ export function createLamps(): Lamps {
       for (const lamp of options.glows === false ? [] : layout.tails) {
         world.copy(lamp).applyMatrix4(placement);
         glow(world, null, TAIL, (1.4 + braking * 3.5) * power, 0.2, 0);
-        if (settings.wet > 0) glow(ground.set(world.x, groundY, world.z), null, TAIL, (0.8 + braking * 2) * power * settings.wet, 0.24, 1);
+        if (wet > 0) glow(ground.set(world.x, groundY, world.z), null, TAIL, (0.8 + braking * 2) * power * wet, 0.24, 1);
       }
       if (options.pool !== false && poolCount < POOLS) {
         const i = poolCount++;
