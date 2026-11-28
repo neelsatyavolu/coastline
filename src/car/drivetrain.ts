@@ -1,5 +1,5 @@
 /** Engine speed, gear selection and the force reaching the driven wheels. */
-import { clamp, damp, lerp } from '../core/math';
+import { clamp, damp, lerp, smoothstep } from '../core/math';
 import type { CarSpec } from './catalog/types';
 import { engineTorque } from './spec';
 
@@ -51,8 +51,10 @@ export interface DrivetrainStep {
   readonly shift: ShiftEvent;
 }
 
-/** Throttle below which the driver has lifted, and above which they want everything. */
-const LIFTED = 0.15;
+/** Throttle below which the driver has lifted right off, and above which they want everything. */
+const LIFTED = 0.03;
+/** Share of the redline at which a light pedal changes up. */
+const GENTLE_UP = 0.42;
 const KICKDOWN = 0.9;
 /** An automatic change down must land at least this far under the redline, in rpm, */
 const REDLINE_MARGIN = 700;
@@ -76,7 +78,10 @@ function chooseGear(
   const rpm = wheelRpm(spec, wheelSpeed, d.gear);
   // Lifting off holds the gear for the corner exit, unless the engine is about to run out.
   const lifted = (demand.pedal ?? demand.throttle) < LIFTED;
-  const upAt = lifted ? spec.redlineRpm - 300 : lerp(5200, spec.redlineRpm - 180, demand.throttle);
+  // A light pedal changes up early, so a cruise is not held in a low gear; from half
+  // throttle up the points are as they always were.
+  const floor = lerp(spec.redlineRpm * GENTLE_UP, 5200, smoothstep(0.25, 0.5, demand.throttle));
+  const upAt = lifted ? spec.redlineRpm - 300 : lerp(floor, spec.redlineRpm - 180, demand.throttle);
   if (d.gear < spec.gears.length && rpm > upAt && !spinning && demand.brake < 0.1 && speed > 3) {
     return { gear: d.gear + 1, shift: 'up' };
   }

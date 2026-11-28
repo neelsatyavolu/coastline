@@ -101,7 +101,9 @@ describe('the GT3 drives as it did before', () => {
 
   it('under the autopilot', () => {
     const car = run(spawn(0), 20, (c) => autopilot(gt3, c));
-    matches(car, 6.0541076123492354, -554.4664595775154, -0.1988949300554923);
+    // Re-recorded on 2026-11-28: a light pedal now changes up early, so the cruise is
+    // no longer held in second (was 6.0541076123492354, -554.4664595775154, -0.1988949300554923).
+    matches(car, 6.468186691454974, -552.2223121866414, -0.19286540719900547);
   });
 });
 
