@@ -13,11 +13,14 @@ import type { Quality } from '../render/quality';
 import type { TrafficLevel } from '../traffic/sim/state';
 import type { Lod } from '../world/chunkTypes';
 import type { Sky } from '../world/sky';
+import type { EventBus, GameEvent } from './events';
 
 export interface FeatureContext {
   readonly renderer: THREE.WebGLRenderer;
   readonly loader: Loader;
   readonly sky: Sky;
+  /** Where to report what happens in the game. */
+  readonly events: EventBus;
 }
 
 export interface FrameContext {
@@ -44,6 +47,8 @@ export interface FrameContext {
   readonly traffic: TrafficLevel;
   /** Present once sound has started. */
   readonly audio: Audio | null;
+  /** What has happened since the last unpaused frame; each event appears once. */
+  readonly happened: readonly GameEvent[];
 }
 
 export interface ChunkContent {

@@ -3,6 +3,9 @@ import { autopilot } from '../car/autopilot';
 import { spawn, speedOf, stepCar, type CarState, type Controls, type Settings, type Telemetry } from '../car/physics';
 import { lerp, wrapAngle } from '../core/math';
 import { LANE_CENTRE, toRoadCoords } from '../world/road';
+import { createBendWatch } from './bendWatch';
+import { createDriftWatch } from './drift';
+import { createContactLog, createEventBus, type EventBus } from './events';
 import type { Feature } from './feature';
 
 export const STEP = 1 / 120;
@@ -47,7 +50,15 @@ export function interpolate(a: CarState, b: CarState, t: number): CarState {
 
 const AT_REST: Telemetry = { slip: 0, offroad: 0, impact: 0, scrape: 0, shift: null, load: 0, rumble: 0 };
 
-export function createSimulation(startS = 0, features: readonly Feature[] = []): Simulation {
+/** What the car itself gets up to is reported to `bus`: barrier crashes, drifts and bends ahead. */
+export function createSimulation(
+  startS = 0, features: readonly Feature[] = [], bus: EventBus = createEventBus(),
+): Simulation {
+  const barriers = createContactLog();
+  const drift = createDriftWatch(bus);
+  const bends = createBendWatch(bus);
+  /** Seconds of physics run, for telling one barrier contact from the next. */
+  let clock = 0;
   let current = spawn(startS);
   let previous = current;
   let view = current;
@@ -87,10 +98,19 @@ export function createSimulation(startS = 0, features: readonly Feature[] = []):
         const result = stepCar(current, input, auto ? { ...settings, assist: 'full', transmission: 'auto' } : settings, STEP);
         current = result.car;
         telemetry = result.telemetry;
+        clock += STEP;
+        let crashed = telemetry.impact > 0;
+        if ((crashed || telemetry.scrape > 0) && barriers.touch('barrier', telemetry.impact, clock)) {
+          bus.emit({ type: 'crash', target: 'barrier', speed: telemetry.impact });
+        }
         for (const feature of features) {
           const hit = feature.collide?.(current, STEP, settings.spec);
-          if (hit) current = hit.car;
+          if (!hit) continue;
+          current = hit.car;
+          crashed ||= hit.impact > 0;
         }
+        drift.step(current, crashed, STEP);
+        bends.step(current);
         if (telemetry.shift) shifts.push(telemetry.shift);
         impact = Math.max(impact, telemetry.impact);
         distance += Math.hypot(current.x - previous.x, current.z - previous.z);
@@ -116,6 +136,9 @@ export function createSimulation(startS = 0, features: readonly Feature[] = []):
       telemetry = AT_REST;
       carry = 0;
       stalled = 0;
+      barriers.clear();
+      drift.reset();
+      bends.reset(s);
       for (const feature of features) feature.reset?.(current);
     },
   };

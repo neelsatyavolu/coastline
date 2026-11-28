@@ -4,6 +4,7 @@ import { speedOf, type CarState } from '../../car/physics';
 import { toRoadCoords, roadHeading } from '../../world/road';
 import { collide } from './collision';
 import { drive, keepInside, separate } from './driver';
+import type { Touch } from './encounters';
 import {
   ALWAYS_HIDDEN, CLEAR_AHEAD, CLEAR_BEHIND, DROP_AHEAD, DROP_BEHIND, createRandom, populate, replenish, type Hidden,
 } from './spawn';
@@ -18,6 +19,10 @@ export interface Hit {
   readonly car: CarState;
   /** Closing speed of a fresh hit, m/s. */
   readonly impact: number;
+  /** The vehicle hit hardest in this step. */
+  readonly id: number;
+  /** Every vehicle touched in this step. */
+  readonly contacts: readonly Touch[];
 }
 
 export interface Traffic {
@@ -94,13 +99,16 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
         : separate(before.map((c) => drive(c, before, player, dt)));
       let pushed = car;
       let impact = 0;
-      let touched = false;
+      const contacts: Touch[] = [];
+      let hardest: Touch | null = null;
       for (let i = 0; i < cars.length; i++) {
         const other = cars[i]!;
         if (Math.abs(other.s + pushed.z) > 9) continue;
         const contact = collide(spec, pushed, other);
         if (!contact) continue;
-        touched = true;
+        const touch = { id: other.id, closing: contact.closing };
+        contacts.push(touch);
+        if (!hardest || touch.closing > hardest.closing) hardest = touch;
         pushed = contact.player;
         const struck = keepInside(contact.vehicle);
         // A vehicle against the rail cannot give way, so the player takes its share too.
@@ -130,7 +138,7 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
         turn = turn > 0 ? -1 : 1;
       }
       vehicles = cars;
-      return touched ? { car: pushed, impact } : null;
+      return hardest ? { car: pushed, impact, id: hardest.id, contacts } : null;
     },
     clearAround(car) {
       if (!frozen) clear(playerOn(car));

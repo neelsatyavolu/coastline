@@ -81,6 +81,21 @@ export function overlap(a: Box, b: Box): Overlap | null {
   return { nx, nz, depth, x, z };
 }
 
+/** Distance from a point to the nearest part of a rectangle; 0 inside it. */
+const distanceTo = (box: Box, p: Point): number => {
+  const [f, r] = axes(box);
+  const dx = p[0] - box.x;
+  const dz = p[1] - box.z;
+  return Math.hypot(
+    Math.max(0, Math.abs(dx * f[0] + dz * f[1]) - box.halfLength),
+    Math.max(0, Math.abs(dx * r[0] + dz * r[1]) - box.halfWidth),
+  );
+};
+
+/** Clear distance between two rectangles that are not overlapping. */
+export const clearance = (a: Box, b: Box): number =>
+  Math.min(...corners(a).map((p) => distanceTo(b, p)), ...corners(b).map((p) => distanceTo(a, p)));
+
 export interface Contact {
   readonly player: CarState;
   readonly vehicle: Vehicle;
