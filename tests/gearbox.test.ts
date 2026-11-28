@@ -82,14 +82,20 @@ describe('the automatic box does not hunt', () => {
       for (const pedal of [0.2, 0.35, 0.5, 0.7, 0.91, 0.93, 1]) {
         let car = spawn(0);
         let last: { shift: 'up' | 'down'; at: number } | null = null;
+        let hitAt = -Infinity;
         for (let t = 0; t < 30; t += DT) {
           const steer = autopilot(spec, car, 200).steer;
           const step = stepCar(car, { ...NO_CONTROLS, steer, throttle: pedal }, { spec, assist: 'full', transmission: 'auto' }, DT);
           car = step.car;
           const { shift, impact, scrape } = step.telemetry;
-          // Hitting a rail changes the speed, so a change back after it is no hunt.
-          if (impact > 0 || scrape > 0) last = null;
+          // Hitting a rail changes the speed, so a change just after it, and the change
+          // back from that, are no hunt.
+          if (impact > 0 || scrape > 0) {
+            last = null;
+            hitAt = t;
+          }
           if (!shift) continue;
+          if (t - hitAt < 0.5) continue;
           if (last && last.shift !== shift) expect(t - last.at, `pedal ${pedal} at ${t.toFixed(2)} s`).toBeGreaterThan(2);
           last = { shift, at: t };
         }
