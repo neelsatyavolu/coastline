@@ -47,6 +47,8 @@ interface State {
   readonly light: THREE.DirectionalLight | null;
   readonly lamps: Lamps;
   readonly rain: Rain;
+  /** Holds the lamps, the rain and the player's beams. */
+  readonly effects: THREE.Group;
   readonly panoramas: Map<ConditionsId, { readonly sky: THREE.DataTexture; readonly flat: THREE.DataTexture }>;
   readonly environments: Map<ConditionsId, THREE.Texture>;
   id: ConditionsId;
@@ -80,19 +82,24 @@ function record(stage: Stage, light: THREE.DirectionalLight | null): Golden {
 function setup(stage: Stage): State {
   let light: THREE.DirectionalLight | null = null;
   stage.scene.traverse((o) => { if (!light && o instanceof THREE.DirectionalLight) light = o; });
+  const effects = new THREE.Group();
+  effects.name = 'conditions';
   const state: State = {
-    golden: record(stage, light), light, lamps: createLamps(), rain: createRain(),
+    golden: record(stage, light), light, lamps: createLamps(), rain: createRain(), effects,
     panoramas: new Map(), environments: new Map(), id: 'golden', player: null,
     last: 0, time: 0, previous: new THREE.Vector3(), velocity: new THREE.Vector3(), speed: 0, braking: 0,
   };
-  const effects = new THREE.Group();
-  effects.name = 'conditions';
   effects.add(state.lamps.group, state.rain.group);
   stage.scene.add(effects);
   const before = stage.scene.onBeforeRender.bind(stage.scene);
   stage.scene.onBeforeRender = (renderer, scene, camera, target, ...rest) => {
     before(renderer, scene, camera, target, ...rest);
-    if (state.id !== 'golden') frame(stage, state, renderer, camera as THREE.PerspectiveCamera, target as unknown as THREE.RenderTarget | null);
+    if (state.id === 'golden') return;
+    const view = camera as THREE.PerspectiveCamera;
+    const height = (target as unknown as THREE.RenderTarget | null)?.height ?? renderer.domElement.height;
+    // The mirror looks again at the frame just drawn: nothing moves on for it.
+    if (view.userData.rearView) state.lamps.rearView(view, height);
+    else frame(stage, state, renderer, view, height);
   };
   return state;
 }
@@ -195,7 +202,8 @@ function attachPlayer(stage: Stage, state: State): Player | null {
   const beams = createBeams(layout);
   const lamps = PRESETS[state.id as Exclude<ConditionsId, 'golden'>]?.lamps ?? 0;
   for (const beam of beams.children) if (beam instanceof THREE.SpotLight) beam.intensity = BEAM_CANDELA * lamps;
-  if (lamps > 0) car.body.add(beams);
+  beams.matrixAutoUpdate = false;
+  if (lamps > 0) state.effects.add(beams);
   state.player = { root: car.root, body: car.body, layout, box, beams };
   return state.player;
 }
@@ -207,15 +215,22 @@ const here = new THREE.Vector3();
 const quaternion = new THREE.Quaternion();
 const beam = { position: new THREE.Vector3(), direction: new THREE.Vector3(), power: 0 };
 
-/** Inside the cabin, not on the bonnet or outside. */
-function inCockpit(player: Player, camera: THREE.Camera): boolean {
-  player.body.worldToLocal(camera.getWorldPosition(eye));
-  const { min, max } = player.box;
+/**
+ * The beams ride with the body without being its children: the mirror hides the
+ * car, and lights that come and go would make every material switch shaders.
+ */
+function carry(beams: THREE.Group, body: THREE.Object3D): void {
+  beams.matrix.copy(body.matrixWorld);
+  beams.updateMatrixWorld(true);
+}
+
+/** Whether a point in the car's own space is inside the cabin, not on the bonnet or outside. */
+export function insideCabin({ min, max }: THREE.Box3, eye: THREE.Vector3): boolean {
   return eye.x > min.x && eye.x < max.x && eye.y > min.y && eye.y < max.y
     && eye.z > min.z + (max.z - min.z) * 0.38 && eye.z < max.z;
 }
 
-function frame(stage: Stage, state: State, renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, target: THREE.RenderTarget | null): void {
+function frame(stage: Stage, state: State, renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, height: number): void {
   const now = performance.now() / 1000;
   const dt = state.last ? Math.min(0.1, now - state.last) : 0;
   state.last = now;
@@ -224,8 +239,12 @@ function frame(stage: Stage, state: State, renderer: THREE.WebGLRenderer, camera
   wetUniforms.uWetTime.value = state.time;
 
   const player = attachPlayer(stage, state);
-  const cockpit = player ? inCockpit(player, camera) : false;
+  const cockpit = player ? insideCabin(player.box, player.body.worldToLocal(camera.getWorldPosition(eye))) : false;
+  const traffic = stage.scene.getObjectByName('traffic');
+  if (traffic) scanTraffic(traffic, state.lamps);
+  state.lamps.ownNext();
   if (player) {
+    carry(player.beams, player.body);
     player.body.getWorldPosition(here);
     const step = here.distanceTo(state.previous);
     // The render origin jumps now and then; that is not speed.
@@ -243,9 +262,7 @@ function frame(stage: Stage, state: State, renderer: THREE.WebGLRenderer, camera
     beam.position.copy(player.body.localToWorld(nose));
     beam.direction.copy(forward);
   }
-  const traffic = stage.scene.getObjectByName('traffic');
-  if (traffic) scanTraffic(traffic, state.lamps);
-  state.lamps.flush(camera, target?.height ?? renderer.domElement.height);
+  state.lamps.flush(camera, height);
 
   const preset = PRESETS[state.id as Exclude<ConditionsId, 'golden'>];
   beam.power = preset.lamps;

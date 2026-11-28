@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { createRateClock } from '../core/rateClock';
 import { fullscreenPass } from '../render/fullscreen';
+import { lens } from '../world/conditions/lens';
 import type { View } from './rig';
 
 export const MIRROR = {
@@ -29,6 +30,8 @@ const aim = new THREE.Vector3();
 
 /** Fixes the mirror's lens to the car's body, looking back. */
 export function aimMirror(camera: THREE.PerspectiveCamera, body: THREE.Object3D): void {
+  // Tells the scene's per-frame effects this is a second look, not the next frame.
+  camera.userData.rearView = true;
   body.updateWorldMatrix(true, false);
   camera.position.set(...EYE).applyMatrix4(body.matrixWorld);
   camera.up.set(0, 1, 0).transformDirection(body.matrixWorld);
@@ -43,6 +46,8 @@ export function aimMirror(camera: THREE.PerspectiveCamera, body: THREE.Object3D)
 /** Reverses the picture and gives it the main grade's tone curve and colour. */
 const GLASS = /* glsl */ `
 uniform sampler2D uView;
+uniform float uExposure;
+uniform float uNight;
 varying vec2 vUv;
 vec3 filmic(vec3 c) {
   const mat3 input_ = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
@@ -53,11 +58,17 @@ vec3 filmic(vec3 c) {
   return clamp(output_ * (a / b), 0.0, 1.0);
 }
 void main() {
-  vec3 colour = filmic(texture(uView, vec2(1.0 - vUv.x, vUv.y)).rgb * 0.9);
+  vec3 colour = filmic(texture(uView, vec2(1.0 - vUv.x, vUv.y)).rgb * 0.9 * uExposure);
   float light = dot(colour, vec3(0.2126, 0.7152, 0.0722));
+  colour = mix(colour, vec3(light) * vec3(0.72, 0.9, 1.3), uNight * 0.6 * (1.0 - smoothstep(0.0, 0.3, light)));
   colour *= mix(vec3(0.93, 1.0, 1.09), vec3(1.06, 0.995, 0.91), smoothstep(0.04, 0.72, light));
   gl_FragColor = vec4(pow(max(colour, 0.0), vec3(1.0 / 2.2)), 1.0);
 }`;
+
+/** Lays the mirror's picture on the screen, exposed for the conditions as the main one is. */
+export const createMirrorGlass = (view: THREE.Texture): THREE.ShaderMaterial => fullscreenPass(GLASS, {
+  uView: { value: view }, uExposure: lens.uExposure, uNight: lens.uNight,
+});
 
 /** What the mirror needs of the stage. */
 export interface MirrorSubject {
@@ -87,7 +98,7 @@ export function createMirror(renderer: THREE.WebGLRenderer, subject: MirrorSubje
 
   const triangle = new THREE.BufferGeometry()
     .setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
-  const quad = new THREE.Mesh(triangle, fullscreenPass(GLASS, { uView: { value: target.texture } }));
+  const quad = new THREE.Mesh(triangle, createMirrorGlass(target.texture));
   quad.frustumCulled = false;
   const screen = new THREE.Scene().add(quad);
   const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);

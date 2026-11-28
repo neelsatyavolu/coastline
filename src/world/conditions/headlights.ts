@@ -72,9 +72,16 @@ export interface Lamps {
   set(settings: LampSettings): void;
   /** One vehicle's lamps this frame. `matrix` places its layout in the scene. */
   vehicle(matrix: THREE.Matrix4, layout: LampLayout, options?: { braking?: number; pool?: boolean; glows?: boolean }): void;
+  /** Lamps added from here to the next `flush` are the player's own. */
+  ownNext(): void;
   /** Sends this frame's lamps to the GPU and starts the next frame. */
   flush(camera: THREE.PerspectiveCamera, renderHeight: number): void;
+  /** Shows the lamps last sent again, without the player's own, sized for the mirror's lens. */
+  rearView(camera: THREE.PerspectiveCamera, renderHeight: number): void;
 }
+
+/** Glows, beam pools and beam cones. */
+type Counts = readonly [number, number, number];
 
 const additive = (material: THREE.ShaderMaterial): THREE.ShaderMaterial => Object.assign(material, {
   transparent: true, depthWrite: false, fog: false,
@@ -135,6 +142,9 @@ export function createLamps(): Lamps {
   let glowCount = 0;
   let poolCount = 0;
   let coneCount = 0;
+  /** How many of each belong to other vehicles: marked this frame, and as last sent. */
+  let marked: Counts | null = null;
+  let others: Counts = [0, 0, 0];
   const world = new THREE.Vector3();
   const aim = new THREE.Vector3();
   const ground = new THREE.Vector3();
@@ -154,6 +164,18 @@ export function createLamps(): Lamps {
     (a.aAim as THREE.InstancedBufferAttribute).setXYZ(i, facing?.x ?? 0, facing?.y ?? 0, facing?.z ?? 0);
     (a.aTint as THREE.InstancedBufferAttribute).setXYZW(i, colour.r * power, colour.g * power, colour.b * power, size);
     (a.aFlag as THREE.InstancedBufferAttribute).setX(i, flag);
+  };
+
+  const size = (camera: THREE.PerspectiveCamera, renderHeight: number): void => {
+    glowMaterial.uniforms.uPixel!.value = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / Math.max(1, renderHeight);
+  };
+  const show = ([glowsShown, poolsShown, conesShown]: Counts): void => {
+    glowGeometry.instanceCount = glowsShown;
+    poolGeometry.instanceCount = poolsShown;
+    cones.count = conesShown;
+    glows.visible = glowsShown > 0;
+    pools.visible = poolsShown > 0;
+    cones.visible = conesShown > 0;
   };
 
   return {
@@ -195,10 +217,10 @@ export function createLamps(): Lamps {
         (a.aPower as THREE.InstancedBufferAttribute).setX(i, power);
       }
     },
+    ownNext() { marked = [glowCount, poolCount, coneCount]; },
     flush(camera, renderHeight) {
-      glowMaterial.uniforms.uPixel!.value = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / Math.max(1, renderHeight);
+      size(camera, renderHeight);
       for (const [geometry, count] of [[glowGeometry, glowCount], [poolGeometry, poolCount]] as const) {
-        geometry.instanceCount = count;
         for (const attribute of Object.values(geometry.attributes)) {
           if (!(attribute instanceof THREE.InstancedBufferAttribute)) continue;
           attribute.clearUpdateRanges();
@@ -206,12 +228,15 @@ export function createLamps(): Lamps {
           attribute.needsUpdate = true;
         }
       }
-      glows.visible = glowCount > 0;
-      pools.visible = poolCount > 0;
-      cones.count = coneCount;
-      cones.visible = coneCount > 0;
       cones.instanceMatrix.needsUpdate = true;
+      show([glowCount, poolCount, coneCount]);
+      others = marked ?? [glowCount, poolCount, coneCount];
+      marked = null;
       glowCount = poolCount = coneCount = 0;
+    },
+    rearView(camera, renderHeight) {
+      size(camera, renderHeight);
+      show(others);
     },
   };
 }
