@@ -57,13 +57,13 @@ interface KindProfile {
 }
 
 const PROFILES: Record<TrafficKind, KindProfile> = {
-  four: { idleRpm: 1050, spanRpm: 2100, firingsPerRev: 2, rumble: 0.14, grit: 0.28, cutoffHz: 860, tyreScale: 0.16, hornHz: 410, hornRatio: 1.25, dRef: 8, gain: 0.26 },
-  eight: { idleRpm: 780, spanRpm: 1850, firingsPerRev: 4, rumble: 0.72, grit: 0.34, cutoffHz: 720, tyreScale: 0.18, hornHz: 335, hornRatio: 1.26, dRef: 9, gain: 0.3 },
-  diesel: { idleRpm: 820, spanRpm: 1450, firingsPerRev: 2, rumble: 0.42, grit: 0.85, cutoffHz: 1050, tyreScale: 0.19, hornHz: 320, hornRatio: 1.24, dRef: 9, gain: 0.28 },
+  four: { idleRpm: 1100, spanRpm: 2300, firingsPerRev: 2, rumble: 0.14, grit: 0.28, cutoffHz: 860, tyreScale: 0.16, hornHz: 410, hornRatio: 1.25, dRef: 8, gain: 0.26 },
+  eight: { idleRpm: 800, spanRpm: 1900, firingsPerRev: 4, rumble: 0.72, grit: 0.34, cutoffHz: 720, tyreScale: 0.18, hornHz: 335, hornRatio: 1.26, dRef: 9, gain: 0.3 },
+  diesel: { idleRpm: 850, spanRpm: 1500, firingsPerRev: 2, rumble: 0.42, grit: 0.85, cutoffHz: 1050, tyreScale: 0.19, hornHz: 320, hornRatio: 1.24, dRef: 9, gain: 0.28 },
   truck: { idleRpm: 680, spanRpm: 1200, firingsPerRev: 3, rumble: 0.85, grit: 0.95, cutoffHz: 620, tyreScale: 0.26, hornHz: 182, hornRatio: 1.21, dRef: 12, gain: 0.36 },
   bus: { idleRpm: 720, spanRpm: 1250, firingsPerRev: 3, rumble: 0.65, grit: 0.72, cutoffHz: 560, tyreScale: 0.24, hornHz: 205, hornRatio: 1.22, dRef: 11, gain: 0.34 },
-  bike: { idleRpm: 2400, spanRpm: 5000, firingsPerRev: 2, rumble: 0.06, grit: 0.32, cutoffHz: 2400, tyreScale: 0.09, hornHz: 545, hornRatio: 1.24, dRef: 8, gain: 0.24 },
-  supercar: { idleRpm: 1450, spanRpm: 4000, firingsPerRev: 4, rumble: 0.25, grit: 0.38, cutoffHz: 2100, tyreScale: 0.17, hornHz: 475, hornRatio: 1.25, dRef: 9, gain: 0.3 },
+  bike: { idleRpm: 2600, spanRpm: 5200, firingsPerRev: 2, rumble: 0.06, grit: 0.32, cutoffHz: 2400, tyreScale: 0.09, hornHz: 545, hornRatio: 1.24, dRef: 8, gain: 0.24 },
+  supercar: { idleRpm: 1500, spanRpm: 3800, firingsPerRev: 4, rumble: 0.25, grit: 0.38, cutoffHz: 2100, tyreScale: 0.17, hornHz: 475, hornRatio: 1.25, dRef: 9, gain: 0.3 },
 };
 
 function firingRateHz(p: KindProfile, speed: number): number {

@@ -238,6 +238,145 @@ describe('audio lifecycle & S6 cutover invariants', () => {
     handle.dispose();
   });
 
+  it('drops menu and UI events while paused so they never queue and burst on resume', async () => {
+    const env = createFakeAudioEnv();
+    const handle = await startAudio(0.75, {
+      initialCar: 'gt3',
+      muted: false,
+      createContext: () => env.context,
+      createWorkletNode: env.createWorkletNode,
+      fetchImpl: makeFakeFetch([]),
+    });
+
+    // Paused with radio off
+    handle.setPaused(true);
+    handle.event({ type: 'ui', cue: 'hover' });
+    handle.event({ type: 'ui', cue: 'click' });
+    handle.event({ type: 'ui', cue: 'paint' });
+    handle.event({ type: 'ui', cue: 'carStart' });
+    expect(env.posted.filter((m) => m.type === 'event')).toHaveLength(0);
+
+    // Paused with radio active
+    handle.setRadioActive(true);
+    handle.event({ type: 'ui', cue: 'hover' });
+    handle.event({ type: 'ui', cue: 'click' });
+    expect(env.posted.filter((m) => m.type === 'event')).toHaveLength(0);
+
+    // Resumed -> events flow immediately again
+    handle.setPaused(false);
+    handle.event({ type: 'ui', cue: 'click' });
+    expect(env.posted.filter((m) => m.type === 'event')).toHaveLength(1);
+
+    handle.dispose();
+
+    // Worklet processor itself must also ignore events received while paused
+    type ProcessorCtor = new () => {
+      port: { onmessage: ((ev: { data: WorkletMessage }) => void) | null; postMessage: (msg: unknown) => void };
+      process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
+    };
+    const g = globalThis as Record<string, unknown>;
+    const prevSr = g.sampleRate;
+    const prevBase = g.AudioWorkletProcessor;
+    const prevReg = g.registerProcessor;
+    let ProcessorClass: ProcessorCtor | undefined;
+    try {
+      g.sampleRate = RATE;
+      g.AudioWorkletProcessor = class {
+        port = { onmessage: null as ((ev: { data: WorkletMessage }) => void) | null, postMessage: vi.fn() };
+      };
+      g.registerProcessor = (_name: string, ctor: ProcessorCtor) => {
+        ProcessorClass = ctor;
+      };
+      vi.resetModules();
+      await import('../src/audio/soundscape.worklet');
+    } finally {
+      g.sampleRate = prevSr;
+      g.AudioWorkletProcessor = prevBase;
+      g.registerProcessor = prevReg;
+    }
+    expect(ProcessorClass).toBeDefined();
+
+    const makeProcessor = (withPausedEvents: boolean): Float32Array => {
+      const proc = new ProcessorClass!();
+      const send = (data: WorkletMessage) => proc.port.onmessage?.({ data });
+      send({ type: 'car', id: 'taycan' });
+      send({ type: 'frame', frame: defaultAudioFrame() });
+      const l = new Float32Array(128);
+      const r = new Float32Array(128);
+      // Warm up and then pause until pauseEnv reaches 0
+      for (let i = 0; i < 40; i++) proc.process([], [[l, r]]);
+      send({ type: 'pause', paused: true });
+      for (let i = 0; i < 40; i++) proc.process([], [[l, r]]);
+      if (withPausedEvents) {
+        for (let k = 0; k < 6; k++) {
+          send({ type: 'event', event: { type: 'ui', cue: 'click' } });
+          send({ type: 'event', event: { type: 'ui', cue: 'paint' } });
+          send({ type: 'event', event: { type: 'ui', cue: 'carStart' } });
+        }
+      }
+      send({ type: 'pause', paused: false });
+      const resumed = new Float32Array(128 * 40);
+      for (let i = 0; i < 40; i++) {
+        proc.process([], [[l, r]]);
+        resumed.set(l, i * 128);
+      }
+      return resumed;
+    };
+
+    const clean = makeProcessor(false);
+    const afterPausedClicks = makeProcessor(true);
+    let maxDiff = 0;
+    for (let i = 0; i < clean.length; i++) {
+      maxDiff = Math.max(maxDiff, Math.abs(afterPausedClicks[i]! - clean[i]!));
+    }
+    expect(maxDiff).toBeLessThan(1e-6);
+  });
+
+  it('uses the current car if a car switch happens before the worklet finishes loading', async () => {
+    const env = createFakeAudioEnv();
+    const urls: string[] = [];
+    const idleQueue: Array<() => void> = [];
+    let currentCar: CarId = 'gt3';
+    let finishWorklet!: () => void;
+    const workletReady = new Promise<void>((resolve) => {
+      finishWorklet = resolve;
+    });
+
+    const pending = startAudio(0.7, {
+      initialCar: () => currentCar,
+      muted: false,
+      createContext: () => env.context,
+      createWorkletNode: async () => {
+        await workletReady;
+        return env.createWorkletNode();
+      },
+      fetchImpl: makeFakeFetch(urls),
+      scheduleIdle: (cb) => {
+        idleQueue.push(cb);
+        return idleQueue.length;
+      },
+      cancelIdle: () => {},
+    });
+
+    // Player switches car before AudioWorklet finishes loading
+    currentCar = 'vanquish';
+    finishWorklet();
+    const handle = await pending;
+
+    for (let pass = 0; pass < 40; pass++) {
+      await Promise.resolve();
+      await new Promise((r) => setTimeout(r, 0));
+      while (idleQueue.length > 0) idleQueue.shift()!();
+    }
+
+    const carMsgs = env.posted.filter((m): m is Extract<WorkletMessage, { type: 'car' }> => m.type === 'car');
+    expect(carMsgs.at(-1)?.id).toBe('vanquish');
+    expect(urls.some((u) => u.includes('cars/vanquish_'))).toBe(true);
+    expect(urls.some((u) => u.includes('cars/gt3_'))).toBe(false);
+
+    handle.dispose();
+  });
+
   it('leaves node count unchanged and decoded sample bytes <= 48 MB across 20 setCar cycles', async () => {
     const env = createFakeAudioEnv();
     const cars: CarId[] = ['gt3', 'vanquish', 'emira', 'taycan', 'p1', '765lt', 'w1', 'nevera', 'one1', 'jesko'];

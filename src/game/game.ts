@@ -574,8 +574,12 @@ export function createGame(
         hud.visible = true;
         menu.hideStart();
         setView(watch ? 6 : 0);
+        let startedCar = spec.id as CarId;
         startAudio(preferences.volume, {
-          initialCar: spec.id as CarId,
+          initialCar: () => {
+            startedCar = spec.id as CarId;
+            return startedCar;
+          },
           muted,
           allowMutedFetch,
         }).then((started) => {
@@ -583,7 +587,8 @@ export function createGame(
           const st = radio.state();
           started.setRadioActive(st.status === 'playing' || st.status === 'loading');
           if (import.meta.env.DEV) Object.assign((window as { coastline?: object }).coastline ?? {}, { audio: started });
-          // The volume may have been moved or muted while sound was loading.
+          // The car, volume, mute, or pause state may have changed while sound was loading.
+          if (spec.id !== startedCar) started.setCar(spec.id as CarId);
           applyVolume();
           radio.connect(started.getRadioInput());
           if (phase === 'paused') started.setPaused(true);

@@ -35,7 +35,7 @@ export interface AudioHandle extends Audio {
 }
 
 export interface StartAudioOptions {
-  readonly initialCar?: CarId;
+  readonly initialCar?: CarId | (() => CarId);
   readonly muted?: boolean;
   /** In dev builds, `?mute&samples` loads and decodes recordings while output stays silent. */
   readonly allowMutedFetch?: boolean;
@@ -120,9 +120,11 @@ export async function startAudio(volume: number, options: StartAudioOptions = {}
       if (!disposed) node.port.postMessage(message);
     };
 
+    const initialCar = typeof options.initialCar === 'function' ? options.initialCar() : options.initialCar;
+
     const bank = new SampleBank({
       baseUrl: options.baseUrl,
-      initialCar: options.initialCar ?? 'gt3',
+      initialCar: initialCar ?? 'gt3',
       muted,
       allowMutedFetch: options.allowMutedFetch ?? false,
       port: node.port as unknown as SampleMessagePort,
@@ -132,8 +134,8 @@ export async function startAudio(volume: number, options: StartAudioOptions = {}
       cancelIdle: options.cancelIdle,
     });
 
-    if (options.initialCar) post({ type: 'car', id: options.initialCar });
-    bank.start(options.initialCar);
+    if (initialCar) post({ type: 'car', id: initialCar });
+    bank.start(initialCar);
 
     const cancelSuspend = (): void => {
       if (suspendTimer !== null) {
@@ -192,6 +194,7 @@ export async function startAudio(volume: number, options: StartAudioOptions = {}
         post({ type: 'police', state });
       },
       event(e: AudioEvent) {
+        if (paused) return;
         post({ type: 'event', event: e });
       },
       getRadioInput: () => (disposed ? null : radioInput),

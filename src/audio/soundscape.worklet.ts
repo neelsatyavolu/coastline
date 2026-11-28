@@ -47,7 +47,7 @@ class SoundscapeProcessor extends AudioWorkletProcessor {
         this.graph.setPolice(msg.state);
         break;
       case 'event':
-        this.graph.handleEvent(msg.event);
+        if (!this.paused) this.graph.handleEvent(msg.event);
         break;
       case 'pause':
         this.paused = msg.paused;

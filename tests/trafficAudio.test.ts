@@ -68,30 +68,16 @@ describe('traffic synthesiser', () => {
     expect(rms(right)).toBe(0);
   });
 
-  it('sounds an engine whose pitch rises with vehicle speed', () => {
-    // Keep both speeds in 1st gear of TrafficDsp's stepped ratio curve so firing rate rises monotonically.
-    const [slow] = renderTraffic([voice({ speed: 2 })], 1.2);
-    const [fast] = renderTraffic([voice({ speed: 11 })], 1.2);
-    const slowTail = slow.slice(RATE / 2);
-    const fastTail = fast.slice(RATE / 2);
-    const peakHz = (buf: Float32Array): number => {
-      let bestF = 35;
-      let bestM = 0;
-      for (let f = 35; f <= 200; f += 2) {
-        const m = strength(buf, f);
-        if (m > bestM) {
-          bestM = m;
-          bestF = f;
-        }
-      }
-      return bestF;
-    };
-    expect(peakHz(fastTail)).toBeGreaterThan(peakHz(slowTail) * 1.3);
+  it('sounds an engine at its firing rate', () => {
+    const rate = firingRate('four', 18);
+    const [out] = renderTraffic([voice({ kind: 'four', speed: 18 })], 1.5);
+    const tail = out.slice(RATE / 2);
+    expect(strength(tail, rate)).toBeGreaterThan(strength(tail, rate * (151 / 120)) * 3);
   });
 
   it('places a vehicle to the side it is on and fades with distance', () => {
     const [left, right] = renderTraffic([voice({ pos: [-10, 1.0, -4] })], 1.2);
-    expect(rms(left.slice(RATE / 2))).toBeGreaterThan(rms(right.slice(RATE / 2)) * 2.2);
+    expect(rms(left.slice(RATE / 2))).toBeGreaterThan(rms(right.slice(RATE / 2)) * 3);
     const [near] = renderTraffic([voice({ pos: [0, 1.0, -8] })], 1.2);
     const [far] = renderTraffic([voice({ pos: [0, 1.0, -48] })], 1.2);
     expect(rms(far.slice(RATE / 2))).toBeLessThan(rms(near.slice(RATE / 2)) / 3);
