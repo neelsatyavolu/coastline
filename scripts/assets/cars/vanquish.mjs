@@ -16,9 +16,9 @@ export default {
   wheelSplit: 'quadrant',
   // The tyre's vertices are bunched unevenly, which reads as 4 degrees of camber and
   // toe; the rim shows the true axle (1 degree of camber).
-  axles: { material: /^rim_silver$/ },
+  axles: { material: /^rim_(silver|almi)$/ },
   // Two near identical rim silvers on four wheels cost four draws more than one.
-  merge: [{ match: /^rim_almi$/, into: 'rim_silver' }],
+  merge: [{ from: /^rim_almi$/, to: 'rim_silver' }],
   groups: [
     // A two-triangle badge on each caliper, hidden by the spokes: four draws saved.
     { group: 'hidden', material: /^CalipersCombinedBadge$/ },
