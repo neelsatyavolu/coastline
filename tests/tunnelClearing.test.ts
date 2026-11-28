@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { CHUNK_LENGTH, INSTANCE_STRIDE } from '../src/world/chunkTypes';
 import { BLADE_STRIDE, TILE_LENGTH, buildGrassTile } from '../src/world/flora/grassTile';
 import { rocksForChunk } from '../src/world/geology/placements';
+import { layoutChunk } from '../src/world/landmarks/roadside/layout';
+import type { SignAtlas } from '../src/world/landmarks/roadside/signAtlas';
 import { sceneCoords } from '../src/world/lanes';
 import { roadY, toRoadCoords } from '../src/world/road';
 import { buildScatter } from '../src/world/scatter';
@@ -65,6 +67,21 @@ describe('inside a tunnel', () => {
       }
     }
     expect([...new Set(found)].slice(0, 5)).toEqual([]);
+  });
+
+  it('no stone is strewn on the verge and no animal stands there', () => {
+    const atlas: SignAtlas = { texture: null as never, cell: () => ({ rect: [0, 0, 1, 1], width: 1, height: 1 }) };
+    const natural = new Set(['pebble', 'cow', 'horse', 'sheep']);
+    const found: string[] = [];
+    for (const index of TUNNELS.flatMap(chunksOf)) {
+      for (const item of layoutChunk(index, atlas, SUN).items) {
+        if (!natural.has(item.pool)) continue;
+        const e = item.matrix.elements;
+        const z = e[14]! - index * CHUNK_LENGTH;
+        if (inBore(e[12]!, e[13]!, z)) found.push(`${item.pool} at s=${Math.round(-z)}`);
+      }
+    }
+    expect(found.slice(0, 5)).toEqual([]);
   });
 
   it('no grass grows', () => {

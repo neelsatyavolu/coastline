@@ -8,6 +8,7 @@ import { sitesBetween } from '../../sites';
 import { sunVisibility, type SunDirection } from '../../sunShadow';
 import { createMeshGround } from '../../terrainMesh';
 import { SHOULDER, cutHeight, onBridge } from '../../terrain';
+import { inTunnel } from '../../tunnels';
 import { drivewayFor } from '../placement';
 import { FENCE_LENGTH, FENCE_U, fenceBetween, grazersIn } from './pasture';
 import {
@@ -171,7 +172,8 @@ function pebbles(s0: number, index: number, out: Item[]): void {
     const size = fallen ? 0.07 + random() * random() * 0.22 : 0.012 + random() * random() * 0.05 * (0.4 + reach);
     const colour = STONES[Math.floor(random() * STONES.length)]!;
     const yaw = random() * Math.PI * 2;
-    if (onBridge(s)) continue;
+    // None on a bridge deck, and nothing strewn inside a tunnel.
+    if (onBridge(s) || inTunnel(s)) continue;
     const y = deck(s, u) + (Math.abs(u) < SHOULDER ? size * 0.2 : -0.1 + size * 0.3);
     out.push({ pool: 'pebble', matrix: compose(sceneX(s, u), y, -(s - s0), yaw, [size, size, size]), data: [], colour });
   }
