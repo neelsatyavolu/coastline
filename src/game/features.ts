@@ -11,6 +11,8 @@ import { createTrafficFeature } from '../traffic/feature';
 import { createScoringFeature } from '../challenges/feature';
 import { createSpeedTrapFeature } from '../challenges/trapFeature';
 import { createRaceFeature } from '../challenges/raceFeature';
+import { createPoliceFeature } from '../police/feature';
+import { createPeopleFeature } from '../police/peopleFeature';
 import type { FeatureFactory } from './feature';
 
 export const FEATURES: readonly FeatureFactory[] = [
@@ -28,5 +30,9 @@ export const FEATURES: readonly FeatureFactory[] = [
   // After traffic: the rival drives round it.
   createSpeedTrapFeature,
   createRaceFeature,
+  // After traffic and the rival: it steers round the vehicles they report.
+  createPoliceFeature,
+  // After police: people leap clear of police cars too.
+  createPeopleFeature,
   createScoringFeature,
 ];

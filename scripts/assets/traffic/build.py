@@ -12,8 +12,10 @@ sys.path.insert(0, HERE)
 
 from mathutils import Matrix, Vector  # noqa: E402
 
+import heavy  # noqa: E402
 import imports  # noqa: E402
 import moto  # noqa: E402
+import supercar  # noqa: E402
 from cars import Car  # noqa: E402
 from mesh import PARTS, PART, Mesh, Occlusion, corners  # noqa: E402
 from specs import CARS  # noqa: E402
@@ -22,7 +24,7 @@ from wheels import R as WHEEL_R, STYLES, wheel  # noqa: E402
 SOFT = {PART[n] for n in ('interior', 'leather', 'cloth', 'skin')}
 CLEAR = {PART['glass']}
 
-raw_dir, out_dir = sys.argv[sys.argv.index('--') + 1:][:2]
+raw_dir, out_dir, supercars = (sys.argv[sys.argv.index('--') + 1:] + [''])[:3]
 os.makedirs(out_dir, exist_ok=True)
 
 
@@ -105,15 +107,47 @@ for spec in CARS:
     })
     manifest['vehicles'].append(entry(spec['name'], whole, centres, radius, STYLES[style], layout))
 
-body, glass = moto.build(False)
-far_body, far_glass = moto.build(True)
-far = Mesh().add(far_body).add(far_glass)
-layout = write('motorcycle', {
-    'near': pack(body, Occlusion(body, 24, 0.5), 48),
-    'glass': pack(glass, Occlusion(body, 1), 55),
-    'far': pack(far, Occlusion(far, 10, 0.5), 50),
-})
-manifest['vehicles'].append(entry('motorcycle', body, [], moto.R, None, layout))
+for name, sport in (('motorcycle', False), ('sportbike', True)):
+    body, glass = moto.build(False, sport)
+    far_body, far_glass = moto.build(True, sport)
+    far = Mesh().add(far_body).add(far_glass)
+    layout = write(name, {
+        'near': pack(body, Occlusion(body, 24, 0.5), 48),
+        'glass': pack(glass, Occlusion(body, 1), 55),
+        'far': pack(far, Occlusion(far, 10, 0.5), 50),
+    })
+    manifest['vehicles'].append(entry(name, body, [], moto.R, None, layout))
+
+STEEL = STYLES.index('steel')
+for name, make in heavy.BUILDERS.items():
+    near_build, far_build = make(False), make(True)
+    scale = heavy.R / WHEEL_R
+    wheels = placed(wheel(STEEL), near_build.wheels, scale)
+    far_wheels = placed(wheel(STEEL, True), near_build.wheels, scale)
+    whole = Mesh().add(near_build.m).add(near_build.glass).add(wheels)
+    far = Mesh().add(far_build.m).add(far_build.glass).add(far_wheels)
+    layout = write(name, {
+        'near': pack(near_build.m, Occlusion(Mesh().add(near_build.m).add(wheels), 16, 0.9), 40),
+        'glass': pack(near_build.glass, Occlusion(near_build.m, 1), 50),
+        'far': pack(far, Occlusion(far, 8, 0.9), 46),
+    })
+    manifest['vehicles'].append(entry(name, whole, near_build.wheels, heavy.R, 'steel', layout))
+
+for name in filter(None, supercars.split(',')):
+    levels, rim = supercar.convert(os.path.join(raw_dir, 'supercars', f'{name}.glb'))
+    opaque, glass, centres, radius = levels[0]
+    far_opaque, far_glass, _, _ = levels[1]
+    wheels = placed(rim, centres, 1.0)
+    whole = Mesh().add(opaque).add(glass).add(wheels)
+    far = Mesh().add(far_opaque).add(far_glass).add(placed(wheel(1, True), centres, radius / WHEEL_R))
+    wheel_layout = write(f'wheel-{name}', {'near': pack(rim, Occlusion(rim, 20, 0.2, False), 40)})
+    manifest['wheels'].append({'name': name, 'layout': wheel_layout, 'radius': radius})
+    layout = write(name, {
+        'near': pack(opaque, Occlusion(whole), 45, True),
+        'glass': pack(glass, Occlusion(whole, 1), 55),
+        'far': pack(far, Occlusion(far, 12), 50, True),
+    })
+    manifest['vehicles'].append(entry(name, whole, centres, radius, name, layout))
 
 for name, file, kind in (('coupe', 'ferrari.glb', 'ferrari'), ('concept', 'CarConcept.glb', 'concept')):
     levels, rim = imports.convert(os.path.join(raw_dir, file), kind)

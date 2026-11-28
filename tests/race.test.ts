@@ -452,3 +452,27 @@ describe('Enter', () => {
     expect(press({ closest: () => null })).toBe(true);
   });
 });
+
+describe('a parked rival that is bumped', () => {
+  it('stays where the bump left it, at rest, with its hazards on', async () => {
+    const { createDirector } = await import('../src/challenges/director');
+    const { rivalSpot } = await import('../src/challenges/rival');
+    const { collide } = await import('../src/traffic/sim/collision');
+    const { GT3 } = await import('../src/car/catalog/gt3');
+    const { spawn } = await import('../src/car/physics');
+    const { lateralX } = await import('../src/world/road');
+    const director = createDirector();
+    const frame = (s: number) => ({ dt: 1 / 60, s, u: 1.9, speed: 0, forward: true, selfDriving: false, busted: false, around: [] });
+    director.step(frame(rivalSpot(0) - 300));
+    const rival = director.rival!;
+    const car = { ...spawn(rival.s - 4.6, rival.u), vf: 6, heading: 0, x: lateralX(rival.s - 4.0, rival.u), z: -(rival.s - 4.0) };
+    const hit = collide(GT3.spec, car, rival);
+    expect(hit).not.toBeNull();
+    director.bump(hit!.vehicle);
+    const pushed = director.rival!;
+    for (let i = 0; i < 600; i++) director.step(frame(rival.s - 40));
+    expect(director.rival!.v).toBe(0);
+    expect(director.rival!.vu).toBe(0);
+    expect(director.rival!.s).toBeCloseTo(pushed.s);
+  });
+});

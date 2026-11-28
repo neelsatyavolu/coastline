@@ -8,7 +8,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTMeshoptCompression, KHRMeshQuantization } from '@gltf-transform/extensions';
-import { quantize, reorder, weld } from '@gltf-transform/functions';
+import { dequantize, prune, quantize, reorder, weld } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import { fetchSources, RAW } from './traffic-fetch.mjs';
 
@@ -84,10 +84,30 @@ async function plates() {
   await sharp(Buffer.from(svg)).webp({ quality: 88 }).toFile(path.join(OUT, 'plates.webp'));
 }
 
+/** The player cars that also appear, reduced, as rare traffic. */
+const SUPERCARS = ['jesko', '765lt', 'nevera'];
+
+/** Plain, texture-free copies of the player cars that Blender can read. */
+async function supercarSources(io) {
+  await fs.mkdir(path.join(RAW, 'supercars'), { recursive: true });
+  for (const id of SUPERCARS) {
+    const doc = await io.read(path.join(ROOT, 'public/assets/models/cars', `${id}.glb`));
+    for (const texture of doc.getRoot().listTextures()) texture.dispose();
+    for (const name of ['EXT_meshopt_compression', 'KHR_mesh_quantization', 'KHR_texture_basisu', 'EXT_texture_webp']) {
+      doc.getRoot().listExtensionsUsed().find((e) => e.extensionName === name)?.dispose();
+    }
+    await doc.transform(dequantize(), prune());
+    await new NodeIO().registerExtensions(ALL_EXTENSIONS).write(path.join(RAW, 'supercars', `${id}.glb`), doc);
+  }
+}
+
 await fetchSources();
+await MeshoptDecoder.ready;
+await supercarSources(new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder }));
 if (!process.argv.includes('--pack-only')) {
   execFileSync(blender(), ['-b', '--factory-startup', '--python-exit-code', '1',
-    '-P', path.join(import.meta.dirname, 'traffic/build.py'), '--', RAW, SOUP], { stdio: ['ignore', 'ignore', 'inherit'] });
+    '-P', path.join(import.meta.dirname, 'traffic/build.py'), '--', RAW, SOUP, SUPERCARS.join(',')],
+  { stdio: ['ignore', 'ignore', 'inherit'] });
 }
 await fs.mkdir(OUT, { recursive: true });
 await MeshoptEncoder.ready;

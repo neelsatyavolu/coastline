@@ -201,6 +201,33 @@ describe('swapping cars', () => {
     expect(swap.current).toBe('gt3');
     expect(swap.busy).toBe(false);
   });
+
+  it('reports a failed load only for the car asked for last', async () => {
+    const { calls, load } = deferred();
+    const swap = createCarSwap<Model>('gt3', load, vi.fn());
+    const flicked = swap.request(carById('emira'));
+    const last = swap.request(carById('p1'));
+    calls[0]!.reject(new Error('offline'));
+    expect(await flicked).toBe(false);
+    expect(swap.busy).toBe(true);
+    calls[1]!.resolve(calls[1]!.model);
+    expect(await last).toBe(true);
+  });
+
+  it('starts in the GT3 when the saved car will not load', async () => {
+    const { firstCar } = await import('../src/garage/carSwap');
+    const tried: string[] = [];
+    const load = async (entry: { spec: { id: string } }): Promise<string> => {
+      tried.push(entry.spec.id);
+      if (entry.spec.id === 'jesko') throw new Error('missing');
+      return `model of ${entry.spec.id}`;
+    };
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await firstCar(carById('jesko'), load)).toEqual({ entry: carById('gt3'), model: 'model of gt3' });
+    expect(tried).toEqual(['jesko', 'gt3']);
+    await expect(firstCar(carById('gt3'), async () => { throw new Error('offline'); })).rejects.toThrow('offline');
+    quiet.mockRestore();
+  });
 });
 
 describe('the turntable', () => {
@@ -262,5 +289,23 @@ describe('the pad in a menu', () => {
     expect(menu.poll(pad([], [0, -0.8]), 0.7)).toEqual(['up']);
     expect(menu.poll(null, 0.8)).toEqual([]);
     expect(menu.poll(pad([], [0.3, 0.2]), 0.9)).toEqual([]);
+  });
+
+  it('takes no press from A still held as a sheet opens (pausing with A down)', () => {
+    const menu = createPadMenu();
+    menu.poll(null, 0);
+    expect(menu.poll(pad([0, 9]), 0.016)).toEqual([]);
+    expect(menu.poll(pad([0]), 0.1)).toEqual([]);
+    expect(menu.poll(pad(), 0.2)).toEqual([]);
+    expect(menu.poll(pad([0]), 0.3)).toEqual(['press']);
+  });
+
+  it('moves nothing for a stick still steering as a sheet opens, until it comes back to the middle', () => {
+    const menu = createPadMenu();
+    menu.poll(null, 0);
+    expect(menu.poll(pad([9], [0.8, 0.6]), 0.016)).toEqual([]);
+    expect(menu.poll(pad([], [0.8, 0.6]), 1)).toEqual([]);
+    expect(menu.poll(pad([], [0, 0]), 1.1)).toEqual([]);
+    expect(menu.poll(pad([], [0, 0.9]), 1.2)).toEqual(['down']);
   });
 });

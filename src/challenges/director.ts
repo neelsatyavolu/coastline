@@ -126,7 +126,10 @@ export function createDirector(): Director {
       pressed = true;
     },
     bump(moved) {
-      rival = moved;
+      // Only a racing rival drives on from a knock; parked (or counting down) it is pushed
+      // where the contact put it and stays at rest, hazards on, as traffic and the autopilot expect.
+      const driving = race?.phase === 'racing' || leaving !== null;
+      rival = driving ? moved : { ...moved, v: 0, vu: 0, yawRate: 0 };
     },
     step(frame) {
       if (!(frame.dt > 0)) {

@@ -14,7 +14,7 @@ export function headroom(vehicles: readonly Vehicle[], x: number, z: number): nu
   let high = 0;
   for (let i = 0; i < vehicles.length; i++) {
     const car = vehicles[i]!;
-    if (Math.abs(car.s + z) > 16) continue;
+    if (Math.abs(car.s + z) > halfLength(car) + 9) continue;
     const heading = headingOf(car);
     const sin = Math.sin(heading);
     const cos = Math.cos(heading);

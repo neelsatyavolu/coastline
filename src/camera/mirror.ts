@@ -111,10 +111,22 @@ export function createMirror(renderer: THREE.WebGLRenderer, subject: MirrorSubje
 
   // Left out: whatever asks to be (`userData.notInMirror`), and sprites, which are
   // sized in pixels of the main picture and would come out huge in a target this small.
-  const left: THREE.Object3D[] = [];
-  subject.scene.traverse((object) => {
-    if (object instanceof THREE.Points || object.userData.notInMirror) left.push(object);
-  });
+  // Things are added after the mirror is made (the damage smoke with each car), so the list is
+  // drawn up again whenever the scene's top level changes, and once a second for deeper additions.
+  let left: THREE.Object3D[] = [];
+  let listed = '';
+  let draws = 0;
+  const leftOut = (): THREE.Object3D[] => {
+    const top = subject.scene.children.map((child) => child.id).join(',');
+    if (top !== listed || draws++ % 60 === 0) {
+      listed = top;
+      left = [];
+      subject.scene.traverse((object) => {
+        if (object instanceof THREE.Points || object.userData.notInMirror) left.push(object);
+      });
+    }
+    return left;
+  };
 
   let shown = false;
   let enabled = true;
@@ -132,7 +144,7 @@ export function createMirror(renderer: THREE.WebGLRenderer, subject: MirrorSubje
 
   const draw = (time: number): void => {
     // The lens is inside the car, which would fill the picture.
-    const hidden = [subject.car.root, ...left].filter((object) => object.visible);
+    const hidden = [subject.car.root, ...leftOut()].filter((object) => object.visible);
     for (const object of hidden) object.visible = false;
     const shadows = renderer.shadowMap.autoUpdate;
     // The shadows drawn for the main picture serve again.

@@ -3,7 +3,7 @@ import { autopilot } from '../car/autopilot';
 import { sideOf, type Bump } from '../car/damage/state';
 import { spawn, speedOf, stepCar, type CarState, type Controls, type Settings, type Telemetry } from '../car/physics';
 import { lerp, wrapAngle } from '../core/math';
-import { LANE_CENTRE, roadHeading, toRoadCoords } from '../world/road';
+import { LANE_CENTRE, lateralX, roadHeading, toRoadCoords } from '../world/road';
 import { createBendWatch } from './bendWatch';
 import { createDriftWatch } from './drift';
 import { createContactLog, createEventBus, type EventBus } from './events';
@@ -65,6 +65,21 @@ function barrierBump(car: CarState, speed: number): Bump {
 }
 
 /** What the car itself gets up to is reported to `bus`: barrier crashes, drifts and bends ahead. */
+/** The first offset a feature asks the self-driving car to hold, else null for its own lane. */
+function laneFor(features: readonly Feature[], car: CarState): { now: number; ahead: number } | null {
+  for (const feature of features) {
+    const lane = feature.autopilotLane?.(car);
+    if (lane) return lane;
+  }
+  return null;
+}
+
+/** The car moved straight across the road to offset `u`, for judging what is ahead there. */
+function across(car: CarState, u: number): CarState {
+  const at = toRoadCoords(car.x, car.z);
+  return { ...car, x: car.x + lateralX(at.s, u) - lateralX(at.s, at.u) };
+}
+
 export function createSimulation(
   startS = 0, features: readonly Feature[] = [], bus: EventBus = createEventBus(),
 ): Simulation {
@@ -106,8 +121,10 @@ export function createSimulation(
       while (carry >= STEP) {
         carry -= STEP;
         previous = current;
+        const lane = auto ? laneFor(features, current) : null;
+        const probe = lane ? across(current, lane.ahead) : current;
         const input = auto
-          ? autopilot(settings.spec, current, Math.min(31, ...features.map((f) => f.autopilotLimit?.(current) ?? 31)))
+          ? autopilot(settings.spec, current, Math.min(31, ...features.map((f) => f.autopilotLimit?.(probe) ?? 31)), lane?.now)
           : { ...controls, shiftUp: queuedUp, shiftDown: queuedDown };
         queuedUp = queuedDown = false;
         const result = stepCar(current, input, auto ? { ...settings, assist: 'full', transmission: 'auto' } : settings, STEP);

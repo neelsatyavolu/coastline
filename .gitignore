@@ -7,3 +7,4 @@ coverage/
 .superpowers/
 .impeccable/
 .worktrees/
+__pycache__/

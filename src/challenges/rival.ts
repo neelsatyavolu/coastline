@@ -8,7 +8,7 @@ import { clamp, damp, smoothstep } from '../core/math';
 import { hash } from '../core/noise';
 import { VEHICLES } from '../traffic/specs';
 import { halfLength, halfWidth, perMetre, type Vehicle } from '../traffic/sim/state';
-import { safeSpeed } from '../world/bends';
+import { cornerSpeed } from '../world/bendSpeed';
 import { barrierLand, barrierSea, laneCentre, openLanes, widen } from '../world/lanes';
 import { openSpot, nextTrap, trapAt } from './speedTrap';
 
@@ -62,7 +62,7 @@ export function rivalSpot(n: number): number {
 
 export const parkedRival = (s: number): Vehicle => ({
   id: -1, kind: RIVAL_KIND, paint: 0, plate: 0, dir: 1, s, u: widen(s, SHOULDER), v: 0, vu: 0, yaw: 0, yawRate: 0,
-  cruise: RIVAL_TOP, bias: 0, accel: 0, stun: 0, held: 0, wheel: 0,
+  cruise: RIVAL_TOP, bias: 0, accel: 0, stun: 0, held: 0, wheel: 0, lane: 0, since: 0,
 });
 
 /** The player, as the rival sees them. */
@@ -161,7 +161,7 @@ export function rivalStep(
   const road = obstacles(quarry, around);
   const factor = pace(car.s - quarry.s);
   const target = Math.min(
-    top * factor, safeSpeed(car.s, 1, PLAN_BRAKE) * Math.min(1, factor), followLimit(car, road),
+    top * factor, cornerSpeed(car.s, 1, PLAN_BRAKE) * Math.min(1, factor), followLimit(car, road),
   );
   const v = target > car.v
     ? Math.min(target, car.v + Math.min(ACCEL, POWER / Math.max(car.v, 1)) * factor * dt)

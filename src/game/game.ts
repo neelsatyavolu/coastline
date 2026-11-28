@@ -140,8 +140,10 @@ export function createGame(
 
   // Changing cars: the new model is loaded and its shaders compiled before the old one goes.
   // The damage shaders patch the model's materials, so its wear is made before they compile.
+  /** The garage's latest choice; `chosen` is what is on the road (and saved). */
+  let wanted = chosen;
   const swap = createCarSwap(spec.id, async (entry) => {
-    const model = await stage.loadCar(entry, colourOf(entry, chosen.car === entry.spec.id ? chosen.paint : 0));
+    const model = await stage.loadCar(entry, colourOf(entry, wanted.car === entry.spec.id ? wanted.paint : 0));
     const carWear = createWear(model, entry);
     await renderer.compileAsync(model.root, rig.camera, stage.scene);
     return { model, wear: carWear, dispose: () => { carWear.dispose(); model.dispose(); } };
@@ -152,7 +154,10 @@ export function createGame(
     stage.scene.add(wear.group);
     // A different car comes without dents, unless a chase is on (no repairs then either).
     damage.repair();
-    if (chosen.car === entry.spec.id) model.setPaint(colourOf(entry, chosen.paint));
+    if (wanted.car === entry.spec.id) model.setPaint(colourOf(entry, wanted.paint));
+    // Saved only now it is on the road, so a car that will not load is never remembered.
+    chosen = wanted.car === entry.spec.id ? wanted : { car: entry.spec.id, paint: 0 };
+    saveProgress(withChoice(loadProgress(), chosen));
     spec = entry.spec;
     rig.setCar(entry);
     // The new car starts at rest in its lane where the old one was.
@@ -163,14 +168,20 @@ export function createGame(
   }, (busy) => menu.setCarBusy(busy));
 
   const choose = (next: GarageChoice): void => {
-    chosen = next;
-    saveProgress(withChoice(loadProgress(), next));
+    wanted = next;
     const entry = carById(next.car);
-    if (next.car === swap.current) stage.car.setPaint(colourOf(entry, next.paint));
+    if (next.car === swap.current) {
+      chosen = next;
+      saveProgress(withChoice(loadProgress(), next));
+      stage.car.setPaint(colourOf(entry, next.paint));
+    }
     // Also cancels a load on the way when the player flicks back to the car on the road.
     swap.request(entry).catch((error) => {
+      // Only the car asked for last reports a failure: the garage goes back to the car on the road.
       console.error(`The ${entry.spec.name} could not be loaded.`, error);
       hud.announce(`The ${entry.spec.name} could not be loaded`);
+      wanted = chosen;
+      menu.showChoice(chosen);
     });
   };
 
@@ -352,6 +363,13 @@ export function createGame(
         quality: preferences.quality, traffic: preferences.traffic, audio, renderHeight, happened, selfDriving,
         carId: spec.id, units: preferences.units, vehicles,
       });
+    }
+    // A feature may put the car back on the road (the police, after being busted).
+    for (const feature of stage.features) {
+      const back = feature.relocate?.();
+      if (back === null || back === undefined) continue;
+      simulation.reset(back);
+      rig.snap();
     }
 
     if (audio) {

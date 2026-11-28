@@ -10,6 +10,7 @@ import type { CarEntry, CarId, CarSpec } from '../car/catalog/types';
 import type { CarState } from '../car/physics';
 import type { Loader } from '../core/assets';
 import type { Quality } from '../render/quality';
+import type { Box } from '../traffic/sim/collision';
 import type { TrafficLevel, Vehicle } from '../traffic/sim/state';
 import type { MapMarker } from '../ui/minimap';
 import type { Lod } from '../world/chunkTypes';
@@ -22,6 +23,8 @@ export interface FeatureContext {
   readonly sky: Sky;
   /** Where to report what happens in the game. */
   readonly events: EventBus;
+  /** The features made before this one, in `FEATURES` order. */
+  readonly features?: readonly Feature[];
 }
 
 export interface FrameContext {
@@ -88,6 +91,14 @@ export interface Feature {
   update?(frame: FrameContext): void;
   /** Top speed in m/s the self-driving car should hold, e.g. behind another car. */
   autopilotLimit?(car: CarState): number | null;
+  /**
+   * Offset across the road the self-driving car should hold instead of its lane
+   * (`now`), and where it is heading (`ahead`: the gap in a roadblock, past the
+   * spikes it is swerving round); null to keep its lane. Speed limits are then
+   * judged from `ahead`, so a queue beyond the roadblock in the lane it swerves
+   * through does not stop it.
+   */
+  autopilotLane?(car: CarState): { readonly now: number; readonly ahead: number } | null;
   /** The player's car has just been put back on the road, here. */
   reset?(car: CarState): void;
   /**
@@ -99,10 +110,14 @@ export interface Feature {
   takeOver?(): void;
   /** The player pressed Enter while driving. */
   interact?(): void;
-  /** Other vehicles on the road, as drawn this frame. */
+  /** Other vehicles on the road, as drawn this frame, for features that must steer round them. */
   vehicles?(): readonly Vehicle[];
   /** Height above the road a camera at this world point needs to stay out of things. */
   headroom?(x: number, z: number): number;
+  /** Footprints other road users must keep out of (police cars and roadblocks). */
+  blocks?(): readonly Box[];
+  /** Once, a distance down the road to put the player's car back at (after being busted). */
+  relocate?(): number | null;
   /** Vehicles to show on the road strip. */
   mapMarkers?(): readonly MapMarker[];
   /**

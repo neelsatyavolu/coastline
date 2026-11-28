@@ -1,6 +1,7 @@
 /** Loads everything that is drawn and assembles the three.js scene. */
 import * as THREE from 'three';
 import { createCarModel, type CarModel } from '../car/carModel';
+import { firstCar } from '../garage/carSwap';
 import type { CarEntry } from '../car/catalog/types';
 import { createEffects, type Effects } from '../car/effects';
 import { createLoader } from '../core/assets';
@@ -54,12 +55,14 @@ export async function createStage(
     loader.texture('sky/sky-detail.jpg', { repeat: false }),
   ]);
   const sky = createSky(renderer, hdr, detail);
-  // Only the chosen car is loaded; the garage loads others when they are picked.
-  let entry = first;
-  const [materials, props, firstCar] = await Promise.all([
-    createWorldMaterials(loader), createProps(renderer, loader, sky.sunDirection), createCarModel(loader, entry, paint),
+  // Only the chosen car is loaded; the garage loads others when they are picked. If it will
+  // not load, the GT3 takes its place (`entry` says which came).
+  const [materials, props, started] = await Promise.all([
+    createWorldMaterials(loader), createProps(renderer, loader, sky.sunDirection),
+    firstCar(first, (next) => createCarModel(loader, next, next === first ? paint : next.look.paints[0]!.colour)),
   ]);
-  let car = firstCar;
+  let entry = started.entry;
+  let car = started.model;
   // Pulls the asphalt a hair towards the camera so it never flickers into the verge.
   Object.assign(materials.road, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -6 });
 
@@ -84,7 +87,7 @@ export async function createStage(
   const features: Feature[] = [];
   const events = createEventBus();
   // One at a time, so a failure names the feature that caused it.
-  for (const factory of FEATURES) features.push(await factory({ renderer, loader, sky, events }));
+  for (const factory of FEATURES) features.push(await factory({ renderer, loader, sky, events, features }));
   const world = createWorld(materials, props, sky.sunDirection, farAhead, features);
   const effects = createEffects();
   scene.add(sunLight, sunLight.target, sky.mesh, ocean.mesh, world.group, car.root, effects.group);

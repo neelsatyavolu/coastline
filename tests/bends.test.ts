@@ -3,12 +3,13 @@ import { autopilot } from '../src/car/autopilot';
 import { GT3 } from '../src/car/catalog/gt3';
 import { spawn, stepCar, type CarState } from '../src/car/physics';
 import { createSimulation } from '../src/game/simulation';
-import { halfWidth as vehicleHalfWidth } from '../src/traffic/sim/state';
+import { reachAcross } from '../src/traffic/sim/state';
 import { createTraffic } from '../src/traffic/sim/traffic';
 import { onBridge } from '../src/world/bridges';
 import {
-  BEND_GRADES, LANE_MARGIN, bendOffset, bendsBetween, nextBend, safeSpeed, warningDistance, type Bend,
+  BEND_GRADES, LANE_MARGIN, bendOffset, bendsBetween, nextBend, warningDistance, type Bend,
 } from '../src/world/bends';
+import { bendLimit } from '../src/world/bendSpeed';
 import { barrierLand, barrierSea, laneCount } from '../src/world/lanes';
 import { baseRoadX, lateralX, roadCurvature, roadHeading, roadX, toRoadCoords } from '../src/world/road';
 
@@ -132,6 +133,7 @@ describe('warnings', () => {
 
   it('gives a safe speed that falls towards a bend and allows braking into it', () => {
     const bend = bends.find((b) => b.grade === 'severe')!;
+    const safeSpeed = (s: number, dir: 1 | -1, decel: number): number => bendLimit(s, dir, 9.5, decel);
     const far = safeSpeed(bend.start - 900, 1, 3);
     const near = safeSpeed(bend.start - 50, 1, 3);
     const middle = (bend.start + bend.end) / 2;
@@ -140,6 +142,11 @@ describe('warnings', () => {
     // Approaching from the other end, braking room is counted too.
     expect(safeSpeed(bend.end + 50, -1, 3)).toBeLessThan(safeSpeed(bend.end + 900, -1, 3));
     expect(safeSpeed(middle - 200, 1, 8)).toBeGreaterThan(safeSpeed(middle - 200, 1, 3));
+    // Braking at the planned rate from the limit always arrives at the next limit.
+    for (let s = bend.start - 600; s < bend.end; s += 2) {
+      const v = safeSpeed(s, 1, 3);
+      expect(v * v - 2 * 3 * 2.01).toBeLessThanOrEqual(safeSpeed(s + 2, 1, 3) ** 2);
+    }
   });
 });
 
@@ -178,7 +185,8 @@ describe('driving a severe bend', () => {
       for (const c of traffic.vehicles) {
         if (c.s < bend.start || c.s > bend.end) continue;
         inside++;
-        expect(Math.abs(c.u) + vehicleHalfWidth(c)).toBeLessThan(c.u > 0 ? barrierSea(c.s) : -barrierLand(c.s));
+        // The rail holds anything that reaches it exactly there, so being clear of it means some room left.
+        expect(Math.abs(c.u) + reachAcross(c)).toBeLessThan((c.u > 0 ? barrierSea(c.s) : -barrierLand(c.s)) - 0.25);
       }
     }
     expect(inside).toBeGreaterThan(0);

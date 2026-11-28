@@ -170,3 +170,40 @@ describe('the mirror in bad light', () => {
     expect(stage.scene.getObjectByProperty('type', 'SpotLight')).toBeUndefined();
   });
 });
+
+describe('what the mirror leaves out', () => {
+  it('hides Points and notInMirror objects added after it was made (damage smoke)', async () => {
+    const { createMirror } = await import('../src/camera/mirror');
+    const fakeDiv = { className: '', hidden: true, setAttribute() {}, getBoundingClientRect: () => ({ left: 0, top: 0 }), clientLeft: 0, clientTop: 0, clientWidth: 100, clientHeight: 25 };
+    const g = globalThis as Record<string, unknown>;
+    const saved = { document: g.document, addEventListener: g.addEventListener };
+    g.document = { createElement: () => fakeDiv, body: { classList: { toggle() {} } } };
+    g.addEventListener ??= () => {};
+    try {
+      const scene = new THREE.Scene();
+      const early = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial());
+      scene.add(early);
+      const car = { root: new THREE.Group(), body: new THREE.Group() };
+      scene.add(car.root);
+      const seen: boolean[][] = [];
+      const late = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial());
+      const flagged = new THREE.Mesh();
+      flagged.userData.notInMirror = true;
+      const renderer = {
+        shadowMap: { autoUpdate: true }, setRenderTarget() {}, getViewport() {}, setViewport() {}, setScissor() {}, setScissorTest() {},
+        domElement: { clientHeight: 100 },
+        render(s: THREE.Scene) { if (s === scene) seen.push([early.visible, late.visible, flagged.visible]); },
+      } as unknown as THREE.WebGLRenderer;
+      const mirror = createMirror(renderer, { scene, ocean: { update() {} }, car } as never, { before() {} } as unknown as HTMLElement);
+      const group = new THREE.Group().add(late, flagged);
+      scene.add(group);
+      mirror.aim('cockpit');
+      mirror.render(1 / 60, 0);
+      expect(seen).toEqual([[false, false, false]]);
+      expect([early.visible, late.visible, flagged.visible]).toEqual([true, true, true]);
+    } finally {
+      g.document = saved.document;
+      g.addEventListener = saved.addEventListener;
+    }
+  });
+});

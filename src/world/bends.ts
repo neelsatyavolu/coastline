@@ -58,9 +58,6 @@ export const WARNING_DECEL = 8;
 const REACTION = 2.5;
 const MIN_WARNING = 250;
 const MPH = 0.44704;
-/** Sideways grip `safeSpeed` allows round a bend, m/s². */
-const CORNER_GRIP = 9.5;
-const TOP_SPEED = 150;
 
 interface Shape {
   readonly start: number;
@@ -232,18 +229,4 @@ export function bendNear(s: number, range: number): boolean {
 export function warningDistance(speed: number, mph: number): number {
   const v = mph * MPH;
   return Math.max(MIN_WARNING, (speed * speed - v * v) / (2 * WARNING_DECEL) + speed * REACTION);
-}
-
-/**
- * The fastest a car at `s` heading `dir` can go and still brake at `decel`
- * m/s² to a comfortable speed for every bend ahead. Looks as far as that
- * braking needs.
- */
-export function safeSpeed(s: number, dir: 1 | -1, decel: number): number {
-  let limit = TOP_SPEED;
-  for (let d = 0; 2 * decel * d < limit * limit; d += 4) {
-    const k = Math.abs(roadCurvature(s + dir * d));
-    limit = Math.min(limit, Math.sqrt(CORNER_GRIP / Math.max(k, 1e-4) + 2 * decel * d));
-  }
-  return limit;
 }
