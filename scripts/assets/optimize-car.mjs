@@ -38,7 +38,7 @@
 //   budget       triangle limit (default the contract limit)
 //   keepColours  keep COLOR_n vertex attributes (dropped by default)
 //
-// A rule: { group, material?, node?, box?, islandIn?, wheel?, where? }
+// A rule: { group, material?, node?, box?, islandIn?, wheel?, where?, rename? }
 //   group      body spin hub steering screen mirrors lamps_head lamps_brake overhead hidden
 //              (spin and hub get the corner added by `wheelSplit`)
 //   material   regex on the material name; node: regex on the node path ('a/b/c')
@@ -46,6 +46,8 @@
 //   islandIn   { min, max } the triangle's connected piece must lie inside, frame M
 //   wheel      { reach, side?, island? }: within `reach` of the nearest axle and
 //              `side` (0.3) along it; `island` measures from the piece's centre
+//   rename     draw these triangles with a copy of their material under this name,
+//              so `materials` edits and the look's roles can treat them apart
 //   where(t)   any test: t.c (frame M), t.g (game axes, not yet placed), t.island
 //              ({ min, max, centre, triangles } in M), t.hub / t.islandHub
 //              ({ corner, radius, radial, along, distance }), t.material, t.path
