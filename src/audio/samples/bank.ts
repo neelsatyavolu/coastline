@@ -13,6 +13,7 @@ import {
   parseManifest,
   SHARED_DECODED_BUDGET_BYTES,
   sharedEntries,
+  validateManifest,
 } from './manifest';
 
 export interface DecodedAudioLike {
@@ -229,13 +230,19 @@ export class SampleBank {
     }
   }
 
-  /** Update mute state. Unmuting after `start()` kicks off deferred fetches. */
+  /** Update mute state. Muting halts pending fetches immediately; unmuting resumes deferred loads. */
   setMuted(muted: boolean): void {
     if (this.disposed) return;
     this.muted = muted;
-    if (this.canFetch()) {
-      void this.ensureLoaded();
+    if (!this.canFetch()) {
+      if (this.idleHandle !== null) {
+        this.cancelIdle(this.idleHandle);
+        this.idleHandle = null;
+      }
+      this.resolveIdleWaiters();
+      return;
     }
+    this.ensureLoaded();
   }
 
   /** Switch active car: evicts previous car's engine samples before loading `nextCar`. */
@@ -287,6 +294,7 @@ export class SampleBank {
   }
 
   private isBusy(): boolean {
+    if (!this.canFetch()) return false;
     return (
       this.manifestPromise !== null ||
       this.pumping ||
@@ -374,6 +382,8 @@ export class SampleBank {
         if (!res.ok) return null;
         const json = await res.json();
         const parsed = parseManifest(json);
+        const validation = validateManifest(parsed);
+        if (!validation.ok) return null;
         if (!this.disposed) this.manifest = parsed;
         return parsed;
       } catch {
@@ -397,7 +407,10 @@ export class SampleBank {
   }
 
   private async pumpOne(): Promise<void> {
-    if (this.disposed || this.pumping) return;
+    if (this.disposed || this.pumping || !this.canFetch()) {
+      this.resolveIdleWaiters();
+      return;
+    }
     const next = this.pendingQueue.shift();
     if (!next) {
       this.resolveIdleWaiters();
@@ -465,9 +478,18 @@ export class SampleBank {
     if (isCar && this.carDecodedBytes + byteLength > CAR_DECODED_BUDGET_BYTES) return;
     if (this.getTotalDecodedBytes() + byteLength > ACTIVE_DECODED_BUDGET_BYTES) return;
 
+    // Rescale loop points & crossfade when AudioContext decodes to a different sample rate (e.g. 44.1 kHz)
+    const rateScale = entry.sampleRate > 0 ? decoded.sampleRate / entry.sampleRate : 1;
     const maxIdx = Math.max(0, left.length - 1);
-    const loopStart = Math.min(entry.loopStart, maxIdx);
-    const loopEnd = entry.loopEnd > loopStart ? Math.min(entry.loopEnd, maxIdx) : 0;
+    const loopStart = Math.max(0, Math.min(Math.round(entry.loopStart * rateScale), maxIdx));
+    const loopEnd =
+      entry.loopEnd > entry.loopStart
+        ? Math.max(Math.min(loopStart + 1, maxIdx), Math.min(Math.round(entry.loopEnd * rateScale), maxIdx))
+        : 0;
+    const crossfadeSamples =
+      entry.crossfadeSamples !== undefined
+        ? Math.max(0, Math.round(entry.crossfadeSamples * rateScale))
+        : undefined;
 
     const sample: LoadedSample = {
       id: entry.id,
@@ -477,9 +499,7 @@ export class SampleBank {
       ...(right ? { right } : {}),
       loopStart,
       loopEnd,
-      ...(entry.crossfadeSamples !== undefined
-        ? { crossfadeSamples: entry.crossfadeSamples }
-        : {}),
+      ...(crossfadeSamples !== undefined ? { crossfadeSamples } : {}),
       ...(entry.car !== undefined ? { car: entry.car } : {}),
       ...(entry.rpm !== undefined ? { rpm: entry.rpm } : {}),
       ...(entry.load !== undefined ? { load: entry.load } : {}),
@@ -497,7 +517,15 @@ export class SampleBank {
       this.sink.loadSample(sample);
     }
     if (this.port) {
-      const { message, transfer } = toWorkletSampleTransfer(sample);
+      // Clone buffers when sink is also set so zero-copy transfer does not detach sink's arrays
+      const portSample: LoadedSample = this.sink
+        ? {
+            ...sample,
+            left: new Int16Array(sample.left),
+            ...(sample.right ? { right: new Int16Array(sample.right) } : {}),
+          }
+        : sample;
+      const { message, transfer } = toWorkletSampleTransfer(portSample);
       this.port.postMessage(message, transfer);
     }
   }

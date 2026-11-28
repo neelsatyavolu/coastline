@@ -102,6 +102,9 @@ function parseEntry(raw: unknown, index: number): SampleManifestEntry {
   const author = typeof obj.author === 'string' ? obj.author.trim() : '';
   const sourceUrl = typeof obj.sourceUrl === 'string' ? obj.sourceUrl.trim() : '';
   const licence = obj.licence;
+  const licenceUrl = typeof obj.licenceUrl === 'string' ? obj.licenceUrl.trim() : '';
+  const changes = typeof obj.changes === 'string' ? obj.changes.trim() : '';
+  const notes = typeof obj.notes === 'string' && obj.notes.trim().length > 0 ? obj.notes.trim() : undefined;
   const loopStart = Number(obj.loopStart ?? 0);
   const loopEnd = Number(obj.loopEnd ?? 0);
   const crossfadeSamples =
@@ -149,6 +152,9 @@ function parseEntry(raw: unknown, index: number): SampleManifestEntry {
     author,
     sourceUrl,
     licence,
+    licenceUrl,
+    changes,
+    ...(notes !== undefined ? { notes } : {}),
     loopStart,
     loopEnd,
     ...(crossfadeSamples !== undefined ? { crossfadeSamples } : {}),
@@ -200,6 +206,12 @@ export function validateManifest(manifest: SampleManifest): ManifestValidationRe
     }
     if (!isApprovedLicence(entry.licence)) {
       errors.push(`Entry "${entry.id}" has unapproved licence "${String(entry.licence)}"`);
+    }
+    if (!entry.licenceUrl || !entry.licenceUrl.startsWith('https://')) {
+      errors.push(`Entry "${entry.id}" is missing valid https licenceUrl "${entry.licenceUrl}"`);
+    }
+    if (!entry.changes || entry.changes.trim().length === 0) {
+      errors.push(`Entry "${entry.id}" is missing statement of changes`);
     }
     if (!SHA256_RE.test(entry.sha256)) {
       errors.push(`Entry "${entry.id}" has invalid sha256 "${entry.sha256}"`);
@@ -295,16 +307,18 @@ export function carEntries(
   return manifest.entries.filter((entry) => entry.car === car);
 }
 
-/** Format a Markdown credits table suitable for README.md from a manifest. */
+/** Format a Markdown credits table suitable for README.md (including CC BY licence links & changes). */
 export function formatCreditsMarkdown(manifest: SampleManifest): string {
   const lines = [
-    '| Sound | Author | Licence | Source | Size |',
-    '|---|---|---|---|---|',
+    '| Sound | Author | Licence | Changes | Source | Size |',
+    '|---|---|---|---|---|---|',
   ];
   for (const entry of manifest.entries) {
     const kb = `${(entry.bytes / 1024).toFixed(1)} KB`;
+    const licCell = `[${entry.licence}](${entry.licenceUrl})`;
+    const changeCell = entry.notes ? `${entry.changes} (${entry.notes})` : entry.changes;
     lines.push(
-      `| \`${entry.id}\` | ${entry.author} | ${entry.licence} | ${entry.sourceUrl} | ${kb} |`,
+      `| \`${entry.id}\` | ${entry.author} | ${licCell} | ${changeCell} | ${entry.sourceUrl} | ${kb} |`,
     );
   }
   return lines.join('\n');

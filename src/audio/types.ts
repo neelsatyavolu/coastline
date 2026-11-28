@@ -138,6 +138,9 @@ export interface SampleManifestEntry {
   readonly author: string;
   readonly sourceUrl: string;
   readonly licence: SampleLicence;
+  readonly licenceUrl: string;
+  readonly changes: string;
+  readonly notes?: string;
   readonly loopStart: number;
   readonly loopEnd: number;
   readonly crossfadeSamples?: number;
