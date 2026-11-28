@@ -3,6 +3,7 @@
  * fogged material by replacing three.js's fog shader chunks.
  */
 import * as THREE from 'three';
+import { installLampLight } from './conditions/lampLight';
 
 export const atmosphere = {
   uSunDir: { value: new THREE.Vector3(0.6, 0.25, -0.75) },
@@ -13,6 +14,9 @@ export const atmosphere = {
   uHazeBlue: { value: new THREE.Color(0.27, 0.42, 0.66) },
   uHazeGlow: { value: new THREE.Color(0.9, 0.45, 0.14) },
   uHazeDensity: { value: 0.00042 },
+  /** Metres of clear air before the haze starts, and how much of a surface shows through the thickest haze. */
+  uHazeStart: { value: 60 },
+  uHazeFloor: { value: 0.06 },
   /** Strength of the sea fog and the cloud shadows; 0 turns both off. */
   uFogBank: { value: 1 },
   /** Wind drift, with the render origin folded in so nothing jumps when it moves. */
@@ -28,6 +32,8 @@ uniform vec3 uHazeSun;
 uniform vec3 uHazeBlue;
 uniform vec3 uHazeGlow;
 uniform float uHazeDensity;
+uniform float uHazeStart;
+uniform float uHazeFloor;
 uniform float uFogBank;
 uniform vec2 uFogShift;
 uniform vec2 uCloudShift;
@@ -90,7 +96,7 @@ vec3 applyHaze(vec3 colour, vec3 worldPosition) {
   // Haze pools over the water and thins with height.
   float height = max(0.0, 0.5 * (worldPosition.y + cameraPosition.y));
   float density = uHazeDensity * (0.45 + 0.75 * exp(-height / 55.0));
-  float optical = pow(max(0.0, distanceToEye - 60.0) * density, 1.15);
+  float optical = pow(max(0.0, distanceToEye - uHazeStart) * density, 1.15);
   if (uFogBank > 0.0 && distanceToEye > 140.0) {
     // Cloud shadows sliding over the sea and the far hills.
     float cloud = airNoise((worldPosition.xz + uCloudShift) / 340.0);
@@ -104,7 +110,7 @@ vec3 applyHaze(vec3 colour, vec3 worldPosition) {
   vec3 haze = mix(aerial, hazeColour(direction), smoothstep(0.2, 0.86, amount));
   // The sea stays a shade under the sky, so the horizon reads as a line.
   haze *= 1.0 - 0.13 * smoothstep(0.003, -0.006, direction.y);
-  colour = colour * max(through, vec3(0.06)) + haze * min(1.0 - through, vec3(0.94));
+  colour = colour * max(through, vec3(uHazeFloor)) + haze * min(1.0 - through, vec3(1.0 - uHazeFloor));
   if (uFogBank > 0.0 && distanceToEye > 170.0) colour = marineLayer(colour, worldPosition, direction, distanceToEye);
   return colour;
 }
@@ -116,6 +122,7 @@ let installed = false;
 export function installAtmosphere(): void {
   if (installed) return;
   installed = true;
+  installLampLight();
   THREE.ShaderChunk.fog_pars_vertex = /* glsl */ `
 #ifdef USE_FOG
   varying vec3 vHazePosition;

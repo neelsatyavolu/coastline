@@ -1,0 +1,272 @@
+/**
+ * Switches the stage between golden hour, dusk, night, rain and fog. Golden is
+ * whatever the stage was built with: the first call records it, and choosing
+ * golden again puts every value back. Effects that move each frame (lamps,
+ * rain) run from the scene's `onBeforeRender`, so the game loop needs no change.
+ */
+import * as THREE from 'three';
+import type { Stage } from '../../game/scene';
+import { atmosphere } from '../atmosphere';
+import { surfaceGrip } from './grip';
+import {
+  BEAM_CANDELA, createBeams, createLamps, layoutLamps, boxIn, scanTraffic, useLamps, type LampLayout, type Lamps,
+} from './headlights';
+import { lens } from './lens';
+import { PRESETS, gripFor, type ConditionsId, type Preset } from './presets';
+import { createRain, type Rain } from './rain';
+import { patchSkyDome, setSkyLook, skyPanorama, skyUniforms } from './sky';
+import { patchWetRoad, wetUniforms } from './wet';
+
+type HazeKey = 'uHazeNear' | 'uHazeSun' | 'uHazeBlue' | 'uHazeGlow';
+const HAZE_KEYS: readonly HazeKey[] = ['uHazeNear', 'uHazeSun', 'uHazeBlue', 'uHazeGlow'];
+
+interface Golden {
+  readonly lightColour: THREE.Color;
+  readonly lightIntensity: number;
+  readonly sunColour: THREE.Color;
+  readonly environmentIntensity: number;
+  readonly environment: THREE.Texture | null;
+  readonly skyMap: THREE.Texture;
+  readonly haze: Readonly<Record<HazeKey, THREE.Color>>;
+  readonly density: number;
+  readonly start: number;
+  readonly floor: number;
+  readonly bank: number;
+}
+
+interface Player {
+  readonly root: THREE.Object3D;
+  readonly body: THREE.Object3D;
+  readonly layout: LampLayout;
+  readonly box: THREE.Box3;
+  readonly beams: THREE.Group;
+}
+
+interface State {
+  readonly golden: Golden;
+  readonly light: THREE.DirectionalLight | null;
+  readonly lamps: Lamps;
+  readonly rain: Rain;
+  readonly panoramas: Map<ConditionsId, { readonly sky: THREE.DataTexture; readonly flat: THREE.DataTexture }>;
+  readonly environments: Map<ConditionsId, THREE.Texture>;
+  id: ConditionsId;
+  player: Player | null;
+  last: number;
+  time: number;
+  readonly previous: THREE.Vector3;
+  readonly velocity: THREE.Vector3;
+  speed: number;
+  braking: number;
+}
+
+const states = new WeakMap<Stage, State>();
+
+function record(stage: Stage, light: THREE.DirectionalLight | null): Golden {
+  return {
+    lightColour: light?.color.clone() ?? new THREE.Color(),
+    lightIntensity: light?.intensity ?? 0,
+    sunColour: stage.sky.sunColour.clone(),
+    environmentIntensity: stage.scene.environmentIntensity,
+    environment: stage.scene.environment,
+    skyMap: stage.sky.uniforms.uSkyMap.value,
+    haze: Object.fromEntries(HAZE_KEYS.map((k) => [k, atmosphere[k].value.clone()])) as Record<HazeKey, THREE.Color>,
+    density: atmosphere.uHazeDensity.value,
+    start: atmosphere.uHazeStart.value,
+    floor: atmosphere.uHazeFloor.value,
+    bank: atmosphere.uFogBank.value,
+  };
+}
+
+function setup(stage: Stage): State {
+  let light: THREE.DirectionalLight | null = null;
+  stage.scene.traverse((o) => { if (!light && o instanceof THREE.DirectionalLight) light = o; });
+  const state: State = {
+    golden: record(stage, light), light, lamps: createLamps(), rain: createRain(),
+    panoramas: new Map(), environments: new Map(), id: 'golden', player: null,
+    last: 0, time: 0, previous: new THREE.Vector3(), velocity: new THREE.Vector3(), speed: 0, braking: 0,
+  };
+  const effects = new THREE.Group();
+  effects.name = 'conditions';
+  effects.add(state.lamps.group, state.rain.group);
+  stage.scene.add(effects);
+  const before = stage.scene.onBeforeRender.bind(stage.scene);
+  stage.scene.onBeforeRender = (renderer, scene, camera, target, ...rest) => {
+    before(renderer, scene, camera, target, ...rest);
+    if (state.id !== 'golden') frame(stage, state, renderer, camera as THREE.PerspectiveCamera, target as unknown as THREE.RenderTarget | null);
+  };
+  return state;
+}
+
+function restore(stage: Stage, state: State): void {
+  const g = state.golden;
+  state.light?.color.copy(g.lightColour);
+  if (state.light) state.light.intensity = g.lightIntensity;
+  stage.sky.sunColour.copy(g.sunColour);
+  stage.scene.environmentIntensity = g.environmentIntensity;
+  stage.scene.environment = g.environment;
+  stage.sky.uniforms.uSkyMap.value = g.skyMap;
+  for (const k of HAZE_KEYS) atmosphere[k].value.copy(g.haze[k]);
+  atmosphere.uHazeDensity.value = g.density;
+  atmosphere.uHazeStart.value = g.start;
+  atmosphere.uHazeFloor.value = g.floor;
+  atmosphere.uFogBank.value = g.bank;
+  lens.uExposure.value = 1;
+  lens.uGlare.value = 1;
+  lens.uNight.value = 0;
+  skyUniforms.uCondSky.value = 0;
+  wetUniforms.uWet.value = 0;
+  wetUniforms.uRain.value = 0;
+}
+
+function panoramaFor(stage: Stage, state: State, id: ConditionsId, preset: Preset): { sky: THREE.DataTexture; flat: THREE.DataTexture } {
+  let pair = state.panoramas.get(id);
+  if (!pair) {
+    const make = (yaw: number): THREE.DataTexture => skyPanorama(
+      preset.sky, preset.haze.near, atmosphere.uSunDisc.value, stage.sky.sunDirection, yaw);
+    pair = { sky: make(stage.sky.uniforms.uSkyYaw.value), flat: make(0) };
+    state.panoramas.set(id, pair);
+  }
+  return pair;
+}
+
+function dress(stage: Stage, state: State, id: ConditionsId, preset: Preset): void {
+  if (state.light) {
+    state.light.color.fromArray(preset.light.colour);
+    state.light.intensity = preset.light.intensity;
+  }
+  stage.sky.sunColour.fromArray(preset.light.colour).multiplyScalar(preset.glitter);
+  stage.scene.environmentIntensity = state.golden.environmentIntensity * preset.environment;
+  const haze = preset.haze;
+  atmosphere.uHazeNear.value.fromArray(haze.near);
+  atmosphere.uHazeSun.value.fromArray(haze.sun);
+  atmosphere.uHazeBlue.value.fromArray(haze.blue);
+  atmosphere.uHazeGlow.value.fromArray(haze.glow);
+  atmosphere.uHazeDensity.value = haze.density;
+  atmosphere.uHazeStart.value = haze.start;
+  atmosphere.uHazeFloor.value = haze.floor;
+  atmosphere.uFogBank.value = haze.bank;
+  lens.uExposure.value = preset.exposure;
+  lens.uGlare.value = preset.glare;
+  lens.uNight.value = preset.night;
+
+  patchSkyDome(stage.sky.mesh.material as THREE.ShaderMaterial);
+  setSkyLook(preset.sky, stage.sky.sunDirection);
+  stage.sky.uniforms.uSkyMap.value = panoramaFor(stage, state, id, preset).sky;
+  // Reflections and ambient light are made from the panorama once a renderer is at hand.
+  stage.scene.environment = state.environments.get(id) ?? stage.scene.environment;
+
+  if (preset.wet > 0) patchWetRoad(stage.materials.road);
+  wetUniforms.uWet.value = preset.wet;
+  wetUniforms.uRain.value = preset.rain;
+}
+
+/** Switches the whole stage to one of the conditions. */
+export function applyConditions(stage: Stage, id: ConditionsId): void {
+  const state = states.get(stage) ?? setup(stage);
+  states.set(stage, state);
+  state.id = id;
+  surfaceGrip.value = gripFor(id);
+  if (id === 'golden') {
+    restore(stage, state);
+    state.lamps.set({ lamps: 0, scatter: 0, wet: 0 });
+    state.rain.set(0, new THREE.Color());
+    state.player?.beams.removeFromParent();
+    useLamps(null);
+    return;
+  }
+  const preset = PRESETS[id];
+  dress(stage, state, id, preset);
+  state.lamps.set({ lamps: preset.lamps, scatter: preset.scatter, wet: preset.wet });
+  state.rain.set(preset.rain, new THREE.Color().fromArray(preset.haze.near).multiplyScalar(1.3));
+  useLamps(state.lamps);
+  state.player?.beams.removeFromParent();
+  state.player = null;
+  attachPlayer(stage, state);
+}
+
+/** Finds the player's car and lamps; again whenever the car is swapped. */
+function attachPlayer(stage: Stage, state: State): Player | null {
+  const car = stage.car as { root?: THREE.Object3D; body?: THREE.Object3D } | undefined;
+  if (!car?.root || !car.body) return null;
+  if (state.player?.root === car.root) return state.player;
+  state.player?.beams.removeFromParent();
+  const box = boxIn(car.body, car.body);
+  const layout = layoutLamps(box);
+  const beams = createBeams(layout);
+  const lamps = PRESETS[state.id as Exclude<ConditionsId, 'golden'>]?.lamps ?? 0;
+  for (const beam of beams.children) if (beam instanceof THREE.SpotLight) beam.intensity = BEAM_CANDELA * lamps;
+  if (lamps > 0) car.body.add(beams);
+  state.player = { root: car.root, body: car.body, layout, box, beams };
+  return state.player;
+}
+
+const eye = new THREE.Vector3();
+const nose = new THREE.Vector3();
+const forward = new THREE.Vector3();
+const here = new THREE.Vector3();
+const quaternion = new THREE.Quaternion();
+const beam = { position: new THREE.Vector3(), direction: new THREE.Vector3(), power: 0 };
+
+/** Inside the cabin, not on the bonnet or outside. */
+function inCockpit(player: Player, camera: THREE.Camera): boolean {
+  player.body.worldToLocal(camera.getWorldPosition(eye));
+  const { min, max } = player.box;
+  return eye.x > min.x && eye.x < max.x && eye.y > min.y && eye.y < max.y
+    && eye.z > min.z + (max.z - min.z) * 0.38 && eye.z < max.z;
+}
+
+function frame(stage: Stage, state: State, renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, target: THREE.RenderTarget | null): void {
+  const now = performance.now() / 1000;
+  const dt = state.last ? Math.min(0.1, now - state.last) : 0;
+  state.last = now;
+  state.time += dt;
+  if (!state.environments.has(state.id)) buildEnvironment(stage, state, renderer);
+  wetUniforms.uWetTime.value = state.time;
+
+  const player = attachPlayer(stage, state);
+  const cockpit = player ? inCockpit(player, camera) : false;
+  if (player) {
+    player.body.getWorldPosition(here);
+    const step = here.distanceTo(state.previous);
+    // The render origin jumps now and then; that is not speed.
+    if (dt > 0 && step < 150 * dt) {
+      const speed = step / dt;
+      state.braking = THREE.MathUtils.damp(state.braking, (state.speed - speed) / dt > 3 ? 1 : 0, 10, dt);
+      state.speed = speed;
+      state.velocity.subVectors(here, state.previous).divideScalar(dt);
+    }
+    state.previous.copy(here);
+    state.lamps.vehicle(player.body.matrixWorld, player.layout, { pool: false, braking: state.braking, glows: !cockpit });
+    player.body.getWorldQuaternion(quaternion);
+    forward.set(0, 0, -1).applyQuaternion(quaternion);
+    nose.copy(player.layout.front).setY(player.layout.heads[0]?.y ?? 0.6);
+    beam.position.copy(player.body.localToWorld(nose));
+    beam.direction.copy(forward);
+  }
+  const traffic = stage.scene.getObjectByName('traffic');
+  if (traffic) scanTraffic(traffic, state.lamps);
+  state.lamps.flush(camera, target?.height ?? renderer.domElement.height);
+
+  const preset = PRESETS[state.id as Exclude<ConditionsId, 'golden'>];
+  beam.power = preset.lamps;
+  state.rain.update({
+    camera, time: state.time, dt, velocity: state.velocity, speed: state.speed,
+    contacts: (stage.car as { rearContacts?: readonly THREE.Vector3[] }).rearContacts ?? [],
+    cockpit: cockpit && player ? player.body : null, beam,
+  });
+}
+
+/** Image-based light from the condition's sky, made after this frame so the renderer is free. */
+function buildEnvironment(stage: Stage, state: State, renderer: THREE.WebGLRenderer): void {
+  const id = state.id;
+  const pair = state.panoramas.get(id);
+  if (!pair) return;
+  state.environments.set(id, stage.scene.environment as THREE.Texture);
+  queueMicrotask(() => {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const target = pmrem.fromEquirectangular(pair.flat);
+    pmrem.dispose();
+    state.environments.set(id, target.texture);
+    if (state.id === id) stage.scene.environment = target.texture;
+  });
+}
