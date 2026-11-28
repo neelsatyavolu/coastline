@@ -9,8 +9,8 @@ import { CUT_CLEARANCE } from '../src/world/geology/placeFaces';
 import { creekNear, keepClear, rocksForChunk, washRocks } from '../src/world/geology/placements';
 import { ridgeData, ridgeHeight } from '../src/world/geology/ridges';
 import { rockInstance, tumbleAxes, yawAxes, type RockInstance } from '../src/world/geology/rockInstance';
-import { sceneCoords } from '../src/world/lanes';
-import { BARRIER_LAND, BARRIER_SEA, lateralX, roadY, toRoadCoords } from '../src/world/road';
+import { barrierLand, barrierSea, sceneCoords } from '../src/world/lanes';
+import { lateralX, roadY, toRoadCoords } from '../src/world/road';
 import { createMeshGround, shoreline } from '../src/world/terrainMesh';
 import { SHOULDER, bridgeInCell, coastShape, onBridge, terrainHeight } from '../src/world/terrain';
 
@@ -131,7 +131,7 @@ describe('rocks', () => {
         for (const [x, y, z] of outline(rock)) {
           const { s, u } = toRoadCoords(x, z);
           if (onBridge(s) || y < roadY(s) - 0.6 || y > roadY(s) + 5) continue;
-          if (u > BARRIER_LAND && u < BARRIER_SEA) intruders.push(`${rock.model} at s=${s.toFixed(0)} u=${u.toFixed(1)}`);
+          if (u > barrierLand(s) && u < barrierSea(s)) intruders.push(`${rock.model} at s=${s.toFixed(0)} u=${u.toFixed(1)}`);
         }
       }
     }
@@ -226,7 +226,7 @@ describe('creeks and distant land', () => {
       expect(coveFactor(at)).toBeGreaterThan(0.8);
       expect(water.position.every(Number.isFinite)).toBe(true);
       expect(water.splashes.length).toBeGreaterThan(0);
-      expect(toRoadCoords(water.position[0]!, -at).u).toBeGreaterThan(BARRIER_SEA);
+      expect(toRoadCoords(water.position[0]!, -at).u).toBeGreaterThan(barrierSea(at));
     }
   });
 

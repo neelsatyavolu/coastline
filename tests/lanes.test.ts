@@ -4,11 +4,16 @@ import {
   narrow, openLanes, sceneX, widen,
 } from '../src/world/lanes';
 import { buildChunk } from '../src/world/buildChunk';
+import { GT3 } from '../src/car/catalog/gt3';
+import { spawn, stepCar } from '../src/car/physics';
+import { layoutChunk } from '../src/world/landmarks/roadside/layout';
+import type { SignAtlas } from '../src/world/landmarks/roadside/signAtlas';
 import { CHUNK_LENGTH, INSTANCE_STRIDE, SCATTER_KINDS } from '../src/world/chunkTypes';
 import { lateralX, roadY, toRoadCoords } from '../src/world/road';
 import { ROAD_DATA_SIZE } from '../src/world/terrainMesh';
 import { SHOULDER, onBridge, surfaceHeight, terrainHeight } from '../src/world/terrain';
 
+const SUN = [0.62, 0.22, -0.75] as const;
 const range = (from: number, to: number, step: number): number[] =>
   Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step);
 
@@ -110,8 +115,77 @@ describe('lane ends', () => {
   });
 });
 
+describe('whole lanes', () => {
+  // Every taper, as the lane counts either side of a run of part-width road.
+  const tapers: { from: number; to: number; start: number; end: number }[] = [];
+  let start = -1;
+  let before = 1;
+  for (let s = 0; s < 200_000; s += 2) {
+    const n = laneCount(s);
+    const whole = Math.abs(n - Math.round(n)) < 1e-9;
+    if (!whole && start < 0) start = s - 2;
+    if (whole && start >= 0) {
+      tapers.push({ from: before, to: Math.round(n), start, end: s });
+      start = -1;
+    }
+    if (whole) before = Math.round(n);
+  }
+
+  it('never widens part of the way and back', () => {
+    expect(tapers.length).toBeGreaterThan(50);
+    const peaks = tapers.filter((t) => Math.abs(t.to - t.from) !== 1).map((t) => `s=${t.start}: ${t.from}->${t.to}`);
+    expect(peaks).toEqual([]);
+  });
+
+  it('gives every closing lane full-width road for all three arrows, in both directions', () => {
+    const short: string[] = [];
+    for (const t of tapers) {
+      // Going up the road a closing taper ends lanes; going down, an opening one does.
+      const [wide, from, to] = t.to < t.from ? [t.from, t.start - 160, t.start] : [t.to, t.end, t.end + 160];
+      for (let s = from; s <= to; s += 2) {
+        if (laneCount(s) !== wide) {
+          short.push(`s=${t.start} ${t.from}->${t.to}`);
+          break;
+        }
+      }
+    }
+    expect(short).toEqual([]);
+  });
+});
+
+describe('a wide road', () => {
+  const wide = range(1000, 60_000, 5).find((s) => openLanes(s) === 3 && openLanes(s + 300) === 3)!;
+  const edgeLine = (s: number): number => 3.9 + extraWidth(s);
+
+  it('drums only on the strips beside the real edge lines', () => {
+    const rumbleAt = (u: number): number => {
+      const start = { ...spawn(wide, u), vf: 20 };
+      return stepCar(start, { steer: 0, throttle: 0, brake: 0, handbrake: false, shiftUp: false, shiftDown: false },
+        { spec: GT3.spec, assist: 'full', transmission: 'auto' }, 1 / 120).telemetry.rumble;
+    };
+    expect(rumbleAt(4.2 + extraWidth(wide) - 0.84)).toBe(1);
+    expect(rumbleAt(-(4.2 + extraWidth(wide) - 0.84))).toBe(-1);
+    // The old narrow-road strip position is now the middle of a lane.
+    expect(rumbleAt(4.2 - 0.84)).toBe(0);
+    expect(rumbleAt(laneCentre(1))).toBe(0);
+  });
+
+  it('keeps reflector studs and verge gravel outside the edge lines', () => {
+    const atlas: SignAtlas = { texture: null as never, cell: () => ({ rect: [0, 0, 1, 1], width: 1, height: 1 }) };
+    const index = Math.floor(wide / CHUNK_LENGTH) + 1;
+    const s0 = index * CHUNK_LENGTH;
+    const inLanes: string[] = [];
+    for (const item of layoutChunk(index, atlas, SUN).items) {
+      if (item.pool !== 'stud' && item.pool !== 'pebble') continue;
+      const s = s0 - item.matrix.elements[14]!;
+      const { u } = toRoadCoords(item.matrix.elements[12]!, -s);
+      if (Math.abs(u) > 1 && Math.abs(u) < edgeLine(s) + 0.1) inLanes.push(`${item.pool} s=${s.toFixed(1)} u=${u.toFixed(2)}`);
+    }
+    expect(inLanes).toEqual([]);
+  });
+});
+
 describe('a wide chunk', () => {
-  const SUN = [0.62, 0.22, -0.75] as const;
   const wideAt = range(0, 30_000, 5).find((s) => openLanes(s) === 3 && openLanes(s + CHUNK_LENGTH) === 3)!;
   const index = Math.ceil(wideAt / CHUNK_LENGTH);
   const chunk = buildChunk(index, 0, SUN);

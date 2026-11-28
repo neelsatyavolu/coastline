@@ -7,13 +7,13 @@
 import { approach, clamp, damp, smoothstep, wrapAngle } from '../core/math';
 import { LANE_CENTRE, roadGrade, roadHeading, lateralX, toRoadCoords } from '../world/road';
 import { SHOULDER, onBridge } from '../world/terrain';
-import { narrow } from '../world/lanes';
+import { extraWidth, narrow } from '../world/lanes';
 import { collideWithBarriers, leaningOn } from './barriers';
 import type { CarSpec } from './catalog/types';
 import { initialDrivetrain, stepDrivetrain, type Drivetrain, type ShiftEvent, type Transmission } from './drivetrain';
 
 const GRAVITY = 9.81;
-/** Where the rumble strips lie either side of the centre, and how near a tyre must be. */
+/** Where the rumble strips lie outside the edge lines of the narrow road, and how near a tyre must be. */
 const STRIP = 4.2;
 const STRIP_REACH = 0.3;
 const AIR = 1.2;
@@ -116,13 +116,13 @@ function limitSlip(car: CarState, yawRate: number, limit: number, dt: number): n
 /** Share of the steering that still works towards a barrier the car is against. */
 const LEAN_STEER = 0.08;
 
-/** Which side of the car has a tyre on a rumble strip: -1 left, 1 right, 0 neither. */
-function rumbleSide(spec: CarSpec, u: number, relative: number): -1 | 0 | 1 {
+/** Which side of the car has a tyre on a rumble strip `strip` metres out: -1 left, 1 right, 0 neither. */
+function rumbleSide(spec: CarSpec, u: number, relative: number, strip: number): -1 | 0 | 1 {
   const across = (spec.track / 2) * Math.cos(relative);
   const lean = Math.sin(relative);
   for (const side of [1, -1] as const) {
     for (const axle of [spec.toFront, -spec.toRear]) {
-      if (Math.abs(Math.abs(u + axle * lean + side * across) - STRIP) < STRIP_REACH) return side;
+      if (Math.abs(Math.abs(u + axle * lean + side * across) - strip) < STRIP_REACH) return side;
     }
   }
   return 0;
@@ -274,7 +274,7 @@ export function stepCar(
     handbrake && speed > 4 ? 0.75 : 0,
   );
 
-  const rumble = speed > 1 ? rumbleSide(spec, u, car.heading - roadHeading(s)) : 0;
+  const rumble = speed > 1 ? rumbleSide(spec, u, car.heading - roadHeading(s), STRIP + extraWidth(s)) : 0;
 
   return {
     car: {
