@@ -27,17 +27,25 @@ export function createPadMenu(): PadMenu {
   /** When each held direction next fires; absent while it is not held. */
   const next = new Map<MenuIntent, number>();
   let before: readonly boolean[] = [];
+  /** Directions held when the sheet opened: ignored until let go (the stick back in the middle). */
+  const stale = new Set<MenuIntent>();
+  /** The sheet was closed: whatever is held on the next poll was held for driving, not for the menu. */
+  let opening = false;
 
   return {
     poll(pad, now) {
       if (!pad) {
         next.clear();
         before = [];
+        opening = true;
         return [];
       }
       const intents: MenuIntent[] = [];
       for (const [intent, button, axis, sign] of DIRECTIONS) {
         const held = pad.buttons[button]?.pressed === true || (pad.axes[axis] ?? 0) * sign > LEAN;
+        if (opening && held) stale.add(intent);
+        if (!held) stale.delete(intent);
+        if (stale.has(intent)) continue;
         const due = next.get(intent);
         if (!held) next.delete(intent);
         else if (due === undefined) {
@@ -49,6 +57,9 @@ export function createPadMenu(): PadMenu {
         }
       }
       const pressed = pad.buttons.map((b) => b.pressed);
+      // Buttons already down as the sheet opens (A for the handbrake, say) count as held before.
+      if (opening) before = pressed;
+      opening = false;
       if (pressed[PRESS] && !before[PRESS]) intents.push('press');
       if (pressed[BACK] && !before[BACK]) intents.push('back');
       before = pressed;

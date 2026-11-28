@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { carById } from './car/catalog';
 import { loadPreferences } from './core/settings';
 import { createGame, type Game } from './game/game';
-import { loadProgress } from './game/progress';
+import { loadProgress, saveProgress } from './game/progress';
 import { createStage } from './game/scene';
-import { initialChoice } from './garage/choice';
+import { initialChoice, withChoice } from './garage/choice';
 import { PROFILES } from './render/quality';
 import { element } from './ui/hud';
 import { createMenu } from './ui/menu';
@@ -61,10 +61,16 @@ async function boot(): Promise<void> {
       renderer, () => farAhead, (f) => menu.progress(f * 0.6, 'Loading the coast'),
       entry, entry.look.paints[choice.paint]!.colour,
     );
+    // The chosen car would not load and the GT3 came instead: show and keep that.
+    const onRoad = stage.entry.spec.id === choice.car ? choice : { car: stage.entry.spec.id, paint: 0 };
+    if (onRoad !== choice) {
+      saveProgress(withChoice(loadProgress(), onRoad));
+      menu.showChoice(onRoad);
+    }
     applyConditions(stage, preferences.conditions);
     // Handy for inspecting the scene from the console while developing.
     if (import.meta.env.DEV) Object.assign(window, { coastline: { stage, renderer, THREE, applyConditions } });
-    game = createGame(renderer, stage, menu, preferences, choice, (value) => { farAhead = value; }, startMuted);
+    game = createGame(renderer, stage, menu, preferences, onRoad, (value) => { farAhead = value; }, startMuted);
     await game.run();
   } catch (error) {
     console.error(error);

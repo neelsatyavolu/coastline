@@ -3,6 +3,7 @@
  * flicks through the garage: only the car asked for last is installed, and
  * every model loaded on the way is freed at once.
  */
+import { carById } from '../car/catalog';
 import type { CarEntry, CarId } from '../car/catalog/types';
 
 export interface CarSwap {
@@ -12,7 +13,8 @@ export interface CarSwap {
   readonly busy: boolean;
   /**
    * Resolves true once this car is on the road, false when a later request
-   * replaced it or it was already there. Rejects if loading it failed.
+   * replaced it or it was already there. Rejects if loading it failed and it
+   * is still the car asked for last.
    */
   request(entry: CarEntry): Promise<boolean>;
 }
@@ -46,7 +48,8 @@ export function createCarSwap<Model extends { dispose(): void }>(
       try {
         model = await load(entry);
       } catch (error) {
-        if (ticket === latest) setBusy(false);
+        if (ticket !== latest) return false;
+        setBusy(false);
         throw error;
       }
       if (ticket !== latest) {
@@ -59,4 +62,21 @@ export function createCarSwap<Model extends { dispose(): void }>(
       return true;
     },
   };
+}
+
+/**
+ * The car to start in: the chosen one, or the GT3 (the default) when that will
+ * not load, so a broken or missing model never stops the game starting.
+ */
+export async function firstCar<Model>(
+  chosen: CarEntry, load: (entry: CarEntry) => Promise<Model>,
+): Promise<{ entry: CarEntry; model: Model }> {
+  try {
+    return { entry: chosen, model: await load(chosen) };
+  } catch (error) {
+    const fallback = carById('gt3');
+    if (chosen === fallback) throw error;
+    console.error(`The ${chosen.spec.name} could not be loaded; starting in the ${fallback.spec.name}.`, error);
+    return { entry: fallback, model: await load(fallback) };
+  }
 }

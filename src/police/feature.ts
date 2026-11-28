@@ -192,13 +192,14 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
     if (held > 0 && (event.code === 'Enter' || event.code === 'Space')) held = Math.min(held, 0.001);
   };
   addEventListener('keydown', onKey);
-  // A (or B) on a pad skips the busted sheet too; read once a frame, on the press.
+  // A (or B) on a pad skips the busted sheet too, on a fresh press: the pad is read every
+  // frame, paused or not, so A held for the handbrake or to leave the pause sheet skips nothing.
   const readPad = browserPad();
-  let padDown = false;
-  const padSkip = (): void => {
+  let padDown = true;
+  const padSkip = (playing: boolean): void => {
     const pad = readPad();
     const down = pad?.buttons[0]?.pressed === true || pad?.buttons[1]?.pressed === true;
-    if (down && !padDown && held > 0) held = Math.min(held, 0.001);
+    if (playing && down && !padDown && held > 0) held = Math.min(held, 0.001);
     padDown = down;
   };
 
@@ -206,7 +207,7 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
     group,
     update(frame) {
       time += frame.dt;
-      if (frame.dt > 0) padSkip();
+      padSkip(frame.dt > 0);
       quarry = playerOn(frame.car);
       flat = frame.car.flat ?? 0;
       if (forced !== null && !frame.selfDriving) {

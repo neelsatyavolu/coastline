@@ -18,6 +18,8 @@ export interface GarageScreen {
   setUnits(units: 'mph' | 'kmh'): void;
   /** The player's points total: paints past it are shown locked and cannot be chosen. */
   setPoints(points: number): void;
+  /** Shows `choice` without reporting it (the car on the road, after a load failed). */
+  show(choice: GarageChoice): void;
   /** A car is loading: says so, and the menu holds back driving until it is ready. */
   setBusy(busy: boolean): void;
   /** Puts the garage in `slot`, keeping its state. */
@@ -179,6 +181,13 @@ export function createGarageScreen(
       if (next === units) return;
       units = next;
       drawFigures(carById(choice.car));
+    },
+    show(next) {
+      choice = next;
+      paints.set(next.car, next.paint);
+      const radioFor = form.querySelector<HTMLInputElement>(`input[name="car"][value="${next.car}"]`);
+      if (radioFor) radioFor.checked = true;
+      draw(true);
     },
     setPoints(next) {
       if (next === points) return;

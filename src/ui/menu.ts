@@ -20,6 +20,8 @@ export interface Menu {
   setCarBusy(busy: boolean): void;
   /** Where on screen the car can be seen while the garage is open, else null. */
   garageView(): FreeArea | null;
+  /** Shows the garage at `choice` without reporting it back (the car actually on the road). */
+  showChoice(choice: GarageChoice): void;
 }
 
 export interface MenuEvents {
@@ -191,6 +193,10 @@ export function createMenu(initial: Preferences, choice: GarageChoice, on: MenuE
       busy = next;
       garage.setBusy(next);
       for (const id of ['drive', 'watch', 'resume', 'garage-done']) element(id).setAttribute('aria-disabled', String(next));
+    },
+    showChoice(next) {
+      garage.show(next);
+      summary();
     },
     garageView() {
       const sheet = startShown() ? start : garageInPause() ? pauseGarage : null;
