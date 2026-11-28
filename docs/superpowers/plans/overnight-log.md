@@ -1,13 +1,16 @@
 # Overnight expansion: what was skipped, cut or left open
 
-Run of 2026-11-28. Plan: `2026-11-27-overnight-expansion.md`. Nothing was pushed
-or deployed; the live site is unchanged. Work is on the local branch `overnight`.
+Run of 2026-11-28. Plan: `2026-11-27-overnight-expansion.md`. Work is on the
+local branch `overnight`; there is no git remote. At the owner's request the site
+was deployed at 10:55 from commit `3d7f138`, which has the **old sound**
+(Cloudflare version `7c946772`; the one before was `fe1545ee`). The new sound was
+merged afterwards and is not deployed.
 
 ## Skipped to finish sooner (owner asked on 2026-11-28)
 
 | Item | What it would have done |
 |---|---|
-| Sound lab (S7) | A `?lab=sound` page and fresh preview files for auditioning each sound |
+| Sound lab (S7) | A `?lab=sound` page and fresh preview files for auditioning each sound. The files in `docs/audio-previews` predate the loudness fixes |
 | Gemini blind listening review (S8) | Gemini naming and judging clips it was not told about |
 | Play critics (part of Task 26) | Separate passes on driving feel, visuals and menus |
 | 30-minute soak | A 5-minute soak ran instead |
@@ -59,7 +62,15 @@ By Gemini's own account these still sound synthetic: high revs on the Vanquish,
 P1 and W1, the electric cars' rising whine, town ambience, traffic horns and
 engines, gravel and wipers.
 
-## Licences to settle before any deploy
+Open after the switch-over review:
+
+- Click-step tests compare against the steady engine tone instead of the old
+  fixed 0.05 limit. Gemini measured steady steps of 0.05 to 0.15 at full
+  throttle and says the old limit would cost 6 to 10 dB of loudness.
+- Menu sounds made while paused are dropped, so the pause sheet is silent.
+- No handling for Safari's "interrupted" audio state (read from code, untested).
+
+## Licences to settle
 
 | Item | Concern |
 |---|---|
