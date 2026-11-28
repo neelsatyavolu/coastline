@@ -2,6 +2,7 @@ import type { Assist } from '../car/physics';
 import type { Transmission } from '../car/drivetrain';
 import type { Quality } from '../render/quality';
 import type { TrafficLevel } from '../traffic/sim/state';
+import { CONDITIONS, type ConditionsId } from '../world/conditions/presets';
 import { clamp01 } from './math';
 
 export interface Preferences {
@@ -11,10 +12,12 @@ export interface Preferences {
   readonly quality: Quality;
   readonly volume: number;
   readonly traffic: TrafficLevel;
+  /** Time of day and weather. */
+  readonly conditions: ConditionsId;
 }
 
 export const DEFAULTS: Preferences = {
-  assist: 'full', transmission: 'auto', units: 'mph', quality: 'auto', volume: 0.8, traffic: 'light',
+  assist: 'full', transmission: 'auto', units: 'mph', quality: 'auto', volume: 0.8, traffic: 'light', conditions: 'golden',
 };
 
 const KEY = 'coastline.preferences';
@@ -33,6 +36,7 @@ export function parsePreferences(raw: unknown): Preferences {
     quality: oneOf(data.quality, ['auto', 'high', 'low'], DEFAULTS.quality),
     volume: Number.isFinite(volume) ? clamp01(volume) : DEFAULTS.volume,
     traffic: oneOf(data.traffic, ['off', 'light', 'busy'], DEFAULTS.traffic),
+    conditions: oneOf(data.conditions, CONDITIONS, DEFAULTS.conditions),
   };
 }
 

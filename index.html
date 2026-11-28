@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#071318" />
-    <meta name="description" content="An endless drive down the Pacific coast in an AMG GT3." />
+    <meta name="description" content="An endless drive down the Pacific coast in one of ten cars, at golden hour, dusk or night, in rain or fog." />
     <title>Coastline</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230F5E49'/%3E%3Cpath d='M17 4h4l-6 10h-4zM12 18h4l-6 10H6z' fill='%23FFB22E'/%3E%3C/svg%3E" />
   </head>
@@ -35,32 +35,89 @@
     <main id="start" class="sheet">
       <div class="column">
         <h1>Coastline</h1>
-        <p class="lede">An endless evening on the Pacific coast, in an AMG GT3.</p>
+        <p class="lede">An endless drive down the Pacific coast. Choose the car, the hour and the weather.</p>
         <div id="loading">
           <div class="road-bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><i id="progress"></i></div>
           <p id="loading-text">Loading the coast</p>
         </div>
         <div id="ready" hidden>
-          <button id="drive" class="sign" type="button">Drive</button>
-          <button id="watch" class="plain" type="button">Watch it drive itself</button>
-          <p class="touch-note">Driving needs a keyboard. On this device you can watch.</p>
-          <dl class="keys">
-            <div><dt><kbd>W</kbd> <kbd>↑</kbd></dt><dd>Accelerate</dd></div>
-            <div><dt><kbd>S</kbd> <kbd>↓</kbd></dt><dd>Brake, then reverse</dd></div>
-            <div><dt><kbd>A</kbd> <kbd>D</kbd> <kbd>←</kbd> <kbd>→</kbd></dt><dd>Steer</dd></div>
-            <div><dt><kbd>Space</kbd></dt><dd>Handbrake drift</dd></div>
-            <div><dt><kbd>C</kbd> or <kbd>1</kbd>–<kbd>7</kbd></dt><dd>Change camera</dd></div>
-            <div><dt>Mouse drag, wheel</dt><dd>Look around, zoom</dd></div>
-          </dl>
-          <p class="pad-note">Gamepad: left stick and triggers drive, A handbrake, bumpers shift, Y camera, X reset, Start menu.</p>
+          <div class="garage-slot" id="start-garage">
+            <form id="garage" class="garage" aria-label="Garage">
+              <fieldset class="car-pick">
+                <legend class="visually-hidden">Car</legend>
+                <div class="car-head">
+                  <button id="car-prev" class="step" type="button" tabindex="-1" aria-label="Previous car">
+                    <svg viewBox="0 0 16 24" aria-hidden="true"><path d="M12 3 4 12l8 9" /></svg>
+                  </button>
+                  <div class="car-title">
+                    <p id="car-name" class="car-name"></p>
+                    <p class="car-kind"><span id="car-kind"></span> <span id="car-count" class="car-count"></span><span id="car-status" class="car-status" role="status"></span></p>
+                  </div>
+                  <button id="car-next" class="step" type="button" tabindex="-1" aria-label="Next car">
+                    <svg viewBox="0 0 16 24" aria-hidden="true"><path d="m4 3 8 9-8 9" /></svg>
+                  </button>
+                </div>
+                <div id="car-list" class="car-list"></div>
+              </fieldset>
+              <dl id="car-figures" class="figures" aria-label="Figures"></dl>
+              <fieldset data-setting="conditions">
+                <legend>Time and weather</legend>
+                <label><input type="radio" name="conditions" value="golden" /><span>Golden hour</span></label>
+                <label><input type="radio" name="conditions" value="dusk" /><span>Dusk</span></label>
+                <label><input type="radio" name="conditions" value="night" /><span>Night</span></label>
+                <label><input type="radio" name="conditions" value="rain" /><span>Rain</span></label>
+                <label><input type="radio" name="conditions" value="fog" /><span>Fog</span></label>
+              </fieldset>
+              <div class="garage-pair">
+                <fieldset class="paints">
+                  <legend>Paint <span id="paint-name" class="paint-name"></span></legend>
+                  <div id="paint-list" class="paint-list"></div>
+                </fieldset>
+                <fieldset data-setting="traffic">
+                  <legend>Traffic</legend>
+                  <label><input type="radio" name="traffic" value="off" /><span>Off</span></label>
+                  <label><input type="radio" name="traffic" value="light" /><span>Light</span></label>
+                  <label><input type="radio" name="traffic" value="busy" /><span>Busy</span></label>
+                </fieldset>
+              </div>
+              <p id="car-credit" class="model-credit"></p>
+            </form>
+          </div>
+          <div class="go">
+            <button id="drive" class="sign" type="button">Drive</button>
+            <button id="watch" class="plain" type="button">Watch it drive itself</button>
+          </div>
+          <p class="touch-note">Driving needs a keyboard or a gamepad. On this device you can watch.</p>
+          <p class="short-keys"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or the arrows drive, <kbd>Space</kbd> drifts, <kbd>C</kbd> changes camera, <kbd>Esc</kbd> pulls over.</p>
+          <details class="help">
+            <summary>All controls</summary>
+            <dl class="keys">
+              <div><dt><kbd>W</kbd> <kbd>↑</kbd></dt><dd>Accelerate</dd></div>
+              <div><dt><kbd>S</kbd> <kbd>↓</kbd></dt><dd>Brake, then reverse</dd></div>
+              <div><dt><kbd>A</kbd> <kbd>D</kbd> <kbd>←</kbd> <kbd>→</kbd></dt><dd>Steer</dd></div>
+              <div><dt><kbd>Space</kbd></dt><dd>Handbrake drift</dd></div>
+              <div><dt><kbd>C</kbd> or <kbd>1</kbd>–<kbd>7</kbd></dt><dd>Change camera</dd></div>
+              <div><dt><kbd>R</kbd></dt><dd>Back onto the road</dd></div>
+              <div><dt><kbd>Esc</kbd></dt><dd>Pull over: settings and the garage</dd></div>
+              <div><dt>Mouse drag, wheel</dt><dd>Look around, zoom</dd></div>
+            </dl>
+            <p class="help-note"><strong>Sharp bends.</strong> A yellow plate at the top left names the bend, its safe speed and how far off it is. It turns red when you can no longer brake in time.</p>
+            <p class="help-note"><strong>Road strip.</strong> The strip above the distance marker shows the next 600 m: you are the yellow arrow, other traffic white, oncoming grey.</p>
+            <p class="help-note"><strong>Gamepad.</strong> Left stick and triggers drive, A handbrake, bumpers shift, Y camera, X reset, Start pulls over. In menus the d-pad or stick moves, A chooses, B goes back.</p>
+          </details>
         </div>
         <p id="error" role="alert" hidden></p>
       </div>
     </main>
 
     <div id="pause" class="sheet" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
-      <div class="column">
+      <div class="column" id="pause-main">
         <h2 id="pause-title">Pulled over</h2>
+        <button id="resume" class="sign" type="button">Keep driving</button>
+        <button id="open-garage" class="garage-link" type="button">
+          <span class="garage-link-title">Garage</span>
+          <span id="garage-summary" class="garage-link-summary"></span>
+        </button>
         <form id="settings">
           <fieldset data-setting="assist">
             <legend>Driving help</legend>
@@ -72,12 +129,6 @@
             <legend>Gearbox</legend>
             <label><input type="radio" name="transmission" value="auto" /><span>Automatic</span></label>
             <label><input type="radio" name="transmission" value="manual" /><span>Manual (Q, E)</span></label>
-          </fieldset>
-          <fieldset data-setting="traffic">
-            <legend>Traffic</legend>
-            <label><input type="radio" name="traffic" value="off" /><span>Off</span></label>
-            <label><input type="radio" name="traffic" value="light" /><span>Light</span></label>
-            <label><input type="radio" name="traffic" value="busy" /><span>Busy</span></label>
           </fieldset>
           <fieldset data-setting="units">
             <legend>Units</legend>
@@ -92,7 +143,6 @@
           </fieldset>
           <label class="volume">Sound <input type="range" name="volume" min="0" max="1" step="0.05" /></label>
         </form>
-        <button id="resume" class="sign" type="button">Keep driving</button>
         <dl class="keys">
           <div><dt><kbd>R</kbd></dt><dd>Back onto the road</dd></div>
           <div><dt><kbd>P</kbd></dt><dd>Let the car drive</dd></div>
@@ -101,7 +151,8 @@
           <div><dt><kbd>H</kbd></dt><dd>Hide the dials</dd></div>
           <div><dt><kbd>F</kbd></dt><dd>Full screen</dd></div>
         </dl>
-        <p class="pad-note">Gamepad: left stick and triggers drive, A handbrake, bumpers shift, Y camera, X reset, Start menu.</p>
+        <p class="pad-note">A yellow plate at the top left warns of a sharp bend and turns red when it is too late to brake. The strip at the bottom left is the road ahead.</p>
+        <p class="pad-note">Gamepad: left stick and triggers drive, A handbrake, bumpers shift, Y camera, X reset, Start menu. In menus the d-pad moves, A chooses, B goes back.</p>
         <p class="credits">
           Cars, all from Sketchfab and optimised for the web:
           “Mercedes-AMG GT3 Red Bull Racing” by <a href="https://sketchfab.com/3d-models/mercedes-amg-gt3-red-bull-racing-035f061cb6624effbc483d5f9b5ecaba" target="_blank" rel="noreferrer">VTX</a>, <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noreferrer">CC BY-NC-SA 4.0</a>;
@@ -124,7 +175,17 @@
           from the three.js examples. Both reduced, repainted and re-plated.
           A fan project with no link to Mercedes-Benz, Red Bull, Aston Martin, Lotus, Porsche, McLaren,
           Rimac, Koenigsegg or Ferrari.
+          Type: <a href="https://github.com/jpt/barlow" target="_blank" rel="noreferrer">Barlow Semi Condensed</a> by Jeremy Tribby, SIL Open Font Licence 1.1.
+          Built with <a href="https://threejs.org" target="_blank" rel="noreferrer">three.js</a>, MIT.
         </p>
+      </div>
+      <div class="column" id="pause-garage" hidden>
+        <h2 id="pause-garage-title">Garage</h2>
+        <div class="garage-slot" id="pause-garage-slot"></div>
+        <div class="go">
+          <button id="garage-done" class="sign" type="button">Keep driving</button>
+          <button id="garage-back" class="plain" type="button">Back to the menu <kbd>Esc</kbd></button>
+        </div>
       </div>
     </div>
 
