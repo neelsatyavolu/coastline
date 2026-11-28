@@ -22,8 +22,10 @@ const MARKER_PER_METRE = 0.014;
 
 export interface RivalModel {
   readonly group: THREE.Group;
-  /** `waiting` flashes its hazard lamps. */
-  update(rival: Vehicle | null, view: { originS: number; time: number; dt: number; camera: THREE.Camera; waiting: boolean }): void;
+  /** `waiting` flashes its hazard lamps; `marked` shows the marker over it (not in photos). */
+  update(rival: Vehicle | null, view: {
+    originS: number; time: number; dt: number; camera: THREE.Camera; waiting: boolean; marked: boolean;
+  }): void;
 }
 
 export async function createRivalModel(loader: Loader, sun: SunDirection): Promise<RivalModel> {
@@ -94,7 +96,7 @@ export async function createRivalModel(loader: Loader, sun: SunDirection): Promi
 
   return {
     group,
-    update(rival, { originS, time, dt, camera, waiting }) {
+    update(rival, { originS, time, dt, camera, waiting, marked }) {
       group.visible = rival !== null;
       if (!rival) return;
       materials.time.value = time;
@@ -121,6 +123,7 @@ export async function createRivalModel(loader: Loader, sun: SunDirection): Promi
       local.makeScale(model.width * 1.34, 1, model.length * 1.18).setPosition(0, 0.025, 0);
       shadow.matrix.multiplyMatrices(ground, local);
       shadow.matrixWorldNeedsUpdate = true;
+      marker.visible = marked;
       marker.position.setFromMatrixPosition(ground);
       const far = marker.position.distanceTo(eye.setFromMatrixPosition(camera.matrixWorld));
       const wide = MARKER_SIZE + far * MARKER_PER_METRE;

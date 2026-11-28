@@ -50,6 +50,8 @@ export const createRaceFeature: FeatureFactory = async ({ loader, sky, events })
       model.update(rival, {
         originS: frame.originS, time: frame.time, dt, camera: frame.camera,
         waiting: rival !== null && rival.v === 0,
+        // Photo mode freezes the scene; a game marker has no place in a photo.
+        marked: group.parent?.userData.frozen !== true,
       });
       panel.show(panelFor(director, frame.units));
     },
