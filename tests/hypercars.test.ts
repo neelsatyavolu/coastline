@@ -17,6 +17,7 @@ const KMH = 3.6;
 const TARGETS: ReadonlyArray<{ id: CarId; zeroTo100: number; top: number }> = [
   { id: 'nevera', zeroTo100: 1.9, top: 412 },
   { id: 'one1', zeroTo100: 2.8, top: 420 },
+  { id: 'jesko', zeroTo100: 2.6, top: 450 },
 ];
 
 const specOf = (id: CarId): CarSpec => {
