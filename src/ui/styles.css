@@ -157,6 +157,26 @@ body:has(#pause:not([hidden])) :is(#hud, .rear-mirror) { visibility: hidden; }
 .help[open] summary { margin-bottom: 16px; }
 .help-note { margin-top: 12px; max-width: 52ch; color: var(--haze); font-size: 15px; font-weight: 500; }
 .help-note strong { color: var(--fog); font-weight: 600; }
+/* Paints the points have not opened yet: dimmed, crossed by a slanted bar. */
+.paint-list label.locked { cursor: not-allowed; }
+.paint-list label.locked i { opacity: 0.4; }
+.paint-list label.locked::after {
+  content: ''; position: absolute; inset: 0; border-radius: 6px; pointer-events: none;
+  background: linear-gradient(135deg, transparent 44%, var(--fog) 44% 56%, transparent 56%);
+}
+.paint-note { color: var(--haze); font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.records-figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 24px; margin-top: 12px; font-size: 15px; font-weight: 500; }
+.records-figures div { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid rgb(241 244 240 / 14%); padding-bottom: 4px; }
+.records-figures dt { color: var(--haze); }
+.records-figures dd { font-variant-numeric: tabular-nums; text-align: right; }
+.records-heading { margin-top: 20px; font-size: 18px; font-weight: 600; }
+.records-achievements { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 15px; }
+.records-achievements li { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; color: var(--haze); }
+.records-achievements li.done strong { color: var(--fog); }
+.records-achievements strong { font-weight: 600; color: rgb(241 244 240 / 70%); }
+.records-state { text-align: right; font-variant-numeric: tabular-nums; }
+.records-achievements li.done .records-state { color: var(--line); }
+.records-description { grid-column: 1 / -1; font-size: 14px; }
 .garage-link {
   display: grid; gap: 2px; width: 100%; padding: 12px 16px; text-align: left; cursor: pointer;
   background: rgb(7 19 24 / 55%); border: 2px solid rgb(241 244 240 / 28%); border-radius: 6px;
@@ -272,6 +292,8 @@ body:has(#pause:not([hidden])) :is(#hud, .rear-mirror) { visibility: hidden; }
   :root { --mirror: min(240px, 60vw); }
   /* The mirror hangs under the menu button's row. */
   .rear-mirror { top: calc(var(--edge) + 44px); }
+  /* Too wide to share the top row with the menu button: it drops below it. */
+  .bend-callout { top: calc(var(--edge) + 44px); }
   body.mirrored .bend-callout { top: calc(var(--edge) + var(--mirror) / 4 + 62px); }
   body.mirrored .hud-top { flex-direction: row; align-items: center; gap: 16px; }
   /* Below the bend warning, which sits under the mirror here. */
@@ -282,6 +304,7 @@ body:has(#pause:not([hidden])) :is(#hud, .rear-mirror) { visibility: hidden; }
   /* In the garage the car shows above the column. */
   #pause:has(#pause-garage:not([hidden])) { background: linear-gradient(0deg, rgb(7 19 24 / 92%) 0, rgb(7 19 24 / 80%) 55%, rgb(7 19 24 / 0%) 80%); }
   .figures { grid-template-columns: repeat(2, 1fr); }
+  .records-figures { grid-template-columns: 1fr; }
   .car-name { font-size: 30px; }
   .car-list label { width: 26px; }
   /* The car shows in the clear band above the column; scroll for the rest. */

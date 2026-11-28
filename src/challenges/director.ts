@@ -184,7 +184,7 @@ export function panelFor(
     return say(RESULTS[notice.outcome], detail);
   }
   if (prompt === 'beside') {
-    return say('Press Enter to race', `${distanceIn(units, RACE_LENGTH)} ${length} sprint for ${RACE_POINTS.toLocaleString('en-US')} points`);
+    return say('Press Enter or B to race', `${distanceIn(units, RACE_LENGTH)} ${length} sprint for ${RACE_POINTS.toLocaleString('en-US')} points`);
   }
   return prompt === 'ahead' ? say('Rival ahead', 'Pull up alongside and stop') : null;
 }

@@ -67,7 +67,7 @@ drive itself.
 
 A gamepad in the browser's standard mapping works alongside the keys: left stick
 to steer, triggers for the pedals, A handbrake, bumpers to shift (manual
-gearbox), Y camera, X back onto the road, Start for the pause sheet. In the menus
+gearbox), Y camera, X back onto the road, B to race a rival, Start for the pause sheet. In the menus
 the d-pad or left stick moves and changes a choice, A presses and B goes back, so
 the pad can choose a car and press Drive; sound then starts at the next key press
 or click, because browsers only let those start it. A held driving key overrides

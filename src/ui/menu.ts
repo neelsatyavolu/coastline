@@ -2,11 +2,13 @@
 import { carById } from '../car/catalog';
 import { browserPad } from '../core/gamepad';
 import { parsePreferences, type Preferences } from '../core/settings';
+import { loadProgress } from '../game/progress';
 import type { GarageChoice } from '../garage/choice';
 import { applyIntent, createPadMenu } from '../garage/padMenu';
 import { createGarageScreen } from '../garage/screen';
 import type { FreeArea } from '../garage/turntable';
 import { element } from './hud';
+import { drawRecords } from './records';
 
 export interface Menu {
   progress(fraction: number, text: string): void;
@@ -58,12 +60,19 @@ export function createMenu(initial: Preferences, choice: GarageChoice, on: MenuE
     element('garage-summary').textContent =
       `${car}, ${CONDITION_NAMES[preferences.conditions]}, ${TRAFFIC_NAMES[preferences.traffic]}`;
   };
-  const garage = createGarageScreen(garageForm, choice, initial.units, {
+  const garage = createGarageScreen(garageForm, choice, initial.units, loadProgress().points, {
     choose(next) {
       on.choose(next);
       summary();
     },
   });
+
+  /** Points and records as saved now: paints they open, and the records disclosures. */
+  const refresh = (): void => {
+    const progress = loadProgress();
+    garage.setPoints(progress.points);
+    for (const id of ['start-records', 'pause-records']) drawRecords(element(id), progress, preferences.units);
+  };
 
   fill(settings, initial);
   fill(garageForm, { conditions: initial.conditions, traffic: initial.traffic });
@@ -74,6 +83,7 @@ export function createMenu(initial: Preferences, choice: GarageChoice, on: MenuE
       conditions: new FormData(garageForm).get('conditions'), traffic: new FormData(garageForm).get('traffic'),
     });
     garage.setUnits(preferences.units);
+    refresh();
     summary();
     on.change(preferences);
   };
@@ -88,6 +98,7 @@ export function createMenu(initial: Preferences, choice: GarageChoice, on: MenuE
   const garageInPause = (): boolean => !pause.hidden && !pauseGarage.hidden;
 
   const openGarage = (): void => {
+    refresh();
     garage.moveTo(element('pause-garage-slot'));
     pauseMain.hidden = true;
     pauseGarage.hidden = false;
@@ -149,6 +160,7 @@ export function createMenu(initial: Preferences, choice: GarageChoice, on: MenuE
       element('loading-text').textContent = text;
     },
     ready() {
+      refresh();
       element('loading').hidden = true;
       element('ready').hidden = false;
       const first = matchMedia('(pointer: coarse)').matches ? 'watch' : 'drive';
@@ -168,6 +180,7 @@ export function createMenu(initial: Preferences, choice: GarageChoice, on: MenuE
     setPaused(paused) {
       pause.hidden = !paused;
       if (paused) {
+        refresh();
         closeGarage();
         element('resume').focus();
       } else {

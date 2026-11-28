@@ -289,7 +289,7 @@ describe('director', () => {
     expect(director.rival?.s).toBe(spot);
     expect(panelFor(director, 'mph')?.title).toBe('Rival ahead');
     director.step(frame());
-    expect(panelFor(director, 'mph')?.title).toBe('Press Enter to race');
+    expect(panelFor(director, 'mph')?.title).toBe('Press Enter or B to race');
   });
 
   it('starts on Enter only beside it, with the player at the wheel', () => {
@@ -339,7 +339,7 @@ describe('director', () => {
     const finish = director.race!.finish;
     const events = [...director.step(frame({ s: finish + 1, speed: 60 })), ...run(director, 2, { s: finish + 40 })];
     expect(events).toEqual([{ type: 'race', outcome: 'won' }]);
-    expect(panelFor(director, 'mph')?.title).not.toBe('Press Enter to race');
+    expect(panelFor(director, 'mph')?.title).not.toBe('Press Enter or B to race');
   });
 
   it('reports a cancel once for a busting, and says why', () => {

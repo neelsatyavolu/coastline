@@ -57,6 +57,8 @@ function draw(c: CanvasRenderingContext2D): void {
 export interface Crack {
   /** 0 for none, up to 1. */
   update(level: number): void;
+  /** Frees the texture and material; the mesh goes with the car. */
+  dispose(): void;
 }
 
 export function createCrack(car: CarModel, look: CarLook): Crack {
@@ -83,6 +85,10 @@ export function createCrack(car: CarModel, look: CarLook): Crack {
       if (level <= 0) return;
       material.opacity = 0.45 + 0.5 * level;
       mesh.scale.setScalar(0.45 + 0.75 * level);
+    },
+    dispose() {
+      map.dispose();
+      material.dispose();
     },
   };
 }

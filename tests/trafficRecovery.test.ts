@@ -129,6 +129,20 @@ describe('awkward arrangements', () => {
     }
   });
 
+  it('keeps clear of a car it does not drive, such as a rival stopped in the lane', () => {
+    const traffic = createTraffic(() => true);
+    traffic.place([car(1, 14, { v: 20, cruise: 20 })]);
+    const rival = car(-1, 200, { v: 0, cruise: 0.01 });
+    traffic.others = [rival];
+    const far = { ...spawn(-400) };
+    for (let i = 0; i < 30 / STEP; i++) {
+      traffic.step(far, STEP, GT3.spec);
+      expect(overlap(vehicleBox(traffic.vehicles[0]!), vehicleBox(rival))).toBeNull();
+    }
+    // It goes round or waits; it never moves the rival.
+    expect(traffic.vehicles.some((v) => v.id === rival.id)).toBe(false);
+  });
+
   it('pushes the player off a vehicle that is pinned against the rail', () => {
     const traffic = createTraffic(() => true);
     traffic.place([car(1, 500, { u: BARRIER_SEA - 0.93, v: 0, cruise: 0.01 })], true);

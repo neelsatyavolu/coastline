@@ -5,6 +5,8 @@
  * but belong to the preferences (src/ui/menu.ts reads them).
  */
 import { CARS, carById } from '../car/catalog';
+import { paintThreshold, paintUnlocked } from '../challenges/paints';
+import { formatPoints, pointsLine } from '../ui/records';
 import type { CarEntry, CarId } from '../car/catalog/types';
 import { cycleCar, paintFor, type GarageChoice } from './choice';
 import { creditOf, figuresOf, readouts, summary } from './stats';
@@ -14,6 +16,8 @@ export interface GarageScreen {
   readonly choice: GarageChoice;
   /** Figures follow the units chosen in the settings. */
   setUnits(units: 'mph' | 'kmh'): void;
+  /** The player's points total: paints past it are shown locked and cannot be chosen. */
+  setPoints(points: number): void;
   /** A car is loading: says so, and the menu holds back driving until it is ready. */
   setBusy(busy: boolean): void;
   /** Puts the garage in `slot`, keeping its state. */
@@ -54,8 +58,9 @@ function carRow(list: HTMLElement, chosen: CarId): void {
   }));
 }
 
-function paintRow(list: HTMLElement, entry: CarEntry, chosen: number): void {
+function paintRow(list: HTMLElement, entry: CarEntry, chosen: number, points: number): void {
   list.replaceChildren(...entry.look.paints.map((paint, index) => {
+    const open = paintUnlocked(index, points);
     const label = document.createElement('label');
     const swatch = document.createElement('i');
     swatch.setAttribute('aria-hidden', 'true');
@@ -64,9 +69,13 @@ function paintRow(list: HTMLElement, entry: CarEntry, chosen: number): void {
     else swatch.style.background = hex(paint.colour);
     const name = document.createElement('span');
     name.className = 'visually-hidden';
-    name.textContent = paint.name;
-    label.append(radio('paint', String(index), index === chosen), swatch, name);
-    label.title = paint.name;
+    const opens = `opens at ${formatPoints(paintThreshold(index))} points`;
+    name.textContent = open ? paint.name : `${paint.name}, ${opens}`;
+    const input = radio('paint', String(index), index === chosen);
+    input.disabled = !open;
+    label.classList.toggle('locked', !open);
+    label.append(input, swatch, name);
+    label.title = open ? paint.name : `${paint.name}: ${opens}`;
     return label;
   }));
 }
@@ -81,16 +90,17 @@ function link(href: string, text: string): HTMLAnchorElement {
 }
 
 export function createGarageScreen(
-  form: HTMLFormElement, initial: GarageChoice, initialUnits: 'mph' | 'kmh',
+  form: HTMLFormElement, initial: GarageChoice, initialUnits: 'mph' | 'kmh', initialPoints: number,
   on: { choose(choice: GarageChoice): void },
 ): GarageScreen {
   const parts = {
     name: byId(form, 'car-name'), kind: byId(form, 'car-kind'), count: byId(form, 'car-count'),
     cars: byId(form, 'car-list'), figures: byId(form, 'car-figures'), paints: byId(form, 'paint-list'),
-    paintName: byId(form, 'paint-name'), credit: byId(form, 'car-credit'), status: byId(form, 'car-status'),
+    paintName: byId(form, 'paint-name'), paintNote: byId(form, 'paint-note'), credit: byId(form, 'car-credit'), status: byId(form, 'car-status'),
   };
   let choice = initial;
   let units = initialUnits;
+  let points = initialPoints;
   let busy = false;
   const status = (): void => {
     parts.status.textContent = busy ? `Bringing the ${carById(choice.car).spec.name} round…` : '';
@@ -126,10 +136,11 @@ export function createGarageScreen(
     parts.kind.textContent = summary(entry);
     parts.count.textContent = `${index + 1} of ${CARS.length}`;
     if (carChanged) {
-      paintRow(parts.paints, entry, choice.paint);
+      paintRow(parts.paints, entry, choice.paint, points);
       drawCredit(entry);
     }
     parts.paintName.textContent = entry.look.paints[choice.paint]?.name ?? '';
+    parts.paintNote.textContent = entry.look.paints.length > 1 ? pointsLine(points) : '';
     drawFigures(entry);
     status();
   };
@@ -146,7 +157,7 @@ export function createGarageScreen(
     if (id === choice.car) return;
     const radioFor = form.querySelector<HTMLInputElement>(`input[name="car"][value="${id}"]`);
     if (radioFor) radioFor.checked = true;
-    pick({ car: id, paint: paintFor(carById(id), paints.get(id) ?? 0) });
+    pick({ car: id, paint: paintFor(carById(id), paints.get(id) ?? 0, points) });
   };
 
   carRow(parts.cars, choice.car);
@@ -155,7 +166,7 @@ export function createGarageScreen(
     const target = event.target;
     if (!(target instanceof HTMLInputElement)) return;
     if (target.name === 'car') pickCar(target.value as CarId);
-    else if (target.name === 'paint') pick({ ...choice, paint: paintFor(carById(choice.car), Number(target.value)) });
+    else if (target.name === 'paint') pick({ ...choice, paint: paintFor(carById(choice.car), Number(target.value), points) });
   });
   form.addEventListener('submit', (event) => event.preventDefault());
   byId(form, 'car-prev').addEventListener('click', () => pickCar(cycleCar(choice.car, -1)));
@@ -168,6 +179,11 @@ export function createGarageScreen(
       if (next === units) return;
       units = next;
       drawFigures(carById(choice.car));
+    },
+    setPoints(next) {
+      if (next === points) return;
+      points = next;
+      draw(true);
     },
     setBusy(next) {
       busy = next;

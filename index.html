@@ -72,6 +72,7 @@
                 <fieldset class="paints">
                   <legend>Paint <span id="paint-name" class="paint-name"></span></legend>
                   <div id="paint-list" class="paint-list"></div>
+                  <p id="paint-note" class="paint-note"></p>
                 </fieldset>
                 <fieldset data-setting="traffic">
                   <legend>Traffic</legend>
@@ -104,8 +105,9 @@
             </dl>
             <p class="help-note"><strong>Sharp bends.</strong> A yellow plate at the top left names the bend, its safe speed and how far off it is. It turns red when you can no longer brake in time.</p>
             <p class="help-note"><strong>Road strip.</strong> The strip above the distance marker shows the next 600 m: you are the yellow arrow, other traffic white, oncoming grey.</p>
-            <p class="help-note"><strong>Gamepad.</strong> Left stick and triggers drive, A handbrake, bumpers shift, Y camera, X reset, Start pulls over. In menus the d-pad or stick moves, A chooses, B goes back.</p>
+            <p class="help-note"><strong>Gamepad.</strong> Left stick and triggers drive, A handbrake, bumpers shift, Y camera, X reset, B races a rival you stop beside, Start pulls over. In menus the d-pad or stick moves, A chooses, B goes back.</p>
           </details>
+          <details class="help records" id="start-records"><summary>Points and records</summary></details>
         </div>
         <p id="error" role="alert" hidden></p>
       </div>
@@ -119,6 +121,7 @@
           <span class="garage-link-title">Garage</span>
           <span id="garage-summary" class="garage-link-summary"></span>
         </button>
+        <details class="help records" id="pause-records"><summary>Points and records</summary></details>
         <form id="settings">
           <fieldset data-setting="assist">
             <legend>Driving help</legend>
@@ -154,7 +157,7 @@
           <div><dt><kbd>Enter</kbd></dt><dd>Start a race</dd></div>
         </dl>
         <p class="pad-note">A yellow plate at the top left warns of a sharp bend and turns red when it is too late to brake. The strip at the bottom left is the road ahead.</p>
-        <p class="pad-note">Gamepad: left stick and triggers drive, A handbrake, bumpers shift, Y camera, X reset, Start menu. In menus the d-pad moves, A chooses, B goes back.</p>
+        <p class="pad-note">Gamepad: left stick and triggers drive, A handbrake, bumpers shift, Y camera, X reset, B race, Start menu. In menus the d-pad moves, A chooses, B goes back.</p>
         <p class="credits">
           Cars, all from Sketchfab and optimised for the web:
           “Mercedes-AMG GT3 Red Bull Racing” by <a href="https://sketchfab.com/3d-models/mercedes-amg-gt3-red-bull-racing-035f061cb6624effbc483d5f9b5ecaba" target="_blank" rel="noreferrer">VTX</a>, <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noreferrer">CC BY-NC-SA 4.0</a>;

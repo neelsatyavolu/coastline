@@ -14,8 +14,14 @@ import { roadCurvature, roadGrade } from '../src/world/road';
 
 describe('the saved choice', () => {
   it('restores the saved car and paint', () => {
-    const saved = parseProgress(JSON.parse(JSON.stringify({ ...DEFAULT_PROGRESS, car: '765lt', paint: 2 })));
+    const saved = parseProgress(JSON.parse(JSON.stringify({ ...DEFAULT_PROGRESS, points: 5_000, car: '765lt', paint: 2 })));
     expect(initialChoice(saved, '')).toEqual({ car: '765lt', paint: 2 });
+  });
+
+  it('falls back to the first paint while the saved one is still locked', () => {
+    expect(initialChoice(parseProgress({ points: 4_999, car: '765lt', paint: 2 }), '').paint).toBe(0);
+    expect(paintFor(carById('765lt'), 1, 1_999)).toBe(0);
+    expect(paintFor(carById('765lt'), 1, 2_000)).toBe(1);
   });
 
   it('falls back to the GT3 for an unknown or broken saved car', () => {
@@ -28,10 +34,11 @@ describe('the saved choice', () => {
   it('keeps the paint only when the car has it', () => {
     // The GT3 has one livery; the 765LT four paints.
     expect(initialChoice(parseProgress({ car: 'gt3', paint: 3 }), '').paint).toBe(0);
-    expect(paintFor(carById('765lt'), 3)).toBe(3);
-    expect(paintFor(carById('765lt'), 4)).toBe(0);
-    expect(paintFor(carById('765lt'), -1)).toBe(0);
-    expect(paintFor(carById('765lt'), 1.5)).toBe(0);
+    const all = 1e9;
+    expect(paintFor(carById('765lt'), 3, all)).toBe(3);
+    expect(paintFor(carById('765lt'), 4, all)).toBe(0);
+    expect(paintFor(carById('765lt'), -1, all)).toBe(0);
+    expect(paintFor(carById('765lt'), 1.5, all)).toBe(0);
   });
 
   it('lets ?car= pick the car for one visit', () => {

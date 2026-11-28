@@ -1,5 +1,6 @@
 /** Rival races in the running game: the director, its car and gate, contact and the panel. */
 import * as THREE from 'three';
+import { createContactLog } from '../game/events';
 import type { FeatureFactory } from '../game/feature';
 import { collide } from '../traffic/sim/collision';
 import { headroom } from '../traffic/sim/headroom';
@@ -23,6 +24,9 @@ export const createRaceFeature: FeatureFactory = async ({ loader, sky, events })
   /** The last race's finish, left standing while its result is on screen. */
   let finish: number | null = null;
   let crash = 0;
+  /** Bumps into the rival count as crashes, once per contact, as with traffic. */
+  const contacts = createContactLog();
+  let time = 0;
 
   return {
     group,
@@ -33,7 +37,7 @@ export const createRaceFeature: FeatureFactory = async ({ loader, sky, events })
       const reported = director.step({
         dt, s, u, speed: frame.speed, forward: Math.cos(car.heading - roadHeading(s)) > 0,
         selfDriving: frame.selfDriving, busted: frame.happened.some((e) => e.type === 'busted'),
-        around: frame.vehicles(),
+        around: frame.vehicles().filter((v) => v !== director.rival),
       });
       for (const event of reported) events.emit(event);
       if (crash > 0) {
@@ -49,10 +53,14 @@ export const createRaceFeature: FeatureFactory = async ({ loader, sky, events })
       });
       panel.show(panelFor(director, frame.units));
     },
-    collide(car, _dt, spec) {
+    collide(car, dt, spec) {
+      time += dt;
       const rival = director.rival;
       const hit = rival && collide(spec, car, rival);
       if (!hit) return null;
+      if (contacts.touch('rival', hit.closing, time)) {
+        events.emit({ type: 'crash', target: 'traffic', speed: hit.closing, id: rival.id });
+      }
       director.bump(hit.vehicle);
       const impact = hit.closing > 1.2 ? hit.closing : 0;
       crash = Math.max(crash, impact);
@@ -65,6 +73,7 @@ export const createRaceFeature: FeatureFactory = async ({ loader, sky, events })
       const gap = rival.s - s;
       return gap > 0 && gap < AUTOPILOT_ROOM && Math.abs(rival.u - u) < 2.4 ? Math.max(0, rival.v - 1) : null;
     },
+    vehicles: () => (director.rival ? [director.rival] : []),
     headroom: (x, z) => (director.rival ? headroom([director.rival], x, z) : 0),
     mapMarkers() {
       const rival = director.rival;

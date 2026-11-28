@@ -46,6 +46,8 @@ export interface Wear {
   readonly group: THREE.Object3D;
   /** Call after the car model has been placed for this frame. */
   update(frame: WearFrame): void;
+  /** Takes the smoke out of the scene and frees what the car model does not own. */
+  dispose(): void;
 }
 
 /** Call once for a car model, before its shaders are compiled. */
@@ -59,6 +61,12 @@ export function createWear(car: CarModel, entry: CarEntry): Wear {
       bodywork.update(damage);
       smoke.update(smokeFrom(damage), { car: state, originS, dt, cockpit, renderHeight });
       crack.update(cockpit ? crackLevel(damage) : 0);
+    },
+    dispose() {
+      smoke.group.removeFromParent();
+      smoke.group.geometry.dispose();
+      (smoke.group.material as THREE.Material).dispose();
+      crack.dispose();
     },
   };
 }

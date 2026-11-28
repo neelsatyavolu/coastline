@@ -66,7 +66,7 @@ export function createGame(
   let auto = true;
   const wheel = createWheelWatch();
   const damage = createDamageKeeper();
-  const wear = createWear(stage.car, stage.entry);
+  let wear = createWear(stage.car, stage.entry);
   stage.scene.add(wear.group);
   let muted = startMuted;
   let originS = 0;
@@ -115,12 +115,19 @@ export function createGame(
     (entry.look.paints[paint] ?? entry.look.paints[0])?.colour ?? 0xffffff;
 
   // Changing cars: the new model is loaded and its shaders compiled before the old one goes.
+  // The damage shaders patch the model's materials, so its wear is made before they compile.
   const swap = createCarSwap(spec.id, async (entry) => {
     const model = await stage.loadCar(entry, colourOf(entry, chosen.car === entry.spec.id ? chosen.paint : 0));
+    const carWear = createWear(model, entry);
     await renderer.compileAsync(model.root, rig.camera, stage.scene);
-    return model;
-  }, (entry, model) => {
+    return { model, wear: carWear, dispose: () => { carWear.dispose(); model.dispose(); } };
+  }, (entry, { model, wear: carWear }) => {
     stage.setCar(entry, model);
+    wear.dispose();
+    wear = carWear;
+    stage.scene.add(wear.group);
+    // A different car comes without dents, unless a chase is on (no repairs then either).
+    damage.repair();
     if (chosen.car === entry.spec.id) model.setPaint(colourOf(entry, chosen.paint));
     spec = entry.spec;
     rig.setCar(entry);
