@@ -1,6 +1,7 @@
 /** Sparks thrown from wherever the bodywork is being hit or dragged. */
 import * as THREE from 'three';
-import { BARRIER_SEA, roadHeading, toRoadCoords } from '../world/road';
+import { barrierSea } from '../world/lanes';
+import { roadHeading, toRoadCoords } from '../world/road';
 import { landLimit, reachAcross } from './barriers';
 import type { CarSpec } from './catalog/types';
 import type { CarState } from './physics';
@@ -25,7 +26,7 @@ export function contactOffset(
   const road = roadHeading(s);
   const relative = car.heading - road;
   const extent = reachAcross(spec, relative);
-  const side = u + extent > BARRIER_SEA - 0.3 ? 1 : u - extent < landLimit(s) + 0.3 ? -1 : 0;
+  const side = u + extent > barrierSea(s) - 0.3 ? 1 : u - extent < landLimit(s) + 0.3 ? -1 : 0;
   if (side !== 0) {
     out.x = Math.cos(road) * side * spec.halfWidth;
     out.z = Math.sin(road) * side * spec.halfWidth;

@@ -2,7 +2,8 @@
 import { lerp } from '../../core/math';
 import { noise2, randomStream } from '../../core/noise';
 import { CHUNK_LENGTH, type Lod } from '../chunkTypes';
-import { lateralX, roadY, toRoadCoords } from '../road';
+import { sceneCoords, sceneX } from '../lanes';
+import { roadY } from '../road';
 import { createMeshGround, meshJut, shoreline } from '../terrainMesh';
 import {
   BRIDGE_SPACING, SHOULDER, bridgeInCell, canyonFactor, coastShape, cutHeight, terrainHeight,
@@ -51,7 +52,7 @@ function stand(ground: Ground, spec: Spec): RockInstance {
   return rockInstance({
     model: spec.model,
     // The cliff mesh is pushed sideways, so a rock on its face has to follow.
-    base: [lateralX(spec.s, spec.u) + meshJut(spec.s, spec.u), y - spec.height * spec.sink, -spec.s],
+    base: [sceneX(spec.s, spec.u) + meshJut(spec.s, spec.u), y - spec.height * spec.sink, -spec.s],
     // The lean comes from the tint so that placement stays one random draw per fact.
     axes: spec.tumble
       ? tumbleAxes(spec.yaw, Math.sin(spec.tint * 91) * spec.tumble, Math.cos(spec.tint * 57) * spec.tumble)
@@ -195,13 +196,13 @@ function stackTalus(index: number, ground: Ground): RockInstance[] {
     .filter((part) => part.shape === 'stack')
     .flatMap((part) => {
       const random = randomStream(part.seed * 7919 + 3);
-      const x = lateralX(form.s, form.u) + part.dx;
+      const x = sceneX(form.s, form.u) + part.dx;
       const z = -(form.s - part.dz);
       return Array.from({ length: 6 }, (_, i): RockInstance => {
         const bearing = i * 1.15 + random() * 0.9;
         const away = part.radius * lerp(1.45, 2.3, random()) + 0.6;
         const width = part.radius * lerp(0.35, 0.85, Math.pow(random(), 1.4)) + 0.7;
-        const { s, u } = toRoadCoords(x + Math.cos(bearing) * away, z + Math.sin(bearing) * away);
+        const { s, u } = sceneCoords(x + Math.cos(bearing) * away, z + Math.sin(bearing) * away);
         return stand(ground, {
           model: i % 3 ? 'boulder' : 'stack', s, u, width, depth: width * lerp(0.7, 1.15, random()),
           height: width * lerp(0.45, 1.05, random()), sink: 0.34, y: -0.1, tumble: 0.55,

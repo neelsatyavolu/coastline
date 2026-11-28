@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { smoothstep } from '../../core/math';
 import { noise1 } from '../../core/noise';
-import { lateralX } from '../road';
+import { sceneX } from '../lanes';
 import { shoreline } from '../terrainMesh';
 import { SHOULDER, canyonFactor } from '../terrain';
 import { rockEdge, rocksAround, type Rock } from './rocks';
@@ -27,7 +27,7 @@ const lineCache = new Map<number, number>();
 
 /** World X of the waterline at distance `s`. */
 export function waterlineX(s: number): number {
-  return lateralX(s, SHOULDER + shoreline(s));
+  return sceneX(s, SHOULDER + shoreline(s));
 }
 
 function rowLine(k: number): number {

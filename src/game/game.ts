@@ -7,9 +7,10 @@ import { createInput, type Action } from '../core/input';
 import { savePreferences, staysMuted, type Preferences } from '../core/settings';
 import { createPost } from '../render/post';
 import { PROFILES, basePixelRatio, createGovernor } from '../render/quality';
+import { createBendCallout } from '../ui/bendCallout';
 import { createHud, element, speedIn } from '../ui/hud';
 import type { Menu } from '../ui/menu';
-import { toRoadCoords } from '../world/road';
+import { roadHeading, toRoadCoords } from '../world/road';
 import { cutHeight, onBridge } from '../world/terrain';
 import { sunVisibility } from '../world/sunShadow';
 import { createSimulation } from './simulation';
@@ -30,6 +31,7 @@ export function createGame(
   setFarAhead: (value: number) => void, startMuted = false,
 ): Game {
   const hud = createHud();
+  const bendCallout = createBendCallout(element('hud'));
   const post = createPost(renderer);
   const rig = createCameraRig(innerWidth / innerHeight);
   const simulation = createSimulation(60, stage.features);
@@ -219,6 +221,9 @@ export function createGame(
       speed, distance: phase === 'title' ? 0 : simulation.distance - setOff, gear, revs, units: preferences.units,
       flag: auto ? 'Self-driving' : preferences.assist === 'off' ? 'Help off' : '',
     });
+
+    // Sharp bend warnings are for traffic going up the road.
+    bendCallout.update(s, speed, Math.cos(car.heading - roadHeading(s)) > 0, preferences.units);
 
     // Nothing but the picture while the director has the camera and the wheel.
     hud.quiet = auto && rig.view === 'cinema';

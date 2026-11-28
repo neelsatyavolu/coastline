@@ -65,6 +65,11 @@ function symbol(c: CanvasRenderingContext2D, warning: Warning): void {
     const m = warning === 'reverseRight' ? 1 : -1;
     const x = (v: number): number => 128 + m * v;
     arrow(c, [[x(-20), 194], [x(-20), 164], [x(24), 126], [x(24), 108], [x(-6), 82], [x(-6), 68]], 27);
+  } else if (warning === 'windingRight' || warning === 'windingLeft') {
+    // A winding road of three turns, as on a W1-5 sign, first turning the way the road does.
+    const m = warning === 'windingRight' ? 1 : -1;
+    const x = (v: number): number => 128 + m * v;
+    arrow(c, [[x(-20), 196], [x(-20), 178], [x(24), 152], [x(24), 134], [x(-24), 110], [x(-24), 92], [x(12), 74], [x(12), 64]], 26);
   } else if (warning === 'deer') {
     c.fillStyle = BLACK;
     c.beginPath();
@@ -114,6 +119,7 @@ export function faceKey(face: Face): string {
   switch (face.kind) {
     case 'limit': return `limit${face.mph}`;
     case 'advisory': return `advisory${face.mph}`;
+    case 'distance': return `distance${face.feet}`;
     case 'warning': return face.warning;
     case 'chevron': return face.right ? 'chevronRight' : 'chevronLeft';
     case 'place': return `place-${face.place}-${face.variant}`;
@@ -153,7 +159,7 @@ function entries(): Entry[] {
     words(c, `${name} Creek`, w / 2, 82, 84, w - 52, WHITE);
     words(c, 'Bridge', w / 2, 160, 62, w - 52, WHITE);
   })));
-  for (const warning of ['curveLeft', 'curveRight', 'reverseLeft', 'reverseRight', 'deer', 'rocks'] as const) {
+  for (const warning of ['curveLeft', 'curveRight', 'reverseLeft', 'reverseRight', 'windingLeft', 'windingRight', 'deer', 'rocks'] as const) {
     add(warning, [256, 256], [1.2, 1.2], diamond(warning));
   }
   for (let mph = 35; mph <= 55; mph += 5) {
@@ -171,6 +177,10 @@ function entries(): Entry[] {
       words(c, 'MPH', w / 2, 144, 50, w - 40, BLACK);
     });
   }
+  add('distance800', [256, 128], [0.9, 0.45], (c, w, h) => {
+    plate(c, w, h, YELLOW, BLACK);
+    words(c, '800 FT', w / 2, h / 2 + 4, 84, w - 40, BLACK);
+  });
   for (const right of [true, false]) {
     add(right ? 'chevronRight' : 'chevronLeft', [192, 256], [0.6, 0.8], (c, w, h) => {
       plate(c, w, h, YELLOW, BLACK);

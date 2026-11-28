@@ -3,7 +3,8 @@ import { hash } from '../core/noise';
 import { CHUNK_LENGTH, type Lod, type MeshData } from './chunkTypes';
 import { WALL_PIER_REACH, railedAt, stoneWallAt, wallCovers } from './landmarks/roadside/schedule';
 import { MeshBuilder, type Vec3 } from './meshBuilder';
-import { lateralX, roadSurfaceOffset, roadY } from './road';
+import { sceneX } from './lanes';
+import { roadSurfaceOffset, roadY } from './road';
 import { BRIDGE_DEPTH, bridgeInCell, cutHeight, onBridge, terrainHeight, type Bridge } from './terrain';
 
 export const STEEL_RAIL_U = 6.95;
@@ -11,7 +12,7 @@ export const TIMBER_RAIL_U = -7.9;
 
 /** A point in chunk-local space at distance `s`, offset `u`, `lift` above the road. */
 function at(s0: number, s: number, u: number, lift: number): Vec3 {
-  return [lateralX(s, u), roadY(s) + roadSurfaceOffset(s, u) + lift, -(s - s0)];
+  return [sceneX(s, u), roadY(s) + roadSurfaceOffset(s, u) + lift, -(s - s0)];
 }
 
 /** How far below the road surface a post must start to stand on the ground. */

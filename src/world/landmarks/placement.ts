@@ -1,7 +1,8 @@
 /** Where a site's model stands and which way it faces. Pure functions. */
 import { smoothstep } from '../../core/math';
 import { hash } from '../../core/noise';
-import { lateralX, roadHeading } from '../road';
+import { sceneX } from '../lanes';
+import { roadHeading } from '../road';
 import type { Site } from '../sites';
 import { cutHeight, siteGround } from '../terrain';
 
@@ -30,7 +31,7 @@ export interface Stance {
 export function stanceOf(site: Site): Stance {
   const facesSea = site.kind === 'house';
   const quarter = facesSea || site.u < 0 ? Math.PI / 2 : -Math.PI / 2;
-  return { x: lateralX(site.s, site.u), y: siteGround(site), z: -site.s, yaw: quarter - roadHeading(site.s) };
+  return { x: sceneX(site.s, site.u), y: siteGround(site), z: -site.s, yaw: quarter - roadHeading(site.s) };
 }
 
 /** World position of a point given in a model's own frame. */

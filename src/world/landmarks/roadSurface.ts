@@ -82,21 +82,32 @@ if (closeEnough && roadHash(vec2(skidKey, 17.0)) < 0.34) {
 }
 
 // Milled rumble strips outside each edge line.
-float strip = stripe(abs(across), 4.2, 0.14) * uRoadFinery;
+float strip = stripe(edge, 4.2, 0.14) * uRoadFinery;
 float groove = fract(along / 0.32);
 float readable = 1.0 - smoothstep(0.07, 0.2, fwidth(along));
 float cut = smoothstep(0.08, 0.2, groove) * (1.0 - smoothstep(0.56, 0.68, groove));
 asphalt *= 1.0 - strip * mix(0.16, cut * 0.45, readable);
 rumbleSlope = strip * readable * sin(clamp((groove - 0.08) / 0.6, 0.0, 1.0) * 6.2832) * 0.55;
+
+// Bands of five grooves milled across the lane 140, 100 and 60 m before a sharp bend.
+if (bendAhead > 55.0 && bendAhead < 145.0 && edge < 3.75 && abs(across) > 0.32) {
+  float band = bendAhead - (60.0 + 40.0 * clamp(floor((bendAhead - 40.0) / 40.0), 0.0, 2.0));
+  if (abs(band) < 2.25) {
+    float ridge = fract((band + 2.25) / 0.9);
+    float milled = smoothstep(0.08, 0.16, ridge) * (1.0 - smoothstep(0.5, 0.58, ridge)) * uRoadFinery;
+    asphalt *= 1.0 - milled * mix(0.2, 0.42, readable);
+    rumbleSlope += milled * readable * sin(clamp((ridge - 0.08) / 0.5, 0.0, 1.0) * 6.2832) * 0.5;
+  }
+}
 `;
 
 /** Runs after the shoulder dust; scatters stones over the edges. */
 export const ROAD_SURFACE_GRIT = /* glsl */ `
-if (uRoadFinery > 0.5 && abs(across) > 4.35) {
+if (uRoadFinery > 0.5 && edge > 4.35) {
   vec2 spot = vec2(across, along) / 0.055;
   vec2 cell = floor(spot);
   float roll = roadHash(mod(cell, vec2(1024.0, 9309.0)));
-  float crowd = smoothstep(4.35, 5.5, abs(across) + (near.b - 0.5) * 1.5);
+  float crowd = smoothstep(4.35, 5.5, edge + (near.b - 0.5) * 1.5);
   vec2 off = fract(spot) - 0.5 - (vec2(roadHash(cell + 7.0), roadHash(cell + 13.0)) - 0.5) * 0.4;
   float stone = step(1.0 - 0.3 * crowd, roll) * (1.0 - smoothstep(0.18, 0.36, length(off)));
   stone *= 1.0 - smoothstep(0.02, 0.06, fwidth(across));

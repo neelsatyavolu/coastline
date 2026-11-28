@@ -45,6 +45,30 @@ describe('catalog', () => {
     }
   });
 
+  describe.each(CARS.map((car) => [car.spec.id, car.spec] as const))('%s', (_id, spec) => {
+    const rising = (list: readonly number[]): boolean => list.every((v, i) => i === 0 || v > list[i - 1]!);
+
+    it('has forward gears in falling order', () => {
+      expect(spec.gears.length).toBeGreaterThan(0);
+      expect(rising(spec.gears.map((ratio) => -ratio))).toBe(true);
+      expect(spec.gears[spec.gears.length - 1]).toBeGreaterThan(0);
+    });
+
+    it('has a torque curve in rising order of engine speed', () => {
+      expect(spec.torque.length).toBeGreaterThan(1);
+      expect(rising(spec.torque.map(([rpm]) => rpm))).toBe(true);
+    });
+
+    it('idles at or below its launch speed, short of the redline', () => {
+      expect(spec.idleRpm).toBeLessThanOrEqual(spec.launchRpm);
+      expect(spec.launchRpm).toBeLessThan(spec.redlineRpm);
+    });
+
+    it('can reach its top speed in top gear without passing the redline', () => {
+      expect(wheelRpm(spec, spec.topSpeed, spec.gears.length)).toBeLessThanOrEqual(spec.redlineRpm);
+    });
+  });
+
   it('reads torque from the car it is given', () => {
     expect(engineTorque(gt3, 5000)).toBe(655);
     expect(engineTorque(gt3, -100)).toBe(330);
@@ -107,8 +131,8 @@ describe('a very fast car', () => {
       { spec: limited, assist: 'full', transmission: 'auto' }, (car) => {
         fastest = Math.max(fastest, speedOf(car));
       });
-    expect(fastest).toBeGreaterThan(38.5);
-    expect(fastest).toBeLessThan(40.2);
+    expect(fastest).toBeGreaterThan(39.5);
+    expect(fastest).toBeLessThan(40.5);
   });
 });
 
@@ -215,6 +239,23 @@ describe('every system reads the car it is given', () => {
     const simulation = createSimulation(100);
     simulation.advance(0.001, NO_CONTROLS, { ...full, spec: { ...gt3, idleRpm: 900 } }, false);
     expect(simulation.view.drivetrain.rpm).toBe(900);
+  });
+
+  it('idling still as soon as the car is put back on the road', () => {
+    const simulation = createSimulation(100);
+    simulation.advance(0.05, NO_CONTROLS, { ...full, spec: { ...gt3, idleRpm: 900 } }, false);
+    simulation.reset(300);
+    expect(simulation.view.drivetrain.rpm).toBe(900);
+  });
+
+  it('idling in the frame that recovers a stuck car', () => {
+    const simulation = createSimulation(100, [{ autopilotLimit: () => 0 }]);
+    let recovered = false;
+    for (let t = 0; t < 40 && !recovered; t += 0.05) {
+      recovered = simulation.advance(0.05, NO_CONTROLS, full, true).recovered === true;
+    }
+    expect(recovered).toBe(true);
+    expect(simulation.view.drivetrain.rpm).toBe(gt3.idleRpm);
   });
 
   it('through the simulation, self-driving included', () => {

@@ -1,6 +1,7 @@
 /** Bakes how much direct sun reaches a point, by marching over the heightfield. */
 import { clamp01 } from '../core/math';
 import { roadSlopeX, roadX } from './road';
+import { narrow } from './lanes';
 import { terrainHeight } from './terrain';
 
 export type SunDirection = readonly [number, number, number];
@@ -14,7 +15,7 @@ export function sunVisibility(x: number, y: number, z: number, sun: SunDirection
     const px = x + sun[0] * step;
     const py = y + 0.35 + sun[1] * step;
     const s = -(z + sun[2] * step);
-    const u = (px - roadX(s)) / Math.hypot(1, roadSlopeX(s));
+    const u = narrow(s, (px - roadX(s)) / Math.hypot(1, roadSlopeX(s)));
     const clearance = py - terrainHeight(s, u);
     // A soft penumbra that widens with distance from the occluder.
     visibility = Math.min(visibility, clamp01(clearance / (0.35 + step * 0.035) + 0.5));

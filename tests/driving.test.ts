@@ -3,6 +3,7 @@ import { initialDrivetrain, stepDrivetrain, wheelRpm } from '../src/car/drivetra
 import { GT3 } from '../src/car/catalog/gt3';
 import { NO_CONTROLS, spawn, speedOf, stepCar, type CarState, type Controls, type Settings } from '../src/car/physics';
 import { createSimulation } from '../src/game/simulation';
+import { barrierSea } from '../src/world/lanes';
 import { BARRIER_SEA, roadHeading, toRoadCoords } from '../src/world/road';
 import { wrapAngle } from '../src/core/math';
 
@@ -103,7 +104,7 @@ describe('handbrake with help on', () => {
 describe('leaning on a barrier', () => {
   it('keeps gathering speed from rest with throttle and steering into the rail', () => {
     for (const s of [2400, 3140]) {
-      const start = spawn(s, BARRIER_SEA - 1.05);
+      const start = spawn(s, barrierSea(s) - 1.05);
       const car = run(start, 3, () => ({ steer: 1, throttle: 1 }));
       expect(speedOf(car), `s=${s}`).toBeGreaterThan(8);
     }

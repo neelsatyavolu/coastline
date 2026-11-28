@@ -1,6 +1,7 @@
 /** Keeps the car between the guardrails, scrubbing speed on contact. */
 import { clamp, wrapAngle } from '../core/math';
-import { BARRIER_LAND, BARRIER_SEA, roadHeading, toRoadCoords } from '../world/road';
+import { barrierLand, barrierSea } from '../world/lanes';
+import { roadHeading, toRoadCoords } from '../world/road';
 import { cutHeight } from '../world/terrain';
 import type { CarSpec } from './catalog/types';
 
@@ -32,7 +33,7 @@ export interface BarrierResult {
 }
 
 /** Inland limit: the rail on open ground, or a little further at a rock cut. */
-export const landLimit = (s: number): number => BARRIER_LAND - clamp((cutHeight(s) - 2) / 3, 0, 1) * 0.9;
+export const landLimit = (s: number): number => barrierLand(s) - clamp((cutHeight(s) - 2) / 3, 0, 1) * 0.9;
 
 /** How far the car reaches across the road at `relative` radians to it. */
 export const reachAcross = (spec: CarSpec, relative: number): number =>
@@ -43,7 +44,7 @@ export function leaningOn(spec: CarSpec, x: number, z: number, heading: number):
   const { s, u } = toRoadCoords(x, z);
   const relative = wrapAngle(heading - roadHeading(s));
   const extent = reachAcross(spec, relative);
-  const side = u + extent > BARRIER_SEA - LEAN_MARGIN ? 1 : u - extent < landLimit(s) + LEAN_MARGIN ? -1 : 0;
+  const side = u + extent > barrierSea(s) - LEAN_MARGIN ? 1 : u - extent < landLimit(s) + LEAN_MARGIN ? -1 : 0;
   // Only when running along it: nose-on, either lock may be the way out.
   if (side === 0 || Math.abs(Math.sin(relative)) > 0.5) return 0;
   return Math.abs(relative) > Math.PI / 2 ? (-side as -1 | 1) : side;
@@ -54,7 +55,7 @@ export function collideWithBarriers(spec: CarSpec, pose: Pose): BarrierResult {
   const road = roadHeading(s);
   const relative = wrapAngle(pose.heading - road);
   const extent = reachAcross(spec, relative);
-  const over = u + extent - BARRIER_SEA;
+  const over = u + extent - barrierSea(s);
   const under = landLimit(s) - (u - extent);
   if (over <= 0 && under <= 0) return { pose, impact: 0, scrape: 0 };
 

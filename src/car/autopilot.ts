@@ -1,8 +1,13 @@
 /** Drives the lane by itself, for sightseeing (and for repeatable test runs). */
 import { clamp, wrapAngle } from '../core/math';
+import { bendNear, safeSpeed } from '../world/bends';
 import { LANE_CENTRE, lateralX, roadCurvature, roadHeading, toRoadCoords } from '../world/road';
 import type { CarSpec } from './catalog/types';
 import { speedOf, steeringLimit, type CarState, type Controls } from './physics';
+
+/** How near a sharp bend must be before the wider look ahead, and the braking it plans on (m, m/s²). */
+const BEND_LOOKOUT = 700;
+const BEND_BRAKING = 3;
 
 export function autopilot(spec: CarSpec, car: CarState, cruise = 31): Controls {
   const speed = speedOf(car);
@@ -22,6 +27,8 @@ export function autopilot(spec: CarSpec, car: CarState, cruise = 31): Controls {
     const safe = Math.sqrt(9.5 / Math.max(bend, 0.0004) + ahead * 6);
     limit = Math.min(limit, safe);
   }
+  // A sharp bend can need braking from further away than that.
+  if (bendNear(s, BEND_LOOKOUT)) limit = Math.min(limit, safeSpeed(s, 1, BEND_BRAKING));
   const lost = Math.abs(wrapAngle(car.heading - roadHeading(s))) > 1.4;
   const gap = (lost ? 8 : limit) - speed;
   return {

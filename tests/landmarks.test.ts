@@ -16,6 +16,7 @@ import { S } from '../src/world/landmarks/surfaces';
 import { BARRIER_LAND, BARRIER_SEA, roadCurvature, toRoadCoords } from '../src/world/road';
 import { siteInCell } from '../src/world/sites';
 import { onBridge } from '../src/world/terrain';
+import { bendsBetween } from '../src/world/bends';
 
 const SUN = [0.76, 0.22, -0.61] as const;
 const atlas: SignAtlas = {
@@ -58,8 +59,34 @@ describe('road signs', () => {
     for (const warning of warnings) {
       // The sign stands 75 m before the point where the bend begins.
       const start = warning.s + 75;
+      const sharp = bendsBetween(start - 1, start + 1)[0];
+      if (sharp) {
+        expect(sharp.entry > 0).toBe(warning.right);
+        continue;
+      }
       expect(curveStartsAt(start)).toBe(true);
       expect(roadCurvature(start) > 0).toBe(warning.right);
+    }
+  });
+
+  it('announce every sharp bend: sign and plate at 250 m, curve and speed at 75 m, chevrons through it', () => {
+    const sharp = bendsBetween(0, 20_000);
+    expect(sharp.length).toBeGreaterThan(4);
+    const at = (s: number, kind: string): typeof signs => signs.filter((g) => Math.abs(g.s - s) < 0.01 && g.face.kind === kind);
+    for (const bend of sharp) {
+      const ahead = at(bend.start - 250, 'warning');
+      expect(ahead.some((g) => g.face.kind === 'warning' && g.face.warning === (bend.entry > 0 ? 'windingRight' : 'windingLeft'))).toBe(true);
+      expect(at(bend.start - 250, 'distance')).toHaveLength(1);
+      const near = at(bend.start - 75, 'warning');
+      expect(near.some((g) => g.face.kind === 'warning' && g.face.warning === (bend.entry > 0 ? 'reverseRight' : 'reverseLeft'))).toBe(true);
+      const advisory = at(bend.start - 75, 'advisory')[0];
+      expect(advisory?.face.kind === 'advisory' && advisory.face.mph).toBe(bend.mph);
+      const chevrons = signs.filter((g) => g.face.kind === 'chevron' && g.s > bend.start && g.s < bend.end);
+      expect(chevrons.length).toBeGreaterThanOrEqual(6);
+      // No ordinary curve warning doubles up on the approach.
+      const extra = signs.filter((g) => g.face.kind === 'warning' && !g.urgent && /^(curve|reverse)/.test(g.face.warning)
+        && g.s > bend.start - 300 && g.s < bend.end);
+      expect(extra).toHaveLength(0);
     }
   });
 

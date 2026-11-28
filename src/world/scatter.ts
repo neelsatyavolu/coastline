@@ -2,7 +2,8 @@
 import { randomStream } from '../core/noise';
 import { CHUNK_LENGTH, type Lod, type ScatterKind } from './chunkTypes';
 import { POLE_U, polesBetween } from './landmarks/roadside/schedule';
-import { lateralX, roadHeading, roadY } from './road';
+import { sceneX } from './lanes';
+import { roadHeading, roadY } from './road';
 import { sunVisibility, type SunDirection } from './sunShadow';
 import { createMeshGround } from './terrainMesh';
 import { cachedSun } from './flora/light';
@@ -59,7 +60,7 @@ export function buildScatter(index: number, lod: Lod, sun: SunDirection): Partia
   const encode = (kind: ScatterKind, placements: readonly Placement[], random: () => number): void => {
     if (placements.length === 0) return;
     const values = placements.flatMap((p) => {
-      const x = lateralX(p.s, p.u);
+      const x = sceneX(p.s, p.u);
       const ground = meshGround(p.s, p.u);
       const y = kind === 'reflector' ? roadY(p.s) - 0.12 : ground;
       // Small plants are numerous, so they share sun samples between neighbours.

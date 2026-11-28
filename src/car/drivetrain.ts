@@ -54,10 +54,12 @@ export interface DrivetrainStep {
 /** Throttle below which the driver has lifted, and above which they want everything. */
 const LIFTED = 0.15;
 const KICKDOWN = 0.9;
-/** A kickdown lands in the lowest gear that stays this far under the redline, in rpm. */
-const KICKDOWN_MARGIN = 700;
-/** Speed in m/s over which the limiter fades the power out below the top speed. */
-const LIMITER_FADE = 1;
+/** An automatic change down must land at least this far under the redline, in rpm, */
+const REDLINE_MARGIN = 700;
+/** and this far under the next change up, so that the box cannot hunt. */
+const SHIFT_GAP = 300;
+/** Speed in m/s past the top speed over which the limiter takes all the power away. */
+const LIMITER_FADE = 0.5;
 
 function chooseGear(
   spec: CarSpec, d: Drivetrain, demand: DriverDemand, speed: number, wheelSpeed: number,
@@ -78,15 +80,20 @@ function chooseGear(
   if (d.gear < spec.gears.length && rpm > upAt && !spinning && demand.brake < 0.1 && speed > 3) {
     return { gear: d.gear + 1, shift: 'up' };
   }
+  const redlineCap = spec.redlineRpm - REDLINE_MARGIN;
+  // Engine speed a change down has to stay under while the box is free to change up.
+  const downCap = Math.min(redlineCap, upAt - SHIFT_GAP);
   if (demand.throttle > KICKDOWN && demand.brake < 0.1) {
     let low = d.gear;
-    while (low > 1 && wheelRpm(spec, wheelSpeed, low - 1) < spec.redlineRpm - KICKDOWN_MARGIN) low--;
+    while (low > 1 && wheelRpm(spec, wheelSpeed, low - 1) < downCap) low--;
     // Pulling through the gears never triggers this: the gear just left would be too high.
     if (low < d.gear) return { gear: low, shift: 'down' };
   }
-  const downAt = demand.brake > 0.1 ? 5200 : lerp(2800, 4700, demand.throttle);
+  // Under braking there is no change up to run into.
+  const braking = demand.brake > 0.1;
+  const downAt = braking ? 5200 : lerp(2800, 4700, demand.throttle);
   if (d.gear > 1 && rpm < downAt && !redlineIn(d.gear - 1)
-    && wheelRpm(spec, wheelSpeed, d.gear - 1) < spec.redlineRpm - 700) {
+    && wheelRpm(spec, wheelSpeed, d.gear - 1) < (braking ? redlineCap : downCap)) {
     return { gear: d.gear - 1, shift: 'down' };
   }
   return keep;
@@ -125,7 +132,7 @@ export function stepDrivetrain(
 
   const cut = shifting > 0 || limiter > 0;
   const drag = throttle < 0.05 && Math.abs(forwardSpeed) > 1 ? -0.16 * (rpm / spec.redlineRpm) : 0;
-  const governed = clamp((spec.topSpeed - forwardSpeed) / LIMITER_FADE, 0, 1);
+  const governed = clamp(1 - (forwardSpeed - spec.topSpeed) / LIMITER_FADE, 0, 1);
   const torque = cut ? 0 : engineTorque(spec, rpm) * (throttle * governed + drag);
   const direction = reversing ? -1 : 1;
   const reverseCap = reversing && forwardSpeed < -9 ? 0 : 1;
