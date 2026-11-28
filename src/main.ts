@@ -8,6 +8,12 @@ import { createMenu } from './ui/menu';
 import './ui/styles.css';
 
 async function boot(): Promise<void> {
+  // `?lab=cars&car=<id>` opens the car lab instead of the game (src/car/lab.ts).
+  if (new URLSearchParams(location.search).get('lab') === 'cars') {
+    const { runCarLab } = await import('./car/lab');
+    await runCarLab(element<HTMLCanvasElement>('view'));
+    return;
+  }
   const preferences = loadPreferences();
   // `?mute` starts a session muted without touching the saved volume (used by automated checks).
   const startMuted = new URLSearchParams(location.search).has('mute');

@@ -16,7 +16,11 @@ export interface DashScreen {
 
 const SIZE = 512;
 
-export function createDashScreen(): DashScreen {
+/** Engine speed in thousands of rpm, to one decimal: `revs` is 0..1 of the redline. */
+export const rpmLabel = (revs: number, redlineRpm: number): string =>
+  String(Math.round((revs * redlineRpm) / 100) / 10);
+
+export function createDashScreen(redlineRpm: number): DashScreen {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = SIZE;
   const context = canvas.getContext('2d')!;
@@ -48,7 +52,7 @@ export function createDashScreen(): DashScreen {
       context.fillText(gear, SIZE / 2, 268);
       context.font = '600 66px "Barlow Semi Condensed", sans-serif';
       context.fillText(String(speed), 106, 262);
-      context.fillText(String(Math.round(revs * 75) / 10), 406, 262);
+      context.fillText(rpmLabel(revs, redlineRpm), 406, 262);
       context.fillStyle = '#8fa4ac';
       context.font = '500 28px "Barlow Semi Condensed", sans-serif';
       context.fillText(unit, 106, 316);

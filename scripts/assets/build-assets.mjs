@@ -122,4 +122,4 @@ console.log(`Done. Then:
   node scripts/assets/vegetation.mjs
   blender -b -P scripts/assets/render-foliage.py
   node scripts/assets/pack-foliage.mjs
-  node scripts/assets/optimize-car.mjs   (after saving the car to assets-raw/car/amg-gt3.glb)`);
+  node scripts/assets/optimize-car.mjs <id>   (per car in scripts/assets/cars/, model in assets-raw/cars/)`);

@@ -16,6 +16,8 @@ export interface CarSpec {
   readonly cgHeight: number;
   readonly halfWidth: number;
   readonly halfLength: number;
+  /** Distance between the left and right hub centres. */
+  readonly track: number;
   readonly wheelRadius: number;
 
   readonly grip: number;
@@ -46,9 +48,52 @@ export interface CarSpec {
   readonly topSpeed: number;
 }
 
+/** A camera fixed to the car, in the car's frame: +X right, +Y up, -Z forward. */
+export interface Mounted {
+  readonly eye: readonly [number, number, number];
+  readonly aim: readonly [number, number, number];
+  readonly fov: number;
+}
+
+/**
+ * How a source material is drawn. `trim` keeps the material as authored;
+ * `hidden` is not drawn. Lamps, mirrors and the dash screen are chosen by
+ * node group in the asset, not by material.
+ */
+export type MaterialRole = 'paint' | 'glass' | 'tyre' | 'metal' | 'cabin' | 'lamp' | 'trim' | 'hidden';
+
+export interface MaterialTune {
+  /** sRGB hex. */
+  readonly color?: number;
+  readonly opacity?: number;
+  readonly metalness?: number;
+  readonly roughness?: number;
+  readonly envMapIntensity?: number;
+  /** Drop the base colour map. */
+  readonly noMap?: boolean;
+}
+
+export interface MaterialRule {
+  /** Tested against the material name; the first rule that matches wins. */
+  readonly match: RegExp;
+  readonly role: MaterialRole;
+  /** Casts a shadow. Defaults: paint, tyre, metal and trim do; the rest do not. */
+  readonly shadow?: boolean;
+  readonly tune?: MaterialTune;
+}
+
 export interface CarLook {
-  /** Path of the model under the public assets. */
+  /** Path of the model under the public assets, e.g. `models/cars/gt3.glb`. */
   readonly model: string;
+  /** The first is the default. A textured livery multiplies by the colour, so use white to keep it. */
+  readonly paints: ReadonlyArray<{ readonly name: string; readonly colour: number }>;
+  /** Unmatched materials are `trim`. */
+  readonly materials: ReadonlyArray<MaterialRule>;
+  readonly mounts: Readonly<Record<'cockpit' | 'hood' | 'bumper' | 'wheel', Mounted>>;
+  /** Chase camera: metres behind and above the car. The wide chase scales from these. */
+  readonly chase: { readonly distance: number; readonly height: number };
+  /** Copied from the source model's `asset.extras`; `licence` must match its `license` exactly. */
+  readonly credit: { readonly title: string; readonly author: string; readonly url: string; readonly licence: string };
 }
 
 export interface CarEntry {
