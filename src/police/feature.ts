@@ -14,6 +14,7 @@ import { speedOf } from '../car/physics';
 import type { GameEvent } from '../game/events';
 import type { Feature, FeatureFactory, FrameContext } from '../game/feature';
 import { STEP } from '../game/simulation';
+import { warmUp } from '../render/warm';
 import { element } from '../ui/hud';
 import { createRandom } from '../traffic/sim/spawn';
 import { playerOn } from '../traffic/sim/traffic';
@@ -51,6 +52,9 @@ export type PoliceFeature = Feature & { readonly police: PoliceView };
 
 /** Speed the self-driving car threads a roadblock at, m/s: well above the 3 m/s at which it can be pinned. */
 const THREAD_SPEED = 13;
+
+/** Seconds after the coast first shows at which the police models load and compile, ahead of any chase. */
+const EARLY_PREPARE = 2;
 
 /** The police feature among `features`, if there is one. */
 export const findPolice = (features: readonly Feature[]): PoliceView | null =>
@@ -103,7 +107,16 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
     return !(mirror && rearFrustum.intersectsSphere(sphere));
   };
 
-  const prepare = (): void => render.prepare(group.parent);
+  let warmed = false;
+  const prepare = (): void => {
+    render.prepare(group.parent);
+    // The helicopter, its beam and the spike strips need no download, only their shaders.
+    if (warmed || !renderer || !(group.parent instanceof THREE.Scene)) return;
+    warmed = true;
+    const parts = new THREE.Group();
+    parts.add(heliRender.group.clone(true), spikeRender.group.clone(true));
+    void warmUp(renderer, parts, group.parent).catch((error: unknown) => console.warn('Helicopter shaders compile on first sight instead.', error));
+  };
 
   const setWanted = (level: number): void => {
     const was = pursuit.level;
@@ -210,6 +223,10 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
       padSkip(frame.dt > 0);
       quarry = playerOn(frame.car);
       flat = frame.car.flat ?? 0;
+      // Soon after the coast appears, while the start screen is up, the police get
+      // ready in the background: uploading their textures stalls a few frames,
+      // which would show mid-drive or as a chase begins.
+      if (!warmed && time > EARLY_PREPARE) prepare();
       if (forced !== null && !frame.selfDriving) {
         setWanted(forced);
         forced = null;
