@@ -88,6 +88,17 @@ float readable = 1.0 - smoothstep(0.07, 0.2, fwidth(along));
 float cut = smoothstep(0.08, 0.2, groove) * (1.0 - smoothstep(0.56, 0.68, groove));
 asphalt *= 1.0 - strip * mix(0.16, cut * 0.45, readable);
 rumbleSlope = strip * readable * sin(clamp((groove - 0.08) / 0.6, 0.0, 1.0) * 6.2832) * 0.55;
+
+// Bands of five grooves milled across the lane 140, 100 and 60 m before a sharp bend.
+if (bendAhead > 55.0 && bendAhead < 145.0 && edge < 3.75 && abs(across) > 0.32) {
+  float band = bendAhead - (60.0 + 40.0 * clamp(floor((bendAhead - 40.0) / 40.0), 0.0, 2.0));
+  if (abs(band) < 2.25) {
+    float ridge = fract((band + 2.25) / 0.9);
+    float milled = smoothstep(0.08, 0.16, ridge) * (1.0 - smoothstep(0.5, 0.58, ridge)) * uRoadFinery;
+    asphalt *= 1.0 - milled * mix(0.2, 0.42, readable);
+    rumbleSlope += milled * readable * sin(clamp((ridge - 0.08) / 0.5, 0.0, 1.0) * 6.2832) * 0.5;
+  }
+}
 `;
 
 /** Runs after the shoulder dust; scatters stones over the edges. */

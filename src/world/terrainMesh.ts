@@ -2,7 +2,8 @@
 import { clamp, clamp01, lerp, smoothstep } from '../core/math';
 import { noise2 } from '../core/noise';
 import { CHUNK_LENGTH, type Lod, type MeshData } from './chunkTypes';
-import { laneCount, laneEndAhead, narrow, sceneX, widen } from './lanes';
+import { bendApproach } from './bends';
+import { laneCount, laneEndAhead, narrow, openLanes, sceneX, widen } from './lanes';
 import { ROAD_HALF_WIDTH, roadSurfaceOffset, roadY } from './road';
 import { SURF_TILE } from './sea/surf';
 import { WASH_LEVELS, washProfile } from './sea/wash';
@@ -212,14 +213,22 @@ const ROAD_COLUMNS = [-ROAD_HALF_WIDTH - 0.5, -ROAD_HALF_WIDTH, -4.4, -2.9, -1.5
 /** Written where no lane ends within range, far from any distance the paint uses. */
 const NO_LANE_END = -1000;
 
-const laneEnd = (s: number, dir: 1 | -1): number => {
-  const ahead = laneEndAhead(s, dir);
+/** Approach marks (rumble bands and SLOW) are painted within this of a sharp bend. */
+const BEND_MARKS = 150;
+
+/**
+ * Where the road has two or more lanes, the distance to the next lane end (for
+ * merge arrows); on one lane, the distance to the next sharp bend (for its
+ * approach marks). Sections are one lane from LANE_MARGIN out, so the two never meet.
+ */
+const markAhead = (s: number, dir: 1 | -1): number => {
+  const ahead = openLanes(s) >= 2 ? laneEndAhead(s, dir) : bendApproach(s, dir, BEND_MARKS);
   return Number.isFinite(ahead) ? ahead : NO_LANE_END;
 };
 
 /**
- * Per vertex: baked sun, lane count per direction, and the distance to the next
- * lane end for traffic travelling up and down the road (for merge arrows).
+ * Per vertex: baked sun, lane count per direction, and for traffic travelling
+ * up and down the road the distance to the next lane end or sharp bend (see `markAhead`).
  */
 export const ROAD_DATA_SIZE = 4;
 
@@ -236,8 +245,8 @@ export function buildRoad(s0: number, lod: Lod, sun: SunDirection): MeshData {
     const s = s0 + (i * CHUNK_LENGTH) / rows;
     const grade = (roadY(s + 1) - roadY(s - 1)) / 2;
     const lanes = laneCount(s);
-    const up = laneEnd(s, 1);
-    const down = laneEnd(s, -1);
+    const up = markAhead(s, 1);
+    const down = markAhead(s, -1);
     ROAD_COLUMNS.forEach((column, j) => {
       const v = i * columns + j;
       const skirt = j === 0 || j === columns - 1;

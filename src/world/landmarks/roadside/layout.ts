@@ -111,6 +111,8 @@ function signs(s0: number, atlas: SignAtlas, out: Item[]): void {
       post(sign, 0, 2.1, yaw);
     } else if (face.kind === 'advisory') {
       quad(sign, `advisory${face.mph}`, 1.37, yaw, 0, 0.012);
+    } else if (face.kind === 'distance') {
+      quad(sign, faceKey(face), 1.2, yaw, 0, 0.012);
     } else if (face.kind === 'limit') {
       quad(sign, `limit${face.mph}`, 1.95, yaw);
       post(sign, 0, 1.9, yaw);

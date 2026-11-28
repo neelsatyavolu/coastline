@@ -1,6 +1,7 @@
 /** How one driver moves: car following, bends, keeping to the lane and recovery. */
 import { landLimit } from '../../car/barriers';
 import { clamp, damp, wrapAngle } from '../../core/math';
+import { bendNear, safeSpeed } from '../../world/bends';
 import { barrierSea } from '../../world/lanes';
 import { roadCurvature } from '../../world/road';
 import { specOf } from '../specs';
@@ -58,6 +59,8 @@ export function bendSpeed(car: Vehicle): number {
     const bend = Math.abs(roadCurvature(car.s + car.dir * ahead));
     limit = Math.min(limit, Math.sqrt(cornering / Math.max(bend, 0.0004) + ahead * 3.5));
   }
+  // Sharp bends are slowed for from further off, at a comfortable rate.
+  if (bendNear(car.s, 400)) limit = Math.min(limit, safeSpeed(car.s, car.dir, COMFORT_BRAKE));
   return limit;
 }
 

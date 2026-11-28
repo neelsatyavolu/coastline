@@ -1,43 +1,27 @@
 /** Shape of the coast around the road: pure functions of road coordinates. */
 import { clamp01, lerp, smoothstep } from '../core/math';
-import { fbm2, hash, noise1, noise2, ridged2 } from '../core/noise';
+import { fbm2, noise1, noise2, ridged2 } from '../core/noise';
 import { ROAD_HALF_WIDTH, roadSurfaceOffset, roadY } from './road';
 import { requiredShelf, siteInfluence, type Site } from './sites';
 import {
   BEACH_FOOT, FALLS_FOOT, FALLS_HEIGHT, FALLS_TOP, beachHeight, coveFactor, creekS, strataLedges,
 } from './geology/coast';
 import { narrow } from './lanes';
+import { BRIDGE_SPACING, bridgeInCell, onBridge } from './bridges';
 
 export const SEA_LEVEL = 0;
 /** Where the shoulder ends and natural ground begins. */
 export const SHOULDER = ROAD_HALF_WIDTH + 0.4;
 
-export const BRIDGE_SPACING = 2100;
 export const BRIDGE_DEPTH = 24;
 
-export interface Bridge {
-  readonly centre: number;
-  readonly halfSpan: number;
-}
-
-/** The creek canyon crossed in a given stretch of road. */
-export function bridgeInCell(cell: number): Bridge {
-  return {
-    centre: cell * BRIDGE_SPACING + 700 + hash(cell, 501) * 900,
-    halfSpan: 38 + hash(cell, 502) * 30,
-  };
-}
+export { BRIDGE_SPACING, bridgeInCell, onBridge, type Bridge } from './bridges';
 
 /** 0 on solid ground, 1 over the middle of a canyon. */
 export function canyonFactor(s: number): number {
   const bridge = bridgeInCell(Math.floor(s / BRIDGE_SPACING));
   return smoothstep(bridge.halfSpan + 16, bridge.halfSpan - 22, Math.abs(s - bridge.centre));
 }
-
-export const onBridge = (s: number): boolean => {
-  const bridge = bridgeInCell(Math.floor(s / BRIDGE_SPACING));
-  return Math.abs(s - bridge.centre) < bridge.halfSpan + 12;
-};
 
 export interface CoastShape {
   /** Width of the grassy shelf between the road and the cliff edge. */

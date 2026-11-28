@@ -9,6 +9,7 @@
  */
 import { clamp, smoothstep } from '../core/math';
 import { hash } from '../core/noise';
+import { BEND_SPACING, LANE_MARGIN, bendInCell } from './bends';
 import { lateralX, toRoadCoords, type RoadCoords } from './road';
 import { BRIDGE_SPACING, bridgeInCell } from './terrain';
 
@@ -68,12 +69,25 @@ function bridgeCap(s: number): number {
   return cap;
 }
 
+/** One lane each way through a sharp bend and LANE_MARGIN either side, stepping up to three. */
+function bendCap(s: number): number {
+  const cell = Math.floor(s / BEND_SPACING);
+  let cap = 3;
+  for (let c = cell - 1; c <= cell + 1; c++) {
+    const bend = bendInCell(c);
+    if (!bend) continue;
+    const away = Math.max(bend.start - s, s - bend.end) - LANE_MARGIN;
+    cap = Math.min(cap, 1 + tapers(away, 2));
+  }
+  return cap;
+}
+
 /**
  * Limits on the lane count, each a function of `s` that tapers no faster than
  * one lane per TAPER_PER_LANE metres. Add one here to force fewer lanes in a
  * kind of section (bends, towns); the lane count is the lowest of them all.
  */
-const CAPS: readonly ((s: number) => number)[] = [bridgeCap];
+const CAPS: readonly ((s: number) => number)[] = [bridgeCap, bendCap];
 
 /** Lanes per direction, continuous from 1 to 3 through the tapers. */
 export function laneCount(s: number): number {

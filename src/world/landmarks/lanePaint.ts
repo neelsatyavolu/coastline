@@ -1,7 +1,7 @@
 /**
  * Shader pieces for a road of 1 to 3 lanes each way. `vLanes` holds the lane
- * count per direction and the distance to the next lane end for traffic on
- * each side; see `buildRoad`. Repeats along the road divide 512 m, where
+ * count per direction and, for traffic on each side, the distance to the next
+ * lane end (two lanes or more) or sharp bend (one lane); see `buildRoad`. Repeats along the road divide 512 m, where
  * `along` wraps.
  */
 
@@ -25,6 +25,32 @@ float laneTriangle(vec2 p, vec2 p0, vec2 p1, vec2 p2) {
     vec2(dot(pq2, pq2), s * (v2.x * e2.y - v2.y * e2.x)));
   return -sqrt(d.x) * sign(d.y);
 }
+// The word SLOW in lane space: x from the lane centre, y ahead of its near end
+// divided by 3, so the letters stretch along the road and read from a car.
+float slowWord(vec2 p) {
+  const float w = 0.55;
+  const float h = 0.8;
+  vec2 o = vec2(-1.475, 0.0);
+  float d = laneSegment(p, o + vec2(w, h), o + vec2(0.0, h));
+  d = min(d, laneSegment(p, o + vec2(0.0, h), o + vec2(0.0, h * 0.5)));
+  d = min(d, laneSegment(p, o + vec2(0.0, h * 0.5), o + vec2(w, h * 0.5)));
+  d = min(d, laneSegment(p, o + vec2(w, h * 0.5), o + vec2(w, 0.0)));
+  d = min(d, laneSegment(p, o + vec2(w, 0.0), o));
+  o.x += w + 0.25;
+  d = min(d, laneSegment(p, o + vec2(0.0, h), o));
+  d = min(d, laneSegment(p, o, o + vec2(w, 0.0)));
+  o.x += w + 0.25;
+  d = min(d, laneSegment(p, o, o + vec2(w, 0.0)));
+  d = min(d, laneSegment(p, o + vec2(w, 0.0), o + vec2(w, h)));
+  d = min(d, laneSegment(p, o + vec2(w, h), o + vec2(0.0, h)));
+  d = min(d, laneSegment(p, o + vec2(0.0, h), o));
+  o.x += w + 0.25;
+  d = min(d, laneSegment(p, o + vec2(0.0, h), o + vec2(w * 0.25, 0.0)));
+  d = min(d, laneSegment(p, o + vec2(w * 0.25, 0.0), o + vec2(w * 0.5, h * 0.6)));
+  d = min(d, laneSegment(p, o + vec2(w * 0.5, h * 0.6), o + vec2(w * 0.75, 0.0)));
+  d = min(d, laneSegment(p, o + vec2(w * 0.75, 0.0), o + vec2(w, h)));
+  return d - 0.075;
+}
 // A merge arrow in lane space: c metres towards the centre line, a metres ahead.
 float mergeArrow(vec2 p) {
   vec2 bend = vec2(0.0, 0.6);
@@ -37,9 +63,16 @@ float mergeArrow(vec2 p) {
 }
 `;
 
-/** Defines `lanes` and `edge`, the offset from the real road edge as if the road were narrow. */
+/**
+ * Defines `lanes` and `edge`, the offset from the real road edge as if the road
+ * were narrow, and `bendAhead`, metres to a sharp bend for traffic in this half
+ * of a one-lane road (negative when none is near).
+ */
 export const LANE_PAINT_SETUP = /* glsl */ `
 float lanes = vLanes.x;
+float bendAhead = lanes < 1.5 ? (across > 0.0 ? vLanes.y : vLanes.z) : -1000.0;
+// A row that jumps from no bend to a near one changes far faster than the road.
+bendAhead = fwidth(bendAhead) < 2.0 * fwidth(along) + 0.001 ? bendAhead : -1000.0;
 float edge = abs(across) - (lanes - 1.0) * 3.5;
 // The nearest lane centre on this side of the road.
 float laneIndex = clamp(floor((abs(across) - 0.15) / 3.5), 0.0, max(floor(lanes + 0.02) - 1.0, 0.0));
@@ -59,6 +92,12 @@ float full = floor(lanes + 0.02);
 // A row that jumps from one lane end to the next changes far faster than the road.
 bool steady = fwidth(toEnd) < 2.0 * fwidth(along) + 0.001;
 float arrowSoft = length(vec2(fwidth(across), fwidth(toEnd))) * 0.6 + 0.01;
+// SLOW painted in each lane 45 m before a sharp bend.
+if (bendAhead > 44.0 && bendAhead < 48.0) {
+  float word = slowWord(vec2(abs(across) - 1.9, (47.4 - bendAhead) / 3.0));
+  float wordSoft = length(vec2(fwidth(across), fwidth(along) / 3.0)) * 0.6 + 0.01;
+  white = max(white, 1.0 - smoothstep(-wordSoft, wordSoft, word));
+}
 if (full >= 2.0 && toEnd > 40.0 && toEnd < 160.0 && steady) {
   float nearest = clamp(floor(toEnd / 50.0 + 0.5), 1.0, 3.0);
   vec2 local = vec2(1.9 + (full - 1.0) * 3.5 - abs(across), nearest * 50.0 - toEnd);
