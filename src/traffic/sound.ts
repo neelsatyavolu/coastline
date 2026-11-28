@@ -26,6 +26,7 @@ export interface Mover {
   readonly s: number;
   readonly u: number;
   readonly vs: number;
+  readonly halfWidth: number;
 }
 
 export interface Whooshed {
@@ -91,7 +92,7 @@ export function createTrafficSound(random: () => number = Math.random): TrafficS
         ahead.set(car.id, offset);
         const closing = Math.abs(player.vs - car.v * car.dir);
         const lateral = car.u - player.u;
-        const clearance = Math.abs(lateral) - halfWidth(car) - 1.02;
+        const clearance = Math.abs(lateral) - halfWidth(car) - player.halfWidth;
         // It has just drawn level and gone by.
         if (before !== undefined && Math.sign(before) !== Math.sign(offset) && Math.abs(before - offset) < 8
           && closing > 11 && Math.abs(lateral) < 9) {

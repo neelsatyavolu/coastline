@@ -16,7 +16,7 @@ describe('room for the camera', () => {
   });
 
   it('is left free behind a stopped player, who has traffic wait well back', () => {
-    const player: Player = { s: 540, u: 1.9, vs: 0 };
+    const player: Player = { s: 540, u: 1.9, vs: 0, halfLength: 2.32, halfWidth: 1.02 };
     let car = camper;
     for (let i = 0; i < 20 / STEP; i++) car = drive(car, [car], player, STEP);
     expect(car.v).toBeLessThan(0.5);

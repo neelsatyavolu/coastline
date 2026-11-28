@@ -40,14 +40,22 @@ export interface Vehicle {
   readonly held: number;
   /** Rolled distance of the wheels, radians. */
   readonly wheel: number;
+  /** The lane it is in, or moving into: 0 beside the centre line, 2 by the verge. */
+  readonly lane: 0 | 1 | 2;
+  /** Seconds since it last chose a new lane. */
+  readonly since: number;
 }
 
 /** What the simulation knows about the player's car. */
 export interface Player {
+  /** Where the middle of its body is. */
   readonly s: number;
   readonly u: number;
   /** Speed along increasing distance. */
   readonly vs: number;
+  /** Half the body's length and width, from the car's spec. */
+  readonly halfLength: number;
+  readonly halfWidth: number;
 }
 
 /** World heading (0 faces -Z, positive turns right). */

@@ -8,10 +8,10 @@ import type { Touch } from './encounters';
 import {
   ALWAYS_HIDDEN, CLEAR_AHEAD, CLEAR_BEHIND, DROP_AHEAD, DROP_BEHIND, createRandom, populate, replenish, type Hidden,
 } from './spawn';
-import { LANE, halfLength, halfWidth, type Player, type TrafficLevel, type Vehicle } from './state';
+import { laneU } from './lanes';
+import { halfLength, halfWidth, type Player, type TrafficLevel, type Vehicle } from './state';
 
 const SPAWN_EVERY = 0.3;
-const PLAYER_HALF_LENGTH = 2.32;
 /** A jump this large in one step means the player was moved, not driven. */
 const TELEPORT = 25;
 
@@ -41,12 +41,20 @@ export interface Traffic {
   place(vehicles: readonly Vehicle[], parked?: boolean): void;
 }
 
-export const playerOn = (car: CarState): Player => {
-  const { s, u } = toRoadCoords(car.x, car.z);
+/** The size of a body, from a car's spec. */
+export type Body = Pick<CarSpec, 'halfLength' | 'halfWidth' | 'bodyAhead'>;
+
+/** Used only until the first step says which car is being driven. */
+const SOME_CAR: Body = { halfLength: 2.3, halfWidth: 1, bodyAhead: 0 };
+
+/** The player's car as traffic sees it: where its body is, and how big. */
+export const playerOn = (car: CarState, body: Body = SOME_CAR): Player => {
+  const ahead = body.bodyAhead ?? 0;
+  const { s, u } = toRoadCoords(car.x + Math.sin(car.heading) * ahead, car.z - Math.cos(car.heading) * ahead);
   const road = roadHeading(s);
   const vx = Math.sin(car.heading) * car.vf + Math.cos(car.heading) * car.vr;
   const vz = -Math.cos(car.heading) * car.vf + Math.sin(car.heading) * car.vr;
-  return { s, u, vs: vx * Math.sin(road) - vz * Math.cos(road) };
+  return { s, u, vs: vx * Math.sin(road) - vz * Math.cos(road), halfLength: body.halfLength, halfWidth: body.halfWidth };
 };
 
 export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficLevel = 'light'): Traffic {
@@ -59,6 +67,7 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
   let turn: 1 | -1 = 1;
   let frozen = false;
   let still = false;
+  let body = SOME_CAR;
 
   const clear = (player: Player): void => {
     vehicles = vehicles.filter((c) => c.s - player.s < -CLEAR_BEHIND || c.s - player.s > CLEAR_AHEAD);
@@ -86,7 +95,8 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
       frozen = true;
     },
     step(car, dt, spec) {
-      const player = playerOn(car);
+      body = spec;
+      const player = playerOn(car, body);
       const speed = speedOf(car);
       const moved = last === null || Math.abs(player.s - last.s) > TELEPORT;
       if (moved && !frozen) refill(player);
@@ -103,7 +113,7 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
       let hardest: Touch | null = null;
       for (let i = 0; i < cars.length; i++) {
         const other = cars[i]!;
-        if (Math.abs(other.s + pushed.z) > 9) continue;
+        if (Math.abs(other.s + pushed.z) > halfLength(other) + 6) continue;
         const contact = collide(spec, pushed, other);
         if (!contact) continue;
         const touch = { id: other.id, closing: contact.closing };
@@ -141,10 +151,10 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
       return hardest ? { car: pushed, impact, id: hardest.id, contacts } : null;
     },
     clearAround(car) {
-      if (!frozen) clear(playerOn(car));
+      if (!frozen) clear(playerOn(car, body));
     },
     limit(car) {
-      const player = playerOn(car);
+      const player = playerOn(car, body);
       const speed = speedOf(car);
       let best: number | null = null;
       for (const other of vehicles) {
@@ -152,8 +162,8 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
         if (ahead <= 0 || ahead > 160) continue;
         // Whatever is in, or drifting into, the lane the car drives in.
         const reach = halfWidth(other) + 1.2;
-        if (Math.abs(other.u - LANE) > reach && Math.abs(other.u - player.u) > reach) continue;
-        const gap = ahead - halfLength(other) - PLAYER_HALF_LENGTH;
+        if (Math.abs(other.u - laneU(0, 1)) > reach && Math.abs(other.u - player.u) > reach) continue;
+        const gap = ahead - halfLength(other) - player.halfLength;
         const their = other.v * other.dir;
         const room = Math.max(0, gap - 6 - speed * (their < -1 ? 1.1 : 0.45));
         let safe = Math.sqrt(Math.max(0, their) ** 2 + 2 * 3.8 * room);

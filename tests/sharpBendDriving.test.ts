@@ -99,7 +99,7 @@ describe('traffic in the sharp bends', () => {
   it('arrives near a bend no faster than it could take it', () => {
     const bend = severe[0]!;
     for (const at of [bend.start - 150, bend.start + 60, bend.end - 20]) {
-      const cars = populate('busy', { s: at, u: LANE_CENTRE, vs: 25 }, createRandom(5), 1);
+      const cars = populate('busy', { s: at, u: LANE_CENTRE, vs: 25, halfLength: 2.32, halfWidth: 1.02 }, createRandom(5), 1);
       expect(cars.length).toBeGreaterThan(5);
       for (const car of cars) expect(car.v).toBeLessThanOrEqual(bendSpeed(car) + 1e-9);
     }

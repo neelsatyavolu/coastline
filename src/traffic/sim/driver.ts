@@ -2,15 +2,14 @@
 import { landLimit } from '../../car/barriers';
 import { clamp, damp, wrapAngle } from '../../core/math';
 import { bendLimit } from '../../world/bendSpeed';
-import { barrierSea } from '../../world/lanes';
+import { barrierSea, laneCount } from '../../world/lanes';
 import { roadCurvature } from '../../world/road';
 import { specOf } from '../specs';
+import { chooseLane, laneU, mergeLimit } from './lanes';
 import {
-  LANE, halfLength, halfWidth, perMetre, pulledOver, reachAcross, reachAlong, type Player, type Vehicle,
+  halfLength, halfWidth, perMetre, pulledOver, reachAcross, reachAlong, type Player, type Vehicle,
 } from './state';
 
-const PLAYER_HALF_LENGTH = 2.32;
-const PLAYER_HALF_WIDTH = 1.02;
 const MIN_GAP = 3;
 /** Extra room left behind the player, where the chase camera rides. */
 const PLAYER_BERTH = 8;
@@ -83,11 +82,12 @@ export function leaderOf(car: Vehicle, others: readonly Vehicle[], player: Playe
     if (best === null || gap < best.gap) best = { gap, speed: vs * car.dir, isPlayer };
   };
   for (const other of others) {
-    if (other.id !== car.id) {
-      consider(other.s, other.u, reachAlong(other), reachAcross(other), other.v * other.dir, false);
-    }
+    if (other.id === car.id) continue;
+    // Someone signalling to come into this lane is let in.
+    const joining = other.dir === car.dir && other.lane === car.lane && other.stun === 0 && !pulledOver(other);
+    consider(other.s, joining ? car.u : other.u, reachAlong(other), reachAcross(other), other.v * other.dir, false);
   }
-  if (player) consider(player.s, player.u, PLAYER_HALF_LENGTH, PLAYER_HALF_WIDTH, player.vs, true);
+  if (player) consider(player.s, player.u, player.halfLength, player.halfWidth, player.vs, true);
   return best;
 }
 
@@ -97,7 +97,7 @@ export function patience(car: Vehicle, player: Player | null, dt: number): numbe
   const lead = car.s - player.s;
   // Once pulled over, stay there until the player is well past (or gives up).
   if (pulledOver(car)) return lead > -14 && lead < 90 ? car.held : 0;
-  const tailing = car.cruise < SLOW && lead > 0 && lead < 42 && Math.abs(player.u - LANE) < 1.6
+  const tailing = car.cruise < SLOW && lead > 0 && lead < 42 && Math.abs(player.u - laneU(car.lane, car.dir)) < 1.6
     && player.vs > 4 && player.vs < car.cruise + 5;
   return tailing ? car.held + dt : Math.max(0, car.held - 2 * dt);
 }
@@ -115,7 +115,7 @@ function alongside(
     return across > 0 && across < width + halfWidth(car) + 0.45
       && Math.abs(s - car.s) < length + halfLength(car) + 0.5;
   };
-  if (player && inTheWay(player.s, player.u, PLAYER_HALF_LENGTH, PLAYER_HALF_WIDTH)) return 'yield';
+  if (player && inTheWay(player.s, player.u, player.halfLength, player.halfWidth)) return 'yield';
   let found: 'clear' | 'go' = 'clear';
   for (const other of others) {
     if (other.id === car.id || !inTheWay(other.s, other.u, reachAlong(other), reachAcross(other))) continue;
@@ -143,8 +143,13 @@ export function drive(car: Vehicle, others: readonly Vehicle[], player: Player |
   const leader = leaderOf(car, others, player);
   const headOn = leader !== null && leader.speed < -2;
   const held = patience(car, player, dt);
-  const waiting = pulledOver({ held });
-  const wanted = waiting ? Math.min(TURNOUT_SPEED, bendSpeed(car)) : bendSpeed(car);
+  const cruising = bendSpeed(car);
+  const lane = chooseLane(car, others, player, cruising, held > 1);
+  const since = lane === car.lane ? car.since + dt : 0;
+  // With a lane free outside, a driver holding someone up moves over instead of onto the verge.
+  const outermost = laneCount(car.s) < lane + 1.92;
+  const waiting = pulledOver({ held }) && outermost;
+  const wanted = Math.min(waiting ? Math.min(TURNOUT_SPEED, cruising) : cruising, mergeLimit(car));
   let accel = idm(car.v, wanted, leader?.gap ?? Infinity, leader?.speed ?? 0, spec.accel);
   // The model alone eases off too gently to follow a falling limit into a bend.
   if (car.v > wanted) accel = Math.min(accel, Math.max(-HARD_BRAKE, (wanted - car.v) * OVER_SPEED));
@@ -154,7 +159,7 @@ export function drive(car: Vehicle, others: readonly Vehicle[], player: Player |
   // Someone coming the wrong way: get over towards the verge.
   const dodging = headOn && leader.isPlayer && leader.gap < 110;
   const away = dodging ? 2.1 : waiting ? TURNOUT : 0;
-  const target = car.dir * (LANE + car.bias + away);
+  const target = laneU(lane, car.dir) + car.dir * (car.bias + away);
   const across = target - car.u;
   // Nobody moves into the side of someone else; they ease off and let a gap open.
   const beside = Math.abs(across) > 0.3 ? alongside(car, Math.sign(across), others, player) : 'clear';
@@ -173,7 +178,7 @@ export function drive(car: Vehicle, others: readonly Vehicle[], player: Player |
   const turn = Math.max(Math.min(1, v / 3) * 1.6, askew ? 0.9 : 0) * dt;
   const error = wrapAngle(slide - car.yaw);
   return keepInside({
-    ...car, v, accel, vu, held,
+    ...car, v, accel, vu, held, lane, since,
     s: car.s + car.dir * v * dt * perMetre(car.s),
     u: car.u + vu * dt,
     yaw: car.yaw + clamp(error, -turn, turn),
@@ -185,8 +190,8 @@ export function drive(car: Vehicle, others: readonly Vehicle[], player: Player |
 /** Whether the player is pressed up against this vehicle. */
 function shovedBy(car: Vehicle, player: Player | null): boolean {
   return player !== null
-    && Math.abs(player.s - car.s) < PLAYER_HALF_LENGTH + halfLength(car) + 0.4
-    && Math.abs(player.u - car.u) < PLAYER_HALF_WIDTH + halfWidth(car) + 0.4;
+    && Math.abs(player.s - car.s) < player.halfLength + halfLength(car) + 0.4
+    && Math.abs(player.u - car.u) < player.halfWidth + halfWidth(car) + 0.4;
 }
 
 /** Momentum after a collision: the tyres scrub it off while the driver brakes. */

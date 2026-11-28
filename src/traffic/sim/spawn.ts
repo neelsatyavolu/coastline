@@ -2,7 +2,8 @@
 import { randomStream } from '../../core/noise';
 import { VEHICLES, specOf } from '../specs';
 import { bendSpeed } from './driver';
-import { LANE, type Direction, type Player, type TrafficLevel, type Vehicle } from './state';
+import { laneForNew, laneU, type Lane } from './lanes';
+import { type Direction, type Player, type TrafficLevel, type Vehicle } from './state';
 
 /** Vehicles per kilometre of each lane. */
 export const DENSITY: Record<TrafficLevel, Record<Direction, number>> = {
@@ -52,17 +53,20 @@ export function createVehicle(
     id, kind, dir, s, cruise, bias,
     paint: Math.floor(random() * spec.paints.length),
     plate: Math.floor(random() * 8),
-    u: dir * (LANE + bias), v: cruise, vu: 0, yaw: 0, yawRate: 0, accel: 0, stun: 0, held: 0,
-    wheel: random() * 6,
+    u: laneU(0, dir) + dir * bias, v: cruise, vu: 0, yaw: 0, yawRate: 0, accel: 0, stun: 0, held: 0,
+    wheel: random() * 6, lane: 0, since: 0,
   };
 }
 
-/** A new vehicle already going no faster than the road ahead allows. */
-const settled = (car: Vehicle): Vehicle => ({ ...car, v: Math.min(car.v, bendSpeed(car)) });
+/** A new vehicle in `lane`, already going no faster than the road ahead allows. */
+const settled = (car: Vehicle, lane: Lane): Vehicle => {
+  const placed = { ...car, lane, u: laneU(lane, car.dir) + car.dir * car.bias };
+  return { ...placed, v: Math.min(car.v, bendSpeed(placed)) };
+};
 
 /** True if a vehicle at `s` keeps a safe distance from everything in that lane. */
-export function hasRoom(cars: readonly Vehicle[], dir: Direction, s: number, room: number): boolean {
-  return cars.every((c) => c.u * dir < -0.6 || Math.abs(c.s - s) > room);
+export function hasRoom(cars: readonly Vehicle[], dir: Direction, s: number, room: number, lane: Lane = 0): boolean {
+  return cars.every((c) => Math.abs(c.u - laneU(lane, dir)) > 2.4 || Math.abs(c.s - s) > room);
 }
 
 /** Fills the whole stretch at once, e.g. after the player is moved. */
@@ -84,8 +88,9 @@ export function populate(
       if (offset > -CLEAR_BEHIND && offset < CLEAR_AHEAD) continue;
       // Nobody starts behind a standing player: they would only queue up.
       if (dir > 0 && offset < 0 && player.vs < 8) continue;
-      if (!hasRoom(cars, dir, s, 32)) continue;
-      cars = [...cars, settled(createVehicle(id++, dir, s, random, cars))];
+      const lane = laneForNew(s, dir, random());
+      if (!hasRoom(cars, dir, s, 32, lane)) continue;
+      cars = [...cars, settled(createVehicle(id++, dir, s, random, cars), lane)];
     }
   }
   return cars;
@@ -103,10 +108,10 @@ export function replenish(
   for (let attempt = 0; attempt < 4; attempt++) {
     const offset = overtaking ? -(150 + random() * 150) : ALWAYS_HIDDEN + random() * (AHEAD - ALWAYS_HIDDEN);
     const s = player.s + offset;
-    const u = fresh.u;
-    if (Math.abs(offset) < ALWAYS_HIDDEN && !hidden(s, u)) continue;
-    if (!hasRoom(cars, dir, s, 55)) continue;
-    return settled({ ...fresh, s });
+    const lane = laneForNew(s, dir, random());
+    if (Math.abs(offset) < ALWAYS_HIDDEN && !hidden(s, laneU(lane, dir))) continue;
+    if (!hasRoom(cars, dir, s, 55, lane)) continue;
+    return settled({ ...fresh, s }, lane);
   }
   return null;
 }

@@ -8,7 +8,7 @@ import { createFleet } from './render/fleet';
 import { blend } from './render/pose';
 import { createTrafficSound } from './sound';
 import { createEncounters } from './sim/encounters';
-import { createTraffic, playerOn } from './sim/traffic';
+import { createTraffic, playerOn, type Body } from './sim/traffic';
 import { createVehicle, createRandom } from './sim/spawn';
 import { headroom } from './sim/headroom';
 import type { Vehicle } from './sim/state';
@@ -28,6 +28,8 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
   let carry = 0;
   let crash = 0;
   let sinceSound = 0;
+  /** The car being driven, as of the last physics step. */
+  let body: Body | undefined;
 
   const render = (frame: FrameContext): void => {
     // Mirrors the simulation's accumulator, so cars blend between steps like the player.
@@ -63,7 +65,7 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
       vx: frame.view === 'cinema' ? 0 : Math.sin(car.heading) * speed,
       vz: frame.view === 'cinema' ? 0 : -Math.cos(car.heading) * speed,
       interior: frame.view === 'cockpit' ? 1 : frame.view === 'hood' ? 0.2 : 0,
-    }, playerOn(car), sinceSound);
+    }, playerOn(car, body), sinceSound);
     sinceSound = 0;
     audio.traffic(track.voices);
     if (track.whoosh) audio.whoosh(track.whoosh.strength, track.whoosh.pan);
@@ -77,6 +79,7 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
       listen(frame);
     },
     collide(car, dt, spec) {
+      body = spec;
       before = traffic.vehicles;
       const hit = traffic.step(car, dt, spec);
       steps++;
