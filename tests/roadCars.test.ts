@@ -34,6 +34,10 @@ const ROWS: readonly Figures[] = [
     id: 'vanquish', kw: 614, nm: 1000, mass: 1880, drive: 'rear', gears: 8, redline: 7000,
     topKmh: 345, to100: 3.4, size: [4.85, 1.98, 1.29], wheelbase: 2.89,
   },
+  {
+    id: 'emira', kw: 298, nm: 420, mass: 1450, drive: 'rear', gears: 6, redline: 6800,
+    topKmh: 290, to100: 4.3, size: [4.41, 1.9, 1.23], wheelbase: 2.58,
+  },
 ];
 
 /** A stretch of road with next to no slope or bend, for straight line figures. */
