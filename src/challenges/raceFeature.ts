@@ -1,0 +1,74 @@
+/** Rival races in the running game: the director, its car and gate, contact and the panel. */
+import * as THREE from 'three';
+import type { FeatureFactory } from '../game/feature';
+import { collide } from '../traffic/sim/collision';
+import { headroom } from '../traffic/sim/headroom';
+import { element } from '../ui/hud';
+import { roadHeading, toRoadCoords } from '../world/road';
+import { createDirector, panelFor } from './director';
+import { createGate } from './gate';
+import { createRacePanel } from './racePanel';
+import { createRivalModel } from './rivalModel';
+
+/** How far behind a rival in its lane the self-driving car starts to hold back, m. */
+const AUTOPILOT_ROOM = 40;
+
+export const createRaceFeature: FeatureFactory = async ({ loader, sky, events }) => {
+  const sun = [sky.sunDirection.x, sky.sunDirection.y, sky.sunDirection.z] as const;
+  const [model, gate] = await Promise.all([createRivalModel(loader, sun), createGate()]);
+  const director = createDirector();
+  const panel = createRacePanel(element('hud'));
+  const group = new THREE.Group();
+  group.add(model.group, gate.group);
+  /** The last race's finish, left standing while its result is on screen. */
+  let finish: number | null = null;
+  let crash = 0;
+
+  return {
+    group,
+    interact: () => director.interact(),
+    update(frame) {
+      const { car, dt } = frame;
+      const { s, u } = toRoadCoords(car.x, car.z);
+      const reported = director.step({
+        dt, s, u, speed: frame.speed, forward: Math.cos(car.heading - roadHeading(s)) > 0,
+        selfDriving: frame.selfDriving, busted: frame.happened.some((e) => e.type === 'busted'),
+        around: frame.vehicles(),
+      });
+      for (const event of reported) events.emit(event);
+      if (crash > 0) {
+        frame.audio?.crash(crash);
+        crash = 0;
+      }
+      const { race, rival, notice } = director;
+      finish = race?.finish ?? (notice ? finish : null);
+      gate.show(finish, frame.originS);
+      model.update(rival, {
+        originS: frame.originS, time: frame.time, dt, camera: frame.camera,
+        waiting: rival !== null && rival.v === 0,
+      });
+      panel.show(panelFor(director, frame.units));
+    },
+    collide(car, _dt, spec) {
+      const rival = director.rival;
+      const hit = rival && collide(spec, car, rival);
+      if (!hit) return null;
+      director.bump(hit.vehicle);
+      const impact = hit.closing > 1.2 ? hit.closing : 0;
+      crash = Math.max(crash, impact);
+      return { car: hit.player, impact };
+    },
+    autopilotLimit(car) {
+      const rival = director.rival;
+      if (!rival) return null;
+      const { s, u } = toRoadCoords(car.x, car.z);
+      const gap = rival.s - s;
+      return gap > 0 && gap < AUTOPILOT_ROOM && Math.abs(rival.u - u) < 2.4 ? Math.max(0, rival.v - 1) : null;
+    },
+    headroom: (x, z) => (director.rival ? headroom([director.rival], x, z) : 0),
+    mapMarkers() {
+      const rival = director.rival;
+      return rival ? [{ s: rival.s, u: rival.u, dir: 1, kind: 'rival' }] : [];
+    },
+  };
+};

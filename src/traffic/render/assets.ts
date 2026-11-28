@@ -84,3 +84,26 @@ export async function loadTrafficAssets(loader: Loader): Promise<TrafficAssets> 
   }));
   return { parts: manifest.parts, plateRows: manifest.plates, plates, shadow, vehicles, wheels };
 }
+
+/** One kind of vehicle, its wheel and the shared pictures, for a car drawn apart from the fleet. */
+export async function loadSingleVehicle(loader: Loader, id: string): Promise<TrafficAssets> {
+  const manifest = await manifestFile();
+  const entry = manifest.vehicles.find((v) => v.name === id);
+  if (!entry) throw new Error(`The traffic list has no "${id}". ${HINT}`);
+  const style = manifest.wheels.findIndex((w) => w.name === entry.style);
+  const wheel = manifest.wheels[style];
+  const [plates, shadow, mesh, wheelMesh] = await Promise.all([
+    loader.texture('traffic/plates.webp', { colour: true, repeat: false, flip: false }),
+    loader.texture('traffic/shadow.webp', { repeat: false }),
+    groups(loader, id),
+    wheel ? groups(loader, `wheel-${wheel.name}`) : Promise.resolve(null),
+  ]);
+  return {
+    parts: manifest.parts, plateRows: manifest.plates, plates, shadow,
+    vehicles: [{
+      near: mesh('near'), glass: mesh('glass'), far: mesh('far'), style: wheel ? 0 : -1,
+      wheels: entry.wheels, radius: entry.radius, length: entry.length, width: entry.width,
+    }],
+    wheels: wheel && wheelMesh ? [{ geometry: wheelMesh('near'), radius: wheel.radius }] : [],
+  };
+}

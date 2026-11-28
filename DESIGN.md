@@ -59,7 +59,8 @@ signs and number plates.
 
 The road strip stands above the postmile: a `--sea` panel at 55% with the road
 ahead drawn straight, the centre line in `--line`, traffic in `--fog` (oncoming
-in `--haze`), police in `--redline` and the player a `--line` arrowhead.
+in `--haze`), police in `--redline`, a rival as a `--line` block rimmed in
+`--fog` and the player a `--line` arrowhead.
 
 Cockpit and bonnet views hang a 4:1 rear-view mirror at the top centre, in a 3px
 `--sea` rim with a 6px radius. On narrow windows the bend warning and the camera

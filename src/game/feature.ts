@@ -6,11 +6,11 @@
 import type * as THREE from 'three';
 import type { Audio } from '../audio/audio';
 import type { View } from '../camera/rig';
-import type { CarEntry, CarSpec } from '../car/catalog/types';
+import type { CarEntry, CarId, CarSpec } from '../car/catalog/types';
 import type { CarState } from '../car/physics';
 import type { Loader } from '../core/assets';
 import type { Quality } from '../render/quality';
-import type { TrafficLevel } from '../traffic/sim/state';
+import type { TrafficLevel, Vehicle } from '../traffic/sim/state';
 import type { MapMarker } from '../ui/minimap';
 import type { Lod } from '../world/chunkTypes';
 import type { Sky } from '../world/sky';
@@ -57,6 +57,12 @@ export interface FrameContext {
    * `happened` then is the player's doing, so it should not score or be chased.
    */
   readonly selfDriving: boolean;
+  /** The car being driven. */
+  readonly carId: CarId;
+  /** The units the player reads speeds and distances in. */
+  readonly units: 'mph' | 'kmh';
+  /** Every vehicle the features report on the road now, for whatever must drive round them. */
+  vehicles(): readonly Vehicle[];
 }
 
 export interface ChunkContent {
@@ -89,6 +95,12 @@ export interface Feature {
    * screen), just after `reset`. Police, damage and scoring hook in here.
    */
   carChanged?(entry: CarEntry): void;
+  /** The player has just taken the wheel from the self-driving car. */
+  takeOver?(): void;
+  /** The player pressed Enter while driving. */
+  interact?(): void;
+  /** Other vehicles on the road, as drawn this frame. */
+  vehicles?(): readonly Vehicle[];
   /** Height above the road a camera at this world point needs to stay out of things. */
   headroom?(x: number, z: number): number;
   /** Vehicles to show on the road strip. */

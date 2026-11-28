@@ -5,6 +5,8 @@ import { createMirror } from '../camera/mirror';
 import { createCameraRig, VIEWS } from '../camera/rig';
 import { carById } from '../car/catalog';
 import type { CarEntry } from '../car/catalog/types';
+import { createDamageKeeper } from '../car/damage/state';
+import { createWear } from '../car/damage/visuals';
 import { speedOf } from '../car/physics';
 import { createInput, type Action } from '../core/input';
 import { savePreferences, staysMuted, type Preferences } from '../core/settings';
@@ -23,6 +25,7 @@ import { cutHeight, onBridge } from '../world/terrain';
 import { sunVisibility } from '../world/sunShadow';
 import { loadProgress, saveProgress } from './progress';
 import { createSimulation } from './simulation';
+import { createWheelWatch } from './takeOver';
 import type { Stage } from './scene';
 
 /** The render origin jumps in whole texture tiles so nothing visibly moves. */
@@ -61,6 +64,10 @@ export function createGame(
   let phase: Phase = 'title';
   let resumePhase: Phase = 'driving';
   let auto = true;
+  const wheel = createWheelWatch();
+  const damage = createDamageKeeper();
+  const wear = createWear(stage.car, stage.entry);
+  stage.scene.add(wear.group);
   let muted = startMuted;
   let originS = 0;
   /** Distance already on the clock when the drive began. */
@@ -75,7 +82,8 @@ export function createGame(
     for (const feature of stage.features) high = Math.max(high, feature.headroom?.(x, z) ?? 0);
     return high;
   };
-  if (import.meta.env.DEV) Object.assign((window as { coastline?: object }).coastline ?? {}, { simulation, rig, mirror });
+  const vehicles = () => stage.features.flatMap((feature) => feature.vehicles?.() ?? []);
+  if (import.meta.env.DEV) Object.assign((window as { coastline?: object }).coastline ?? {}, { simulation, rig, mirror, damage });
 
   const resize = (): void => {
     const ratio = basePixelRatio(innerWidth, innerHeight, devicePixelRatio);
@@ -169,6 +177,8 @@ export function createGame(
     } else if (action === 'reset') {
       simulation.reset();
       rig.snap();
+      const repair = damage.repair();
+      if (repair !== 'none') hud.announce(repair === 'repaired' ? 'Repaired' : 'No repairs during a chase');
     } else if (action === 'autopilot') {
       auto = !auto;
       if (!auto && rig.view === 'cinema') setView(0);
@@ -179,6 +189,8 @@ export function createGame(
       hud.announce(muted ? 'Sound off' : 'Sound on');
     } else if (action === 'hud') {
       hud.visible = !hud.visible;
+    } else if (action === 'race') {
+      for (const feature of stage.features) feature.interact?.();
     } else if (action === 'fullscreen') {
       const request = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
       request.catch((error) => console.warn('Full screen is unavailable here.', error));
@@ -199,11 +211,15 @@ export function createGame(
       if (rig.view === 'cinema') setView(0);
       hud.announce('You have the wheel');
     }
+    // Paused frames are left out, so the first frame of play after a take-over is the car's.
+    const { selfDriving, tookOver } = running ? wheel.frame(auto) : { selfDriving: auto, tookOver: false };
+    if (tookOver) simulation.takeOver();
     const events = running
       ? simulation.advance(step, controls, { ...preferences, spec }, auto)
       : { shifts: [], impact: 0 };
     // Held back while paused, so nothing is scored or chased on a still frame.
     const happened = running ? stage.events.drain() : [];
+    damage.step(events.bumps ?? [], happened, step, selfDriving);
     const car = simulation.view;
     const telemetry = simulation.telemetry;
     const speed = speedOf(car);
@@ -239,6 +255,7 @@ export function createGame(
     const garage = phase === 'driving' ? null : menu.garageView();
     const cockpit = rig.view === 'cockpit' && !garage;
     stage.car.setCockpitView(cockpit);
+    wear.update({ damage: damage.damage, car, originS, dt: step, cockpit, renderHeight });
     if (events.recovered) {
       rig.snap();
       hud.announce('Back on the road');
@@ -261,7 +278,8 @@ export function createGame(
     for (const feature of stage.features) {
       feature.update?.({
         time, dt: step, carS: s, originS, camera: rig.camera, mirror: rear, car, speed, view: rig.view,
-        quality: preferences.quality, traffic: preferences.traffic, audio, renderHeight, happened, selfDriving: auto,
+        quality: preferences.quality, traffic: preferences.traffic, audio, renderHeight, happened, selfDriving,
+        carId: spec.id, units: preferences.units, vehicles,
       });
     }
 
@@ -370,7 +388,10 @@ export function createGame(
         phase = 'driving';
         auto = watch;
         // Driving starts from rest; watching carries on from where the tour is.
-        if (!watch) simulation.reset(20);
+        if (!watch) {
+          simulation.reset(20);
+          damage.reset();
+        }
         setOff = simulation.distance;
         input.driving = true;
         hud.visible = true;
