@@ -78,9 +78,13 @@ export async function createCarModel(
       object.material = new THREE.MeshBasicMaterial({ color: 0x060708, fog: false });
     } else if (group.startsWith('lamps')) {
       const head = group === 'lamps_head';
+      // With no map to darken it, a bright lamp tone maps from red towards yellow.
+      const glow = source.map ? 1 : 0.15;
       const lamp = new THREE.MeshStandardMaterial({
+        // An untextured lamp keeps its own lens colour when unlit.
+        color: source.map ? 0xffffff : source.color,
         map: source.map, normalMap: source.normalMap, metalness: 0.6, roughness: 0.18,
-        emissive: new THREE.Color(head ? 0xfff0d8 : 0xff1405), emissiveMap: source.map,
+        emissive: new THREE.Color(head ? 0xfff0d8 : 0xff1405).multiplyScalar(glow), emissiveMap: source.map,
         emissiveIntensity: head ? 1.4 : 0.5, side: THREE.DoubleSide,
       });
       lamps[head ? 'head' : 'brake'].push(lamp);

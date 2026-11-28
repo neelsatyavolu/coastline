@@ -7,6 +7,7 @@ import { WHEELS } from '../../../src/car/modelContract.ts';
 import { smallestAxis } from '../../../src/car/modelGeometry.ts';
 import { boundsOf, detach, rotate } from './source.mjs';
 import { matchesPart } from './select.mjs';
+import { creaseNormals } from './normals.mjs';
 
 const translation = ([x, y, z]) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1];
 const multiply = (a, b) => {
@@ -27,7 +28,8 @@ export function placement(hubs, rotation, axleMid) {
 }
 
 /** One primitive per slice, with only its triangles, simplified where the config says. */
-function cut(doc, slice, simplify) {
+function cut(doc, slice, config) {
+  const simplify = config.simplify ?? [];
   const primitive = detach(slice.part.primitive);
   const all = slice.part.triangles.indices;
   const ids = new Uint32Array(slice.triangles.length * 3);
@@ -42,6 +44,8 @@ function cut(doc, slice, simplify) {
       simplifier: MeshoptSimplifier, ratio: rule.ratio, error: rule.error ?? 0.001, lockBorder: rule.lockBorder ?? false,
     });
   }
+  const smooth = config.creaseNormals?.find((r) => matchesPart(r, slice.part));
+  if (smooth) creaseNormals(primitive, smooth.degrees);
   return primitive;
 }
 
@@ -80,6 +84,28 @@ function planarUv(doc, primitives) {
     }
     p.setAttribute('TEXCOORD_0', doc.createAccessor().setType('VEC2').setArray(uv).setBuffer(doc.getRoot().listBuffers()[0]));
   }
+}
+
+const BLACK_PIXEL = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC', 'base64',
+);
+
+/** A display for a model without one: a quad facing the driver, in game axes. */
+function screenQuad(doc, { centre: [x, y, z], width, height, tilt = 0 }) {
+  const buffer = doc.getRoot().listBuffers()[0];
+  const lean = (tilt * Math.PI) / 180;
+  const [dy, dz] = [(Math.cos(lean) * height) / 2, (-Math.sin(lean) * height) / 2];
+  const w = width / 2;
+  const position = [x - w, y - dy, z - dz, x + w, y - dy, z - dz, x + w, y + dy, z + dz, x - w, y + dy, z + dz];
+  const normal = [0, Math.sin(lean), Math.cos(lean)];
+  // The game draws its own canvas here; a one pixel map keeps the UVs through pruning.
+  const map = doc.createTexture('screen_quad').setMimeType('image/png').setImage(BLACK_PIXEL);
+  const material = doc.createMaterial('screen_quad').setBaseColorTexture(map);
+  const attribute = (type, array) => doc.createAccessor().setType(type).setArray(array).setBuffer(buffer);
+  return doc.createPrimitive().setMaterial(material)
+    .setAttribute('POSITION', attribute('VEC3', new Float32Array(position)))
+    .setAttribute('NORMAL', attribute('VEC3', new Float32Array([...normal, ...normal, ...normal, ...normal])))
+    .setIndices(attribute('SCALAR', new Uint32Array([0, 1, 2, 0, 2, 3])));
 }
 
 /** A downward-facing disc that fills a hole left when `overhead` is hidden. */
@@ -126,12 +152,13 @@ export function assemble(doc, scene, slices, place, config) {
   const groups = new Map();
   for (const slice of slices) {
     if (slice.group === 'hidden') continue;
-    const primitive = cut(doc, slice, config.simplify ?? []);
+    const primitive = cut(doc, slice, config);
     if (primitive.getIndices().getCount() === 0) continue;
     transformPrimitive(primitive, place.matrix);
     if (!groups.has(slice.group)) groups.set(slice.group, []);
     groups.get(slice.group).push(primitive);
   }
+  if (config.screenQuad) groups.set('screen', [screenQuad(doc, config.screenQuad)]);
   const car = doc.createNode('car');
   scene.addChild(car);
   const add = (name, parent, primitives, origin = [0, 0, 0]) => {

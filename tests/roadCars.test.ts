@@ -2,6 +2,8 @@
  * The Vanquish, Emira and Taycan: published figures, how close the simulation
  * gets to them, and how they behave on a keyboard.
  */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { autopilot } from '../src/car/autopilot';
 import { CARS } from '../src/car/catalog';
@@ -9,6 +11,7 @@ import type { CarId, CarSpec } from '../src/car/catalog/types';
 import { GT3 } from '../src/car/catalog/gt3';
 import { initialDrivetrain } from '../src/car/drivetrain';
 import { NO_CONTROLS, spawn, speedOf, stepCar, type CarState, type Controls, type Settings } from '../src/car/physics';
+import { readGlbJson } from '../src/car/modelContract';
 import { engineTorque } from '../src/car/spec';
 import { LANE_CENTRE, roadCurvature, roadGrade, toRoadCoords } from '../src/world/road';
 
@@ -37,6 +40,10 @@ const ROWS: readonly Figures[] = [
   {
     id: 'emira', kw: 298, nm: 420, mass: 1450, drive: 'rear', gears: 6, redline: 6800,
     topKmh: 290, to100: 4.3, size: [4.41, 1.9, 1.23], wheelbase: 2.58,
+  },
+  {
+    id: 'taycan', kw: 420, nm: 650, mass: 2220, drive: 'all', gears: 2, redline: 16000,
+    topKmh: 250, to100: 4.0, size: [4.96, 1.97, 1.38], wheelbase: 2.9,
   },
 ];
 
@@ -92,6 +99,21 @@ describe('rumble strips', () => {
   });
 });
 
+describe('dash screens', () => {
+  it('keep the texture coordinates the dash is drawn with', () => {
+    for (const { spec, look } of CARS) {
+      const json = readGlbJson(new Uint8Array(readFileSync(path.join(import.meta.dirname, '../public/assets', look.model))));
+      const screen = json.nodes?.find((node) => node.name === 'screen');
+      if (!screen) continue;
+      // Compression may move the mesh into a child node.
+      const holder = screen.mesh === undefined ? json.nodes![screen.children![0]!]! : screen;
+      for (const primitive of json.meshes![holder.mesh!]!.primitives) {
+        expect(primitive.attributes.TEXCOORD_0, spec.id).toBeDefined();
+      }
+    }
+  });
+});
+
 describe.each(ROWS.map((row) => [row.id, row] as const))('the %s', (id, row) => {
   const entry = CARS.find((c) => c.spec.id === id)!;
   const spec = entry?.spec;
@@ -125,6 +147,17 @@ describe.each(ROWS.map((row) => [row.id, row] as const))('the %s', (id, row) => 
   it('is within 5% of its top speed after a minute flat out', () => {
     const kmh = flatOut(full(), 60).vf * 3.6;
     expect(Math.abs(kmh / row.topKmh - 1), `${kmh} km/h`).toBeLessThan(0.05);
+  });
+
+  it('only changes up on the way to top speed', () => {
+    let gear = 1;
+    let downs = 0;
+    flatOut(full(), 60, (car) => {
+      if (car.drivetrain.gear < gear) downs++;
+      gear = car.drivetrain.gear;
+    });
+    expect(downs).toBe(0);
+    expect(gear).toBeGreaterThan(1);
   });
 
   it('does not spin when steered half way at 100 km/h', () => {

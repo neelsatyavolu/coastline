@@ -24,9 +24,13 @@
 //   groups       rules, first match wins; unmatched triangles go to `body`
 //   simplify     [{ material?, node?, group?, ratio, error?, lockBorder? }]
 //   materials    [{ match: /material name/, edit(material) }], at build time
+//   creaseNormals [{ material?, node?, degrees }]: rebuilds normals from the triangles,
+//                keeping edges sharper than `degrees`
 //   merge        [{ match: /material name/, into: 'name' }]: draw look-alikes with one
 //                material, to save draw calls (done before the group rules)
 //   textures     { size: 1024, sizes: [{ match: /material/, size }], quality: 88 }
+//   screenQuad   { centre, width, height, tilt }: adds a display (game axes, tilt in
+//                degrees leaning back) to a model that has none
 //   screenUv     'planar' maps the dash canvas flat across `screen`; 'source' keeps UVs
 //   steeringRake degrees the steering column rises towards the driver (default 15);
 //                or steeringAxis, a game-frame axis pointing at the driver
