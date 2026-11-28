@@ -16,6 +16,11 @@ export interface CarSpec {
   readonly cgHeight: number;
   readonly halfWidth: number;
   readonly halfLength: number;
+  /**
+   * Metres the middle of the body, and so the collision box, sits ahead of the centre
+   * of mass. Default 0. Mid-engined cars carry their weight behind the middle.
+   */
+  readonly bodyAhead?: number;
   /** Distance between the left and right hub centres. */
   readonly track: number;
   readonly wheelRadius: number;
@@ -47,6 +52,9 @@ export interface CarSpec {
   /** Speed in m/s past which the limiter takes the power away; top gear must reach it. */
   readonly topSpeed: number;
 }
+
+/** See `CarSpec.bodyAhead`. */
+export const bodyAhead = (spec: CarSpec): number => spec.bodyAhead ?? 0;
 
 /** A camera fixed to the car, in the car's frame: +X right, +Y up, -Z forward. */
 export interface Mounted {

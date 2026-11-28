@@ -3,7 +3,7 @@ import { clamp, wrapAngle } from '../core/math';
 import { barrierLand, barrierSea } from '../world/lanes';
 import { roadHeading, toRoadCoords } from '../world/road';
 import { cutHeight } from '../world/terrain';
-import type { CarSpec } from './catalog/types';
+import { bodyAhead, type CarSpec } from './catalog/types';
 
 /** Closing speed above which contact counts as a hit rather than a lean. */
 const HIT = 0.4;
@@ -39,9 +39,15 @@ export const landLimit = (s: number): number => barrierLand(s) - clamp((cutHeigh
 export const reachAcross = (spec: CarSpec, relative: number): number =>
   spec.halfWidth * Math.abs(Math.cos(relative)) + spec.halfLength * Math.abs(Math.sin(relative));
 
+/** Where the middle of the collision box is, in road terms. */
+export const boxCoords = (spec: CarSpec, x: number, z: number, heading: number): { s: number; u: number } => {
+  const ahead = bodyAhead(spec);
+  return toRoadCoords(x + Math.sin(heading) * ahead, z - Math.cos(heading) * ahead);
+};
+
 /** The steering direction (-1 or 1) that would push into a barrier being leant on, else 0. */
 export function leaningOn(spec: CarSpec, x: number, z: number, heading: number): -1 | 0 | 1 {
-  const { s, u } = toRoadCoords(x, z);
+  const { s, u } = boxCoords(spec, x, z, heading);
   const relative = wrapAngle(heading - roadHeading(s));
   const extent = reachAcross(spec, relative);
   const side = u + extent > barrierSea(s) - LEAN_MARGIN ? 1 : u - extent < landLimit(s) + LEAN_MARGIN ? -1 : 0;
@@ -51,7 +57,7 @@ export function leaningOn(spec: CarSpec, x: number, z: number, heading: number):
 }
 
 export function collideWithBarriers(spec: CarSpec, pose: Pose): BarrierResult {
-  const { s, u } = toRoadCoords(pose.x, pose.z);
+  const { s, u } = boxCoords(spec, pose.x, pose.z, pose.heading);
   const road = roadHeading(s);
   const relative = wrapAngle(pose.heading - road);
   const extent = reachAcross(spec, relative);

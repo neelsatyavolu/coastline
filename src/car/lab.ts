@@ -10,7 +10,7 @@ import { createLoader } from '../core/assets';
 import { createSky } from '../world/sky';
 import { createCarModel, type CarModel } from './carModel';
 import { CARS, carById } from './catalog';
-import type { CarEntry } from './catalog/types';
+import { bodyAhead, type CarEntry } from './catalog/types';
 import { REQUIRED_NODES, OPTIONAL_NODES, WHEELS } from './modelContract';
 import { spawn, type CarState } from './physics';
 
@@ -90,7 +90,10 @@ function debugMarkers(model: CarModel, entry: CarEntry): THREE.Group {
     group.add(new THREE.ArrowHelper(axis, steering.getWorldPosition(new THREE.Vector3()), 0.4, 0x38e06a));
   }
   const { halfWidth, halfLength } = entry.spec;
-  const box = new THREE.Box3(new THREE.Vector3(-halfWidth, 0, -halfLength), new THREE.Vector3(halfWidth, 1.3, halfLength));
+  const middle = -bodyAhead(entry.spec);
+  const box = new THREE.Box3(
+    new THREE.Vector3(-halfWidth, 0, middle - halfLength), new THREE.Vector3(halfWidth, 1.3, middle + halfLength),
+  );
   group.add(new THREE.Box3Helper(box, 0x38e06a));
   return group;
 }

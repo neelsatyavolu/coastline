@@ -15,6 +15,8 @@ export const LT765: CarEntry = {
     cgHeight: 0.38,
     halfWidth: 0.965,
     halfLength: 2.3,
+    // The body's middle, measured from the built model.
+    bodyAhead: 0.14,
     track: 1.637,
     wheelRadius: 0.339,
 

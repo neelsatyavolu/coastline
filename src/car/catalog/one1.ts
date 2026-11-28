@@ -16,6 +16,8 @@ export const ONE1: CarEntry = {
     cgHeight: 0.36,
     halfWidth: 1.03,
     halfLength: 2.25,
+    // The body's middle, measured from the built model.
+    bodyAhead: 0.27,
     track: 1.79,
     wheelRadius: 0.335,
 

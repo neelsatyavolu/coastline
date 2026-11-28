@@ -14,6 +14,8 @@ export const EMIRA: CarEntry = {
     cgHeight: 0.43,
     halfWidth: 0.95,
     halfLength: 2.205,
+    // The body's middle, measured from the built model.
+    bodyAhead: 0.13,
     track: 1.615,
     wheelRadius: 0.343,
 

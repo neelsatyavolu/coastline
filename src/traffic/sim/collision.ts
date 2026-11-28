@@ -1,7 +1,7 @@
 /** Rigid-body contact between the player's car and a traffic vehicle. */
 import { clamp } from '../../core/math';
 import type { CarState } from '../../car/physics';
-import type { CarSpec } from '../../car/catalog/types';
+import { bodyAhead, type CarSpec } from '../../car/catalog/types';
 import { roadHeading } from '../../world/road';
 import { specOf } from '../specs';
 import { headingOf, worldX, type Vehicle } from './state';
@@ -88,8 +88,13 @@ export interface Contact {
   readonly closing: number;
 }
 
-export const playerBox = (spec: CarSpec, car: CarState): Box =>
-  ({ x: car.x, z: car.z, heading: car.heading, halfLength: spec.halfLength, halfWidth: spec.halfWidth });
+export const playerBox = (spec: CarSpec, car: Pick<CarState, 'x' | 'z' | 'heading'>): Box => {
+  const ahead = bodyAhead(spec);
+  return {
+    x: car.x + Math.sin(car.heading) * ahead, z: car.z - Math.cos(car.heading) * ahead,
+    heading: car.heading, halfLength: spec.halfLength, halfWidth: spec.halfWidth,
+  };
+};
 
 export const vehicleBox = (car: Vehicle): Box => {
   const spec = specOf(car.kind);

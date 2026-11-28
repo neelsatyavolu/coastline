@@ -1,9 +1,9 @@
 /** Sparks thrown from wherever the bodywork is being hit or dragged. */
 import * as THREE from 'three';
 import { barrierSea } from '../world/lanes';
-import { roadHeading, toRoadCoords } from '../world/road';
-import { landLimit, reachAcross } from './barriers';
-import type { CarSpec } from './catalog/types';
+import { roadHeading } from '../world/road';
+import { boxCoords, landLimit, reachAcross } from './barriers';
+import { bodyAhead, type CarSpec } from './catalog/types';
 import type { CarState } from './physics';
 
 const COUNT = 320;
@@ -22,16 +22,18 @@ export function contactOffset(
   spec: CarSpec, car: Pick<CarState, 'x' | 'z' | 'heading' | 'vf'>, previousVf: number,
   out: ContactSide = { x: 0, z: 0 },
 ): ContactSide {
-  const { s, u } = toRoadCoords(car.x, car.z);
+  const { s, u } = boxCoords(spec, car.x, car.z, car.heading);
   const road = roadHeading(s);
   const relative = car.heading - road;
   const extent = reachAcross(spec, relative);
   const side = u + extent > barrierSea(s) - 0.3 ? 1 : u - extent < landLimit(s) + 0.3 ? -1 : 0;
+  // The middle of the body, ahead of the centre of mass on some cars.
+  const ahead = bodyAhead(spec);
   if (side !== 0) {
-    out.x = Math.cos(road) * side * spec.halfWidth;
-    out.z = Math.sin(road) * side * spec.halfWidth;
+    out.x = Math.cos(road) * side * spec.halfWidth + Math.sin(car.heading) * ahead;
+    out.z = Math.sin(road) * side * spec.halfWidth - Math.cos(car.heading) * ahead;
   } else {
-    const end = car.vf <= previousVf ? spec.halfLength : -spec.halfLength;
+    const end = (car.vf <= previousVf ? spec.halfLength : -spec.halfLength) + ahead;
     out.x = Math.sin(car.heading) * end;
     out.z = -Math.cos(car.heading) * end;
   }

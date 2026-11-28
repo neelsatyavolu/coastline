@@ -15,6 +15,8 @@ export const JESKO: CarEntry = {
     cgHeight: 0.36,
     halfWidth: 1.015,
     halfLength: 2.305,
+    // The body's middle, measured from the built model.
+    bodyAhead: 0.19,
     track: 1.68,
     wheelRadius: 0.363,
 

@@ -20,6 +20,8 @@ export const NEVERA: CarEntry = {
     cgHeight: 0.38,
     halfWidth: 0.995,
     halfLength: 2.375,
+    // The body's middle, measured from the built model.
+    bodyAhead: 0.165,
     track: 1.69,
     wheelRadius: 0.356,
 

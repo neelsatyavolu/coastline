@@ -5,7 +5,7 @@ import { clamp, damp } from '../core/math';
 import { surfaceHeight } from '../world/terrain';
 import { toRoadCoords } from '../world/road';
 import { refine, texturesOf, type Refined } from './carMaterials';
-import type { CarEntry, CarLook } from './catalog/types';
+import { bodyAhead, type CarEntry, type CarLook } from './catalog/types';
 import { createContactShadow } from './contactShadow';
 import { createDashScreen, type DashReadout } from './dashScreen';
 import { WHEELS } from './modelContract';
@@ -127,11 +127,13 @@ export async function createCarModel(
   // Wheels stay planted on the road while the body moves on its springs.
   for (const { hub } of wheels) root.add(hub);
   body.add(car);
+  // The shadow is drawn about the middle of the body.
+  const ahead = bodyAhead(spec);
   const shadow = createContactShadow(
-    wheels.map(({ rest }) => ({ x: rest.x, z: rest.z })),
+    wheels.map(({ rest }) => ({ x: rest.x, z: rest.z + ahead })),
     { halfWidth: spec.halfWidth + 0.02, halfLength: spec.halfLength + 0.1 },
   );
-  shadow.position.y = 0.025;
+  shadow.position.set(0, 0.025, -ahead);
   root.add(body, shadow);
 
   const halfTrack = spec.track / 2;

@@ -15,6 +15,8 @@ export const W1: CarEntry = {
     cgHeight: 0.38,
     halfWidth: 1.035,
     halfLength: 2.32,
+    // The body's middle, measured from the built model.
+    bodyAhead: 0.155,
     track: 1.643,
     wheelRadius: 0.346,
 
