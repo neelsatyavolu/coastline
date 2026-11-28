@@ -8,7 +8,8 @@ import { CARS } from '../src/car/catalog';
 import type { CarId, CarSpec } from '../src/car/catalog/types';
 import { initialDrivetrain, wheelRpm } from '../src/car/drivetrain';
 import { NO_CONTROLS, spawn, speedOf, stepCar, type CarState, type Controls, type Settings } from '../src/car/physics';
-import { BARRIER_LAND, BARRIER_SEA, roadGrade, roadHeading, toRoadCoords } from '../src/world/road';
+import { barrierLand, barrierSea } from '../src/world/lanes';
+import { roadGrade, roadHeading, toRoadCoords } from '../src/world/road';
 
 const DT = 1 / 120;
 const KMH = 3.6;
@@ -92,16 +93,20 @@ describe.each(TARGETS)('the $id', ({ id, zeroTo100, top }) => {
           ...spawn(s), heading: roadHeading(s) + (side * Math.PI) / 6, vf: 130,
           drivetrain: { ...initialDrivetrain, gear },
         };
+        /** How far past that side's barrier, wherever the road has it, the car's centre is. */
+        const past = (at: CarState): number => {
+          const { s: along, u } = toRoadCoords(at.x, at.z);
+          return side * (u - (side > 0 ? barrierSea(along) : barrierLand(along)));
+        };
         let furthest = -Infinity;
         for (let i = 0; i < 240; i++) {
           car = stepCar(car, { ...NO_CONTROLS, throttle: 1 }, settings, DT).car;
-          furthest = Math.max(furthest, side * toRoadCoords(car.x, car.z).u);
+          furthest = Math.max(furthest, past(car));
         }
-        const barrier = side > 0 ? BARRIER_SEA : -BARRIER_LAND;
-        expect(furthest, `s=${s} side ${side}`).toBeLessThan(barrier);
+        expect(furthest, `s=${s} side ${side}`).toBeLessThan(0);
         // It really reached the rail.
-        expect(furthest, `s=${s} side ${side}`).toBeGreaterThan(barrier - 2.6);
-        expect(side * toRoadCoords(car.x, car.z).u, `s=${s} side ${side}`).toBeLessThan(barrier);
+        expect(furthest, `s=${s} side ${side}`).toBeGreaterThan(-2.6);
+        expect(past(car), `s=${s} side ${side}`).toBeLessThan(0);
       }
     }
   });

@@ -17,16 +17,16 @@ export const LANE_WIDTH = 3.5;
 export const BASE_HALF_WIDTH = 5.4;
 
 /** Length of a stretch with one lane count. */
-export const SECTION_LENGTH = 1400;
+export const SECTION_LENGTH = 1800;
 /** Taper length per lane gained or lost. */
 export const TAPER_PER_LANE = 160;
 /**
  * Full-width road between two tapers when two lanes come or go together, so
  * each lane ends on its own and its merge arrows sit on a steady road.
  */
-const LANE_HOLD = 220;
+const LANE_HOLD = 170;
 /** No extra lanes this close to a bridge deck. */
-const BRIDGE_CLEAR = 200;
+const BRIDGE_CLEAR = 60;
 /** Beyond this, `laneEndAhead` reports Infinity. */
 export const LANE_END_RANGE = 400;
 
@@ -34,7 +34,8 @@ export const LANE_END_RANGE = 400;
 export function sectionLanes(k: number): 1 | 2 | 3 {
   if (k <= 0) return 1;
   const roll = hash(k, 611);
-  return roll < 0.4 ? 1 : roll < 0.72 ? 2 : 3;
+  // Weighted to the wide end: bends and bridges take much of it away again.
+  return roll < 0.1 ? 1 : roll < 0.25 ? 2 : 3;
 }
 
 /** Spacing of two lanes' tapers when they come or go together. */

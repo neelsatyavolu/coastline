@@ -39,7 +39,7 @@ export function createGame(
   const mirror = createMirror(renderer, stage, element('hud'));
   const rig = createCameraRig(innerWidth / innerHeight);
   rig.setCar(stage.entry);
-  const simulation = createSimulation(60, stage.features);
+  const simulation = createSimulation(60, stage.features, stage.events);
   const { spec } = stage.entry;
   const stats = new URLSearchParams(location.search).has('stats') ? element('stats') : null;
   let preferences = initial;
@@ -157,6 +157,8 @@ export function createGame(
     const events = running
       ? simulation.advance(step, controls, { ...preferences, spec }, auto)
       : { shifts: [], impact: 0 };
+    // Held back while paused, so nothing is scored or chased on a still frame.
+    const happened = running ? stage.events.drain() : [];
     const car = simulation.view;
     const telemetry = simulation.telemetry;
     const speed = speedOf(car);
@@ -206,7 +208,7 @@ export function createGame(
     for (const feature of stage.features) {
       feature.update?.({
         time, dt: step, carS: s, originS, camera: rig.camera, mirror: rear, car, speed, view: rig.view,
-        quality: preferences.quality, traffic: preferences.traffic, audio, renderHeight,
+        quality: preferences.quality, traffic: preferences.traffic, audio, renderHeight, happened, selfDriving: auto,
       });
     }
 
