@@ -8,6 +8,7 @@ import {
 } from './geology/coast';
 import { narrow } from './lanes';
 import { BRIDGE_SPACING, bridgeInCell, onBridge } from './bridges';
+import { TUNNEL_COVER, tunnelCover } from './tunnels';
 
 export const SEA_LEVEL = 0;
 /** Where the shoulder ends and natural ground begins. */
@@ -38,14 +39,24 @@ export function coastShape(s: number): CoastShape {
   const bluff = smooth + ragged;
   const cliff = 11 + 12 * clamp01(0.5 + noise1(s / 91, 23));
   // Where a landmark widens the shelf its edge still needs bites out of it.
-  const shelf = requiredShelf(s, bluff);
+  // A tunnel's headland needs a broad shoulder of ground over the sea cliff.
+  const shelf = Math.max(requiredShelf(s, bluff), 15 * tunnelCover(s));
   const bites = ((noise1(s / 14, 28) + 1) * 2.4 + (noise1(s / 5.5, 29) + 1)) * smoothstep(0, 4, shelf - bluff);
   return { bluff: shelf + bites, cliff };
 }
 
 /** Height of the rock cut beside the inland shoulder. */
-export const cutHeight = (s: number): number =>
-  Math.max(0, noise1(s / 170, 31) - 0.08) * 22 * (1 - canyonFactor(s));
+export const cutHeight = (s: number): number => Math.max(
+  Math.max(0, noise1(s / 170, 31) - 0.08) * 22 * (1 - canyonFactor(s)),
+  TUNNEL_COVER * tunnelCover(s),
+);
+
+/** The seaward side of a tunnel's headland: a rock wall beside the road, then a crest falling to the cliff. */
+function tunnelShoulder(s: number, d: number): number {
+  const cover = tunnelCover(s);
+  if (cover <= 0) return 0;
+  return cover * (TUNNEL_COVER * smoothstep(1.8, 4.6, d) + 5 * smoothstep(4.6, 10, d) - Math.max(0, d - 10) * 0.7);
+}
 
 function seaSideHeight(s: number, d: number, base: number): number {
   const { bluff, cliff } = coastShape(s);
@@ -56,7 +67,8 @@ function seaSideHeight(s: number, d: number, base: number): number {
   // Knuckles of rock along the brink of a broad headland break its level skyline.
   const crest = Math.max(0, ridged2(s / 12.5, d / 8, 2, 52) - 0.45) * 5.2
     * smoothstep(bluff - 8, bluff - 1.5, Math.min(d, bluff)) * smoothstep(13, 22, bluff);
-  const shelfY = base - 0.18 - Math.min(d, bluff) * 0.055 + bumps * smoothstep(1.5, 9, d) * 1.7 - notch + crest;
+  const shelfY = base - 0.18 - Math.min(d, bluff) * 0.055 + bumps * smoothstep(1.5, 9, d) * 1.7 - notch + crest
+    + tunnelShoulder(s, Math.min(d, bluff));
   if (d <= bluff) return shelfY;
   const t = (d - bluff) / cliff;
   let height = SEA_LEVEL - 2.5 - Math.min(10, (t - 1) * 6);

@@ -12,6 +12,7 @@ import { hash } from '../core/noise';
 import { BEND_SPACING, LANE_MARGIN, bendInCell } from './bends';
 import { lateralX, toRoadCoords, type RoadCoords } from './road';
 import { BRIDGE_SPACING, bridgeInCell } from './terrain';
+import { TUNNEL_APPROACH, tunnelsBetween } from './tunnels';
 
 export const LANE_WIDTH = 3.5;
 export const BASE_HALF_WIDTH = 5.4;
@@ -79,7 +80,7 @@ function scheduledRuns(level: 2 | 3, from: number, to: number): Piece[] {
   return runs;
 }
 
-/** Stretches with only one lane each way: bridges and sharp bends, with their margins, in order. */
+/** Stretches with only one lane each way: bridges, sharp bends and tunnels, with their margins, in order. */
 function narrowZones(from: number, to: number): Piece[] {
   const zones: Piece[] = [];
   for (let c = Math.floor(from / BRIDGE_SPACING) - 1; c <= Math.floor(to / BRIDGE_SPACING) + 1; c++) {
@@ -91,6 +92,9 @@ function narrowZones(from: number, to: number): Piece[] {
   for (let c = Math.floor(from / BEND_SPACING) - 1; c <= Math.floor(to / BEND_SPACING) + 1; c++) {
     const bend = bendInCell(c);
     if (bend) zones.push({ a: bend.start - LANE_MARGIN, b: bend.end + LANE_MARGIN });
+  }
+  for (const tunnel of tunnelsBetween(from, to)) {
+    zones.push({ a: tunnel.start - TUNNEL_APPROACH - LANE_MARGIN, b: tunnel.end + TUNNEL_APPROACH + LANE_MARGIN });
   }
   return zones.sort((p, q) => p.a - q.a);
 }

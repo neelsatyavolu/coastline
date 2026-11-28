@@ -5,6 +5,7 @@ import { floraFeature } from '../world/flora/feature';
 import { createSeaFeature } from '../world/sea/feature';
 import { createRoadside, createSites } from '../world/landmarks';
 import { createAir } from '../world/air/air';
+import { createTunnels } from '../world/tunnel/feature';
 import { createTrafficFeature } from '../traffic/feature';
 import type { FeatureFactory } from './feature';
 
@@ -16,6 +17,7 @@ export const FEATURES: readonly FeatureFactory[] = [
   createSeaFeature,
   createSites,
   createRoadside,
+  createTunnels,
   createAir,
   createTrafficFeature,
 ];

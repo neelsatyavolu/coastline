@@ -10,6 +10,7 @@ import { cachedSun } from './flora/light';
 import { plantDeadwood, plantTrees } from './flora/forest';
 import { FLORA_RULES } from './flora/rules';
 import { SHOULDER, onBridge, terrainHeight } from './terrain';
+import { tunnelCover } from './tunnels';
 
 export interface Placement {
   readonly s: number;
@@ -43,7 +44,7 @@ function furniture(s0: number): Partial<Record<ScatterKind, Placement[]>> {
   const pole: Placement[] = [];
   // Delineators stand just behind the inland rail, out of the car's reach.
   for (let s = s0; s < s0 + CHUNK_LENGTH; s += 12) {
-    if (!onBridge(s)) reflector.push({ s, u: -(SHOULDER + 2.45), width: 1, height: 1, yaw: -roadHeading(s) });
+    if (!onBridge(s) && tunnelCover(s) === 0) reflector.push({ s, u: -(SHOULDER + 2.45), width: 1, height: 1, yaw: -roadHeading(s) });
   }
   // The wires strung between poles come from the same schedule.
   for (const s of polesBetween(s0, s0 + CHUNK_LENGTH)) {
