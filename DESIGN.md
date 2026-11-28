@@ -57,6 +57,15 @@ signs and number plates.
 +------------------------------------------------------+
 ```
 
+The road strip stands above the postmile: a `--sea` panel at 55% with the road
+ahead drawn straight, the centre line in `--line`, traffic in `--fog` (oncoming
+in `--haze`), police in `--redline` and the player a `--line` arrowhead.
+
+Cockpit and bonnet views hang a 4:1 rear-view mirror at the top centre, in a 3px
+`--sea` rim with a 6px radius. On narrow windows the bend warning and the camera
+message move down to clear it. The mirror and the strip step back with the dials
+while paused.
+
 Start screen: one left-aligned column over the live drive, darkened only on the
 left. Pause: a single column sheet from the left edge, the scene still visible.
 

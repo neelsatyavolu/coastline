@@ -41,8 +41,12 @@ export const geologyFeature: FeatureFactory = async ({ loader, sky }): Promise<F
     console.error(new Error(`Rock builder stopped: ${event.message}`));
   };
 
+  const group = new THREE.Group().add(pool.group, ...warmUp);
+  // The pool is filled with the rocks the main camera sees, none of which are behind the car.
+  group.userData.notInMirror = true;
+
   return {
-    group: new THREE.Group().add(pool.group, ...warmUp),
+    group,
     buildChunk(index, lod) {
       const holder = new THREE.Group();
       let batch: RockBatch | null = null;

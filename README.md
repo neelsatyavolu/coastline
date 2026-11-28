@@ -43,7 +43,8 @@ and `?stats` for frame rate, render scale, draw calls, triangles and distance.
 
 ## Controls
 
-Driving needs a keyboard. On a touch screen you can watch the car drive itself.
+Driving needs a keyboard or a gamepad. On a touch screen you can watch the car
+drive itself.
 
 | Key | Action |
 |---|---|
@@ -60,6 +61,14 @@ Driving needs a keyboard. On a touch screen you can watch the car drive itself.
 | F | Full screen |
 | Esc | Pause and settings |
 | Mouse drag, wheel | Look around, zoom |
+
+A gamepad in the browser's standard mapping works alongside the keys: left stick
+to steer, triggers for the pedals, A handbrake, bumpers to shift (manual
+gearbox), Y camera, X back onto the road, Start for the pause sheet. Press Drive
+with the mouse or keyboard first. A held driving key overrides the pad.
+
+The strip at the left shows the next 600 m of road with its lanes and traffic,
+and the cockpit and bonnet views have a rear-view mirror.
 
 The pause sheet sets driving help, gearbox, traffic, units, graphics and sound.
 Settings are saved in the browser. A self-driving car that gets stuck is put

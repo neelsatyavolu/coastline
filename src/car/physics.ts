@@ -29,6 +29,8 @@ export interface Controls {
   readonly handbrake: boolean;
   readonly shiftUp: boolean;
   readonly shiftDown: boolean;
+  /** The wheel and pedals are positions from a stick and triggers: follow them closely. */
+  readonly analogue?: boolean;
 }
 
 export const NO_CONTROLS: Controls = {
@@ -136,9 +138,15 @@ export function steeringLimit(spec: CarSpec, speed: number): number {
   return Math.min(0.56, Math.atan((spec.wheelbase * cornering * 0.86) / (speed * speed + 1)) + 0.052);
 }
 
-function steer(car: CarState, input: number, settings: Settings, dt: number): [number, number] {
+/** Lock-widths a second the wheel follows a stick: quick enough not to be felt. */
+const STICK_RATE = 10;
+/** How quickly the pedals follow a trigger, 1/s. */
+const TRIGGER_RATE = 30;
+
+function steer(car: CarState, input: number, analogue: boolean, settings: Settings, dt: number): [number, number] {
   const reversing = input !== 0 && Math.sign(input) !== Math.sign(car.steerPosition) && car.steerPosition !== 0;
-  const rate = input === 0 ? 5.5 : reversing ? 8 : 3.1;
+  // A key is all or nothing, so the wheel is eased towards it; a stick already says where it should be.
+  const rate = analogue ? STICK_RATE : input === 0 ? 5.5 : reversing ? 8 : 3.1;
   const position = approach(car.steerPosition, clamp(input, -1, 1), rate * dt);
   const speed = speedOf(car);
   let angle = position * steeringLimit(settings.spec, speed);
@@ -156,12 +164,13 @@ export function stepCar(
   const { s, u } = toRoadCoords(car.x, car.z);
   const offroad = onBridge(s) ? 0 : smoothstep(SHOULDER - 0.4, SHOULDER + 1.1, Math.abs(narrow(s, u)));
   const grip = spec.grip * surfaceGrip.value * (1 - 0.42 * offroad);
-  const throttle = damp(car.throttle, controls.throttle, controls.throttle > car.throttle ? 11 : 18, dt);
-  const brakeInput = damp(car.brake, controls.brake, controls.brake > car.brake ? 13 : 20, dt);
+  const analogue = controls.analogue === true;
+  const throttle = damp(car.throttle, controls.throttle, analogue ? TRIGGER_RATE : controls.throttle > car.throttle ? 11 : 18, dt);
+  const brakeInput = damp(car.brake, controls.brake, analogue ? TRIGGER_RATE : controls.brake > car.brake ? 13 : 20, dt);
   // Tyres cranked into a rail would only grind the car to a halt against it.
   const into = leaningOn(spec, car.x, car.z, car.heading);
   const wheel = into * controls.steer > 0 ? into * Math.min(Math.abs(controls.steer), LEAN_STEER) : controls.steer;
-  const [steerPosition, steerAngle] = steer(car, wheel, settings, dt);
+  const [steerPosition, steerAngle] = steer(car, wheel, analogue, settings, dt);
 
   const speed = speedOf(car);
   const downforce = 0.5 * AIR * spec.downforceArea * speed * speed;

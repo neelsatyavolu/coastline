@@ -5,6 +5,8 @@ import { createGrassField } from './grassField';
 
 export const floraFeature: FeatureFactory = async ({ sky }) => {
   const grass = createGrassField(sky.sunDirection);
+  // Tufts behind the car are specks in the mirror.
+  grass.group.userData.notInMirror = true;
   return {
     group: grass.group,
     update({ camera, originS, quality, time }) {
