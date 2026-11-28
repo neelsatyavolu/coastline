@@ -6,6 +6,7 @@ import { requiredShelf, siteInfluence, type Site } from './sites';
 import {
   BEACH_FOOT, FALLS_FOOT, FALLS_HEIGHT, FALLS_TOP, beachHeight, coveFactor, creekS, strataLedges,
 } from './geology/coast';
+import { narrow } from './lanes';
 
 export const SEA_LEVEL = 0;
 /** Where the shoulder ends and natural ground begins. */
@@ -150,8 +151,12 @@ export function terrainHeight(s: number, u: number): number {
   return height;
 }
 
-/** Height the car rides on: the paved road, its verges, or open ground. */
-export function surfaceHeight(s: number, u: number): number {
+/**
+ * Height the car rides on: the paved road, its verges, or open ground. Takes the
+ * real offset `u`; the ground itself is shaped on the narrow road's offsets.
+ */
+export function surfaceHeight(s: number, real: number): number {
+  const u = narrow(s, real);
   const paved = roadY(s) + roadSurfaceOffset(s, u);
   const blend = smoothstep(SHOULDER, SHOULDER + 1.6, Math.abs(u));
   return blend <= 0 || onBridge(s) ? paved : lerp(paved, terrainHeight(s, u), blend);

@@ -4,7 +4,7 @@ import {
   archFootline, landformParts, landformsInChunk, stackWaterline, type LandformPart,
 } from '../geology/landforms';
 import { washRocks } from '../geology/placements';
-import { lateralX, toRoadCoords } from '../road';
+import { sceneCoords, sceneX } from '../lanes';
 import { SHOULDER, terrainHeight } from '../terrain';
 
 export interface Rock {
@@ -59,11 +59,11 @@ const cache = new Map<number, readonly Rock[]>();
 const CACHE_LIMIT = 80;
 
 const rockAt = (kind: Rock['kind'], x: number, s: number, radius: number): Rock =>
-  ({ kind, x, s, radius, u: toRoadCoords(x, -s).u });
+  ({ kind, x, s, radius, u: sceneCoords(x, -s).u });
 
 function offshore(index: number): Rock[] {
   return landformsInChunk(index).flatMap((form) => {
-    const x = lateralX(form.s, form.u);
+    const x = sceneX(form.s, form.u);
     return landformParts(form).flatMap((part): Rock[] => {
       const s = form.s - part.dz;
       if (part.shape === 'stack') return [stackRock(part, x + part.dx, s)];
@@ -78,7 +78,7 @@ function shallows(index: number): Rock[] {
     const [x, base, z] = [rock.matrix[12]!, rock.matrix[13]!, rock.matrix[14]!];
     const top = rock.centre[1] * 2 - base;
     if (base > 0.6 || top < 0.3) return [];
-    const { s, u } = toRoadCoords(x, z);
+    const { s, u } = sceneCoords(x, z);
     if (u < SHOULDER || terrainHeight(s, u) > 0.8) return [];
     const width = Math.hypot(rock.matrix[0]!, rock.matrix[1]!, rock.matrix[2]!);
     return [{ kind: 'shelf', x, s, u, radius: width * SHELF_SHARE }];

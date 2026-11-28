@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { randomStream } from '../../../core/noise';
 import { CHUNK_LENGTH } from '../../chunkTypes';
-import { lateralX, roadGrade, roadHeading, roadSlopeX, roadSurfaceOffset, roadY } from '../../road';
+import { sceneX } from '../../lanes';
+import { roadGrade, roadHeading, roadSlopeX, roadSurfaceOffset, roadY } from '../../road';
 import { sitesBetween } from '../../sites';
 import { sunVisibility, type SunDirection } from '../../sunShadow';
 import { createMeshGround } from '../../terrainMesh';
@@ -57,7 +58,7 @@ function walls(s0: number, sun: SunDirection, out: Item[]): void {
     let lit = sampled.get(group);
     if (lit === undefined) {
       const s = s0 + (group * 8 + 4) * WALL_LENGTH;
-      sampled.set(group, (lit = sunVisibility(lateralX(s, 7.2), deck(s, 7.2) + 0.8, -s, sun)));
+      sampled.set(group, (lit = sunVisibility(sceneX(s, 7.2), deck(s, 7.2) + 0.8, -s, sun)));
     }
     return lit;
   };
@@ -71,13 +72,13 @@ function walls(s0: number, sun: SunDirection, out: Item[]): void {
       const at = s + end * (WALL_LENGTH / 2 + 0.1);
       out.push({
         pool: 'wallA',
-        matrix: compose(lateralX(at, 7.28), deck(at, 7.2), -(at - s0), -roadHeading(at), [1.4, 1.28, 0.19]),
+        matrix: compose(sceneX(at, 7.28), deck(at, 7.2), -(at - s0), -roadHeading(at), [1.4, 1.28, 0.19]),
         data: [litNear(Math.floor(i / 8))],
       });
     }
     out.push({
       pool: i % 2 ? 'wallA' : 'wallB',
-      matrix: compose(lateralX(s, 7.2), deck(s, 7.2), -(s - s0), -roadHeading(s), [1, 1, stretch], Math.atan(roadGrade(s))),
+      matrix: compose(sceneX(s, 7.2), deck(s, 7.2), -(s - s0), -roadHeading(s), [1, 1, stretch], Math.atan(roadGrade(s))),
       data: [litNear(Math.floor(i / 8))],
     });
   }
@@ -85,7 +86,7 @@ function walls(s0: number, sun: SunDirection, out: Item[]): void {
 
 function signs(s0: number, atlas: SignAtlas, out: Item[]): void {
   const post = (sign: Sign, side: number, top: number, yaw: number): void => {
-    const x = lateralX(sign.s, sign.u) + Math.cos(yaw) * side - Math.sin(yaw) * 0.07;
+    const x = sceneX(sign.s, sign.u) + Math.cos(yaw) * side - Math.sin(yaw) * 0.07;
     const z = -(sign.s - s0) - Math.sin(yaw) * side - Math.cos(yaw) * 0.07;
     const foot = deck(sign.s, sign.u) - 0.9;
     out.push({ pool: 'post', matrix: compose(x, foot, z, yaw, [1, top + 0.9, 1]), data: [1] });
@@ -94,7 +95,7 @@ function signs(s0: number, atlas: SignAtlas, out: Item[]): void {
     sign: Sign, key: string, y: number, yaw: number, dx = 0, lift = 0, size = 1,
   ): void => {
     const cell = atlas.cell(key);
-    const x = lateralX(sign.s, sign.u) + Math.cos(yaw) * dx + Math.sin(yaw) * lift;
+    const x = sceneX(sign.s, sign.u) + Math.cos(yaw) * dx + Math.sin(yaw) * lift;
     const z = -(sign.s - s0) - Math.sin(yaw) * dx + Math.cos(yaw) * lift;
     out.push({
       pool: 'sign',
@@ -137,7 +138,7 @@ function studs(s0: number, out: Item[]): void {
   const add = (s: number, u: number, y: number, colour: THREE.Color, size: readonly [number, number, number], roll = 0): void => {
     out.push({
       pool: 'stud',
-      matrix: compose(lateralX(s, u), deck(s, u) + y, -(s - s0), -roadHeading(s), size, Math.atan(roadGrade(s)), roll),
+      matrix: compose(sceneX(s, u), deck(s, u) + y, -(s - s0), -roadHeading(s), size, Math.atan(roadGrade(s)), roll),
       data: [], colour,
     });
   };
@@ -163,7 +164,7 @@ function pebbles(s0: number, index: number, out: Item[]): void {
     const yaw = random() * Math.PI * 2;
     if (onBridge(s)) continue;
     const y = deck(s, u) + (Math.abs(u) < SHOULDER ? size * 0.2 : -0.1 + size * 0.3);
-    out.push({ pool: 'pebble', matrix: compose(lateralX(s, u), y, -(s - s0), yaw, [size, size, size]), data: [], colour });
+    out.push({ pool: 'pebble', matrix: compose(sceneX(s, u), y, -(s - s0), yaw, [size, size, size]), data: [], colour });
   }
 }
 
@@ -178,8 +179,8 @@ function mailboxes(s0: number, sun: SunDirection, out: Item[]): void {
     const yaw = (side < 0 ? Math.PI / 2 : -Math.PI / 2) - roadHeading(s);
     const y = deck(s, u) - 0.12;
     out.push({
-      pool: 'mailbox', matrix: compose(lateralX(s, u), y, -(s - s0), yaw),
-      data: [sunVisibility(lateralX(s, u), y + 1.2, -s, sun)],
+      pool: 'mailbox', matrix: compose(sceneX(s, u), y, -(s - s0), yaw),
+      data: [sunVisibility(sceneX(s, u), y + 1.2, -s, sun)],
     });
   }
 }
@@ -190,14 +191,14 @@ function pasture(index: number, sun: SunDirection, out: Item[]): void {
   const grazers = grazersIn(index);
   if (fence.length === 0 && grazers.length === 0) return;
   const ground = createMeshGround(s0, 0);
-  const lit = sunVisibility(lateralX(s0 + 60, -22), ground(s0 + 60, -22) + 1, -(s0 + 60), sun);
+  const lit = sunVisibility(sceneX(s0 + 60, -22), ground(s0 + 60, -22) + 1, -(s0 + 60), sun);
   for (const s of fence) {
     const y = ground(s, FENCE_U);
     const rise = ground(s + FENCE_LENGTH, FENCE_U) - y;
-    const run = lateralX(s + FENCE_LENGTH, FENCE_U) - lateralX(s, FENCE_U);
+    const run = sceneX(s + FENCE_LENGTH, FENCE_U) - sceneX(s, FENCE_U);
     out.push({
       pool: 'fence',
-      matrix: compose(lateralX(s, FENCE_U), y, -(s - s0), -Math.atan(run / FENCE_LENGTH),
+      matrix: compose(sceneX(s, FENCE_U), y, -(s - s0), -Math.atan(run / FENCE_LENGTH),
         [1, 1, Math.hypot(1, run / FENCE_LENGTH)], Math.atan(rise / Math.hypot(FENCE_LENGTH, run))),
       data: [lit],
     });
@@ -205,7 +206,7 @@ function pasture(index: number, sun: SunDirection, out: Item[]): void {
   for (const g of grazers) {
     out.push({
       pool: g.kind,
-      matrix: compose(lateralX(g.s, g.u), ground(g.s, g.u), -(g.s - s0), g.yaw, [g.scale, g.scale, g.scale]),
+      matrix: compose(sceneX(g.s, g.u), ground(g.s, g.u), -(g.s - s0), g.yaw, [g.scale, g.scale, g.scale]),
       data: [lit],
     });
   }
@@ -217,7 +218,7 @@ function callBoxes(s0: number, out: Item[]): void {
     if (s < s0 || onBridge(s) || cutHeight(s) > 0.8) continue;
     const u = -9.35;
     out.push({
-      pool: 'callBox', matrix: compose(lateralX(s, u), deck(s, u) - 0.1, -(s - s0), Math.PI / 4 - roadHeading(s)), data: [1],
+      pool: 'callBox', matrix: compose(sceneX(s, u), deck(s, u) - 0.1, -(s - s0), Math.PI / 4 - roadHeading(s)), data: [1],
     });
   }
 }
@@ -226,7 +227,7 @@ function wires(index: number): ChunkRoadside['wires'] {
   const s0 = index * CHUNK_LENGTH;
   const ground = createMeshGround(s0, 0);
   const top = (s: number, du: number): THREE.Vector3 =>
-    new THREE.Vector3(lateralX(s, POLE_U + du), ground(s, POLE_U) + 8.52, -(s - s0));
+    new THREE.Vector3(sceneX(s, POLE_U + du), ground(s, POLE_U) + 8.52, -(s - s0));
   // The middle wire rides an insulator on the pole head, a little higher.
   return polesBetween(s0, s0 + CHUNK_LENGTH).flatMap((s) => {
     const next = nextPole(s);

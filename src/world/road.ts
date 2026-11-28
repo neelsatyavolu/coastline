@@ -9,11 +9,15 @@
 import { clamp, smoothstep } from '../core/math';
 import { noise1 } from '../core/noise';
 
+/**
+ * Sizes of the narrow road, one lane each way. Where the highway is wider these
+ * are narrow-road offsets for scenery; `./lanes` gives the real edges.
+ */
 export const ROAD_HALF_WIDTH = 5.4;
-/** Lateral positions of the barriers the car collides with. */
+/** Lateral positions of the barriers on the narrow road. */
 export const BARRIER_SEA = 6.7;
 export const BARRIER_LAND = -7.6;
-/** Centre of the driving lane next to the ocean. */
+/** Centre of the inner lane next to the ocean, the same at every width. */
 export const LANE_CENTRE = 1.9;
 
 /** The first stretch is straight so the car can get going. */
@@ -59,7 +63,10 @@ export function toRoadCoords(x: number, z: number): RoadCoords {
 /** World X of the point `u` metres to the side of the road at distance `s`. */
 export const lateralX = (s: number, u: number): number => roadX(s) + u * Math.hypot(1, roadSlopeX(s));
 
-/** Outward crown plus banking into bends, so corners look and feel carved. */
+/**
+ * Outward crown plus banking into bends, so corners look and feel carved. Takes
+ * the narrow-road offset, so the crown spans the whole road at every width.
+ */
 export function roadSurfaceOffset(s: number, u: number): number {
   const bank = clamp(roadCurvature(s) * 4.2, -0.05, 0.05);
   const inside = clamp(u, -ROAD_HALF_WIDTH - 0.6, ROAD_HALF_WIDTH + 0.6);

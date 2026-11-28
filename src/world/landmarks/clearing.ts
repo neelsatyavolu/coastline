@@ -1,7 +1,7 @@
 /** Keeps plants and loose rocks out of buildings, yards and driveways. Runs in the chunk worker. */
 import { lerp } from '../../core/math';
 import { CHUNK_LENGTH, INSTANCE_STRIDE, type ChunkData, type ScatterKind } from '../chunkTypes';
-import { toRoadCoords } from '../road';
+import { sceneCoords } from '../lanes';
 import { sitesBetween, type Site } from '../sites';
 import { drivewayFor, trackDistance } from './placement';
 import { grazersIn } from './roadside/pasture';
@@ -68,7 +68,7 @@ export function clearForLandmarks(index: number, scatter: ChunkData['scatter']):
     for (let i = 0; i < list.length; i += INSTANCE_STRIDE) {
       const z = list[i + 2]!;
       const s = s0 - z;
-      const { u } = toRoadCoords(list[i]!, -s);
+      const { u } = sceneCoords(list[i]!, -s);
       const width = list[i + 4]!;
       const overStock = BULKY.has(kind as ScatterKind)
         && grazers.some((g) => Math.hypot(g.s - s, g.u - u) < 1.6 + width * 0.45);

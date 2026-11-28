@@ -2,7 +2,8 @@
 import { clamp, clamp01, lerp, smoothstep } from '../core/math';
 import { noise2 } from '../core/noise';
 import { CHUNK_LENGTH, type Lod, type MeshData } from './chunkTypes';
-import { ROAD_HALF_WIDTH, lateralX, roadSurfaceOffset, roadY } from './road';
+import { laneCount, laneEndAhead, narrow, sceneX, widen } from './lanes';
+import { ROAD_HALF_WIDTH, roadSurfaceOffset, roadY } from './road';
 import { SURF_TILE } from './sea/surf';
 import { WASH_LEVELS, washProfile } from './sea/wash';
 import { sunVisibility, type SunDirection } from './sunShadow';
@@ -100,7 +101,7 @@ export function buildTerrain(s0: number, lod: Lod, sun: SunDirection): MeshData 
     return crossSection(s).map((sample) => ({
       ...sample,
       s,
-      x: lateralX(s, sample.u) + sample.jut,
+      x: sceneX(s, sample.u) + sample.jut,
       y: terrainHeight(s, sample.u),
     }));
   });
@@ -190,7 +191,7 @@ export const createMeshGround = (s0: number, lod: Lod): (s: number, u: number) =
 
 /** World X of the drawn ground, for things that must cling to a ragged face. */
 export const createMeshX = (s0: number): (s: number, u: number) => number =>
-  meshSampler(s0, 0, (s, sample) => lateralX(s, sample.u) + sample.jut);
+  meshSampler(s0, 0, (s, sample) => sceneX(s, sample.u) + sample.jut);
 
 /** Triangles for a (rows+1) x columns grid, facing up. */
 export function gridIndex(rows: number, columns: number): Uint32Array {
@@ -206,7 +207,21 @@ export function gridIndex(rows: number, columns: number): Uint32Array {
   return index;
 }
 
+/** Narrow-road offsets of the road mesh columns; `widen` spreads them over every lane. */
 const ROAD_COLUMNS = [-ROAD_HALF_WIDTH - 0.5, -ROAD_HALF_WIDTH, -4.4, -2.9, -1.5, 0, 1.5, 2.9, 4.4, ROAD_HALF_WIDTH, ROAD_HALF_WIDTH + 0.5];
+/** Written where no lane ends within range, far from any distance the paint uses. */
+const NO_LANE_END = -1000;
+
+const laneEnd = (s: number, dir: 1 | -1): number => {
+  const ahead = laneEndAhead(s, dir);
+  return Number.isFinite(ahead) ? ahead : NO_LANE_END;
+};
+
+/**
+ * Per vertex: baked sun, lane count per direction, and the distance to the next
+ * lane end for traffic travelling up and down the road (for merge arrows).
+ */
+export const ROAD_DATA_SIZE = 4;
 
 export function buildRoad(s0: number, lod: Lod, sun: SunDirection): MeshData {
   const rows = lod === 0 ? 60 : 12;
@@ -214,24 +229,28 @@ export function buildRoad(s0: number, lod: Lod, sun: SunDirection): MeshData {
   const position = new Float32Array((rows + 1) * columns * 3);
   const normal = new Float32Array((rows + 1) * columns * 3);
   const uv = new Float32Array((rows + 1) * columns * 2);
-  const data = new Float32Array((rows + 1) * columns);
+  const data = new Float32Array((rows + 1) * columns * ROAD_DATA_SIZE);
   // Keeps texture coordinates small enough to stay precise far down the road.
   const wrap = Math.floor(s0 / 512) * 512;
   for (let i = 0; i <= rows; i++) {
     const s = s0 + (i * CHUNK_LENGTH) / rows;
     const grade = (roadY(s + 1) - roadY(s - 1)) / 2;
-    ROAD_COLUMNS.forEach((u, j) => {
+    const lanes = laneCount(s);
+    const up = laneEnd(s, 1);
+    const down = laneEnd(s, -1);
+    ROAD_COLUMNS.forEach((column, j) => {
       const v = i * columns + j;
       const skirt = j === 0 || j === columns - 1;
+      const u = widen(s, column);
       // Distant chunks sit a touch higher so they never flicker under terrain.
-      const y = roadY(s) + roadSurfaceOffset(s, u) + (skirt ? -0.45 : 0) + (lod === 1 ? 0.25 : 0);
-      const x = lateralX(s, u);
-      const crossSlope = (roadSurfaceOffset(s, u + 0.2) - roadSurfaceOffset(s, u - 0.2)) / 0.4;
+      const y = roadY(s) + roadSurfaceOffset(s, column) + (skirt ? -0.45 : 0) + (lod === 1 ? 0.25 : 0);
+      const x = sceneX(s, column);
+      const crossSlope = (roadSurfaceOffset(s, narrow(s, u + 0.2)) - roadSurfaceOffset(s, narrow(s, u - 0.2))) / 0.4;
       const length = Math.hypot(crossSlope, 1, grade);
       position.set([x, y, -(s - s0)], v * 3);
       normal.set([-crossSlope / length, 1 / length, grade / length], v * 3);
       uv.set([u, s - wrap], v * 2);
-      data[v] = sunVisibility(x, y, -s, sun);
+      data.set([sunVisibility(x, y, -s, sun), lanes, up, down], v * ROAD_DATA_SIZE);
     });
   }
   return { position, normal, uv, data, index: gridIndex(rows, columns) };
@@ -269,7 +288,7 @@ export function buildFoam(s0: number, lod: Lod): MeshData | null {
     const s = s0 + (i * CHUNK_LENGTH) / rows;
     const face = crossSection(s)
       .filter((sample) => sample.u > SHOULDER + 1)
-      .map((sample) => ({ x: lateralX(s, sample.u) + sample.jut, y: terrainHeight(s, sample.u) }));
+      .map((sample) => ({ x: sceneX(s, sample.u) + sample.jut, y: terrainHeight(s, sample.u) }));
     washProfile(face).forEach((point, j) => {
       const v = i * columns + j;
       position.set([point.x, point.y, -(s - s0)], v * 3);

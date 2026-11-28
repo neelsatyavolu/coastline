@@ -9,6 +9,7 @@ import { CUT_CLEARANCE } from '../src/world/geology/placeFaces';
 import { creekNear, keepClear, rocksForChunk, washRocks } from '../src/world/geology/placements';
 import { ridgeData, ridgeHeight } from '../src/world/geology/ridges';
 import { rockInstance, tumbleAxes, yawAxes, type RockInstance } from '../src/world/geology/rockInstance';
+import { sceneCoords } from '../src/world/lanes';
 import { BARRIER_LAND, BARRIER_SEA, lateralX, roadY, toRoadCoords } from '../src/world/road';
 import { createMeshGround, shoreline } from '../src/world/terrainMesh';
 import { SHOULDER, bridgeInCell, coastShape, onBridge, terrainHeight } from '../src/world/terrain';
@@ -254,7 +255,7 @@ describe('coarse coast', () => {
     let checked = 0;
     for (let i = 0; i < data.position.length; i += 3) {
       const [x, y, z] = [data.position[i]!, data.position[i + 1]!, data.position[i + 2]!];
-      const { s, u } = toRoadCoords(x, z - base);
+      const { s, u } = sceneCoords(x, z - base);
       if (u < -1200 || u > -10 || s < base + 2040) continue;
       expect(y).toBeLessThan(terrainHeight(s, u) - 3);
       checked++;

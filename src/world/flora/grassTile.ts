@@ -2,7 +2,7 @@
 import { clamp01, lerp, smoothstep } from '../../core/math';
 import { noise2, randomStream } from '../../core/noise';
 import { CHUNK_LENGTH } from '../chunkTypes';
-import { lateralX } from '../road';
+import { sceneX } from '../lanes';
 import { drivewayFor, onTrack, type Driveway } from '../landmarks/placement';
 import { siteInfluence, sitesBetween } from '../sites';
 import { sunVisibility, type SunDirection } from '../sunShadow';
@@ -62,7 +62,7 @@ export function buildGrassTile(tile: number, sun: SunDirection): GrassTile {
     if (tracks.some((track) => onTrack(track, s, u, TRACK_CLEAR))) continue;
     if (terrainHeight(s, u) < 1.9) continue;
 
-    const x = lateralX(s, u);
+    const x = sceneX(s, u);
     const y = ground(s, u);
     const key = `${Math.round(s / SUN_CELL)},${Math.round(u / SUN_CELL)}`;
     let lit = lights.get(key);

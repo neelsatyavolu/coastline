@@ -7,6 +7,7 @@
 import { approach, clamp, damp, smoothstep, wrapAngle } from '../core/math';
 import { LANE_CENTRE, roadGrade, roadHeading, lateralX, toRoadCoords } from '../world/road';
 import { SHOULDER, onBridge } from '../world/terrain';
+import { narrow } from '../world/lanes';
 import { collideWithBarriers, leaningOn } from './barriers';
 import type { CarSpec } from './catalog/types';
 import { initialDrivetrain, stepDrivetrain, type Drivetrain, type ShiftEvent, type Transmission } from './drivetrain';
@@ -153,7 +154,7 @@ export function stepCar(
 ): { car: CarState; telemetry: Telemetry } {
   const { spec } = settings;
   const { s, u } = toRoadCoords(car.x, car.z);
-  const offroad = onBridge(s) ? 0 : smoothstep(SHOULDER - 0.4, SHOULDER + 1.1, Math.abs(u));
+  const offroad = onBridge(s) ? 0 : smoothstep(SHOULDER - 0.4, SHOULDER + 1.1, Math.abs(narrow(s, u)));
   const grip = spec.grip * (1 - 0.42 * offroad);
   const throttle = damp(car.throttle, controls.throttle, controls.throttle > car.throttle ? 11 : 18, dt);
   const brakeInput = damp(car.brake, controls.brake, controls.brake > car.brake ? 13 : 20, dt);

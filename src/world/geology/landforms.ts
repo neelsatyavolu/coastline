@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { clamp01, lerp, smoothstep } from '../../core/math';
 import { hash, noise2, ridged2 } from '../../core/noise';
 import { CHUNK_LENGTH } from '../chunkTypes';
-import { lateralX } from '../road';
+import { sceneX } from '../lanes';
 import { shoreline } from '../terrainMesh';
 import { SHOULDER } from '../terrain';
 
@@ -188,7 +188,7 @@ export function landformParts(form: Landform): LandformPart[] {
 /** Geometry in chunk-local space (`z = -(s - s0)`), ready for the terrain material. */
 export function landformGeometry(form: Landform, s0: number): THREE.BufferGeometry {
   const shell: Shell = { position: [], splat: [], index: [] };
-  const x = lateralX(form.s, form.u);
+  const x = sceneX(form.s, form.u);
   const z = -(form.s - s0);
   for (const part of landformParts(form)) {
     if (part.shape === 'arch') arch(shell, x + part.dx, z + part.dz, part.radius, part.height, part.seed);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { lateralX, roadX } from '../src/world/road';
+import { sceneX } from '../src/world/lanes';
+import { roadX } from '../src/world/road';
 import { coveFactor } from '../src/world/geology/coast';
 import { landformGeometry, landformParts, landformsInChunk } from '../src/world/geology/landforms';
 import { buildFoam, shoreline } from '../src/world/terrainMesh';
@@ -115,7 +116,7 @@ describe('shore field', () => {
 
   it('puts the waterline where the cliff meets the sea', () => {
     for (let s = 100; s < 4000; s += 370) {
-      expect(waterlineX(s)).toBeCloseTo(lateralX(s, SHOULDER + shoreline(s)), 6);
+      expect(waterlineX(s)).toBeCloseTo(sceneX(s, SHOULDER + shoreline(s)), 6);
       expect(Math.abs(terrainHeight(s, SHOULDER + shoreline(s)))).toBeLessThan(1.2);
     }
   });
@@ -239,7 +240,7 @@ describe('foam collar', () => {
         const parts = landformParts(form);
         const each = position.count / parts.length;
         parts.forEach((part, i) => {
-          const x = lateralX(form.s, form.u) + part.dx;
+          const x = sceneX(form.s, form.u) + part.dx;
           const s = form.s - part.dz;
           const rock = rocksInChunk(index).find((r) => r.kind === 'stack' && r.x === x && r.s === s)!;
           for (let v = i * each; v < (i + 1) * each; v++) {

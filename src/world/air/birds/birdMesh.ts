@@ -1,7 +1,7 @@
 /** One instanced draw call per species, with the wing beat in the vertex shader. */
 import * as THREE from 'three';
 import { hazed } from '../../atmosphere';
-import { lateralX } from '../../road';
+import { sceneX } from '../../lanes';
 import { buildBird } from './birdGeometry';
 import type { Pose } from './flight';
 import type { Species } from './species';
@@ -98,7 +98,7 @@ export function createFlock(species: Species, capacity: number): Flock {
     begin() { used = 0; },
     add(pose, originS, scale) {
       if (used >= capacity) return;
-      position.set(lateralX(pose.s, pose.u), pose.y, -(pose.s - originS));
+      position.set(sceneX(pose.s, pose.u), pose.y, -(pose.s - originS));
       rotation.setFromEuler(euler.set(pose.pitch, pose.yaw, pose.bank));
       mesh.setMatrixAt(used, matrix.compose(position, rotation, size.setScalar(scale)));
       wing.setXY(used, pose.phase % (Math.PI * 2), pose.beat);

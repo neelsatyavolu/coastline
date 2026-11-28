@@ -4,6 +4,7 @@ import { contactShadowAlpha } from '../src/car/contactShadow';
 import { GT3 } from '../src/car/catalog/gt3';
 import { contactOffset } from '../src/car/sparks';
 import { staysMuted } from '../src/core/settings';
+import { barrierSea } from '../src/world/lanes';
 import { BARRIER_LAND, BARRIER_SEA, LANE_CENTRE, lateralX, roadHeading, toRoadCoords } from '../src/world/road';
 
 const WHEELS = [
@@ -69,7 +70,7 @@ describe('spark contact point', () => {
   const car = (u: number, vf: number) => ({ x: lateralX(s, u), z: -s, heading: roadHeading(s), vf });
 
   it('is on the flank that meets a barrier', () => {
-    const sea = contactOffset(GT3.spec, car(BARRIER_SEA - 1, 30), 30);
+    const sea = contactOffset(GT3.spec, car(barrierSea(s) - 1, 30), 30);
     expect(sea.x * Math.cos(roadHeading(s)) + sea.z * Math.sin(roadHeading(s))).toBeGreaterThan(0.9);
   });
 

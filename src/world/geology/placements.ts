@@ -6,7 +6,7 @@ import { bridgeInCell } from '../terrain';
 import { roadCutRocks, seaCliffRocks, CUT_CLEARANCE } from './placeFaces';
 import { looseRocks, washLooseRocks } from './placeLoose';
 import type { RockInstance } from './rockInstance';
-import { toRoadCoords } from '../road';
+import { sceneCoords } from '../lanes';
 
 /** The creek whose bed reaches into this chunk, if any. */
 export function creekNear(index: number): number | null {
@@ -26,7 +26,7 @@ function reachTowardsRoad(rock: RockInstance): number {
 
 /** Slides an inland cut rock back until it clears the barrier. */
 export function keepClear(rock: RockInstance): RockInstance {
-  const { u } = toRoadCoords(rock.matrix[12]!, rock.matrix[14]!);
+  const { u } = sceneCoords(rock.matrix[12]!, rock.matrix[14]!);
   if (u > 0) return rock;
   const over = u + reachTowardsRoad(rock) + CUT_CLEARANCE;
   if (over <= 0) return rock;
@@ -37,7 +37,7 @@ export function keepClear(rock: RockInstance): RockInstance {
 
 /** No boulder lands on a building, lawn or lookout. */
 function offSites(rock: RockInstance): boolean {
-  const { s, u } = toRoadCoords(rock.matrix[12]!, rock.matrix[14]!);
+  const { s, u } = sceneCoords(rock.matrix[12]!, rock.matrix[14]!);
   return siteInfluence(s, u, 1.15 + rock.radius / 12).weight < 0.5;
 }
 
@@ -45,7 +45,7 @@ export function rocksForChunk(index: number, lod: Lod): RockInstance[] {
   const clear = rockClearance(index);
   const offTracks = (rock: RockInstance): boolean => {
     const m = rock.matrix;
-    const { s, u } = toRoadCoords(m[12]!, m[14]!);
+    const { s, u } = sceneCoords(m[12]!, m[14]!);
     return clear(s, u, (Math.abs(m[0]!) + Math.abs(m[8]!)) / 2);
   };
   return [
