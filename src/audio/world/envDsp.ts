@@ -34,6 +34,7 @@ export class EnvDsp implements SoundModule {
   private rngB = 0x9e3779b9 | 1;
   private rngC = 0x27d4eb2d | 1;
   private readonly st = new Float64Array(E_STATE_LEN);
+  private readonly vScratch = new Float64Array(3);
 
   private readonly surfLowL: SmoothedBiquad; private readonly surfLowR: SmoothedBiquad;
   private readonly surfFoamL: SmoothedBiquad; private readonly surfFoamR: SmoothedBiquad;
@@ -168,18 +169,21 @@ export class EnvDsp implements SoundModule {
     this.hasTownSample = this.samples.hasSample('town_bed');
   }
 
-  private updateLoopVoice(handle: number, id: string, gain: number, rate: number, pan: number): number {
+  private updateLoopVoice(handle: number, id: string): number {
     if (!this.samples) return -1;
+    const gain = this.vScratch[0]!;
     if (gain < 0.002) {
       if (handle >= 64) this.samples.stopVoice(handle, false);
       return -1;
     }
     if (handle >= 64 && this.samples.isPlaying(handle)) {
-      this.samples.setVoiceParams(handle, gain, rate, pan);
+      this.samples.setVoiceParamsPanFrom(handle, this.vScratch, 0);
       return handle;
     }
     this.playOptsLoop.bus = 'ambience';
-    this.playOptsLoop.gain = gain; this.playOptsLoop.rate = rate; this.playOptsLoop.pan = pan;
+    this.playOptsLoop.gain = gain;
+    this.playOptsLoop.rate = this.vScratch[1]!;
+    this.playOptsLoop.pan = this.vScratch[2]!;
     return this.samples.play(id, this.playOptsLoop as PlaySampleOptions);
   }
 
@@ -254,22 +258,28 @@ export class EnvDsp implements SoundModule {
     const spPan = seaPan * 0.85;
     const clampedSeaPan = spPan < -1 ? -1 : spPan > 1 ? 1 : spPan;
 
+    const vs = this.vScratch;
     if (this.hasSurfSample) {
-      this.surfHandle = this.updateLoopVoice(this.surfHandle, 'surf_bed', 0.2 * outDuck * (1 - rain * 0.25) * (1 - town * 0.25), 1, clampedSeaPan);
+      vs[0] = 0.2 * outDuck * (1 - rain * 0.25) * (1 - town * 0.25); vs[1] = 1; vs[2] = clampedSeaPan;
+      this.surfHandle = this.updateLoopVoice(this.surfHandle, 'surf_bed');
     }
     if (this.hasRainExt) {
-      this.rainExtHandle = this.updateLoopVoice(this.rainExtHandle, 'rain_ext', rain * (1 - cockpit * 0.88) * outDuck * 0.22, 1, 0);
+      vs[0] = rain * (1 - cockpit * 0.88) * outDuck * 0.22; vs[1] = 1; vs[2] = 0;
+      this.rainExtHandle = this.updateLoopVoice(this.rainExtHandle, 'rain_ext');
     }
     if (this.hasRainInt) {
-      this.rainIntHandle = this.updateLoopVoice(this.rainIntHandle, 'rain_int', rain * cockpit * outDuck * 0.24, 1, 0);
+      vs[0] = rain * cockpit * outDuck * 0.24; vs[1] = 1; vs[2] = 0;
+      this.rainIntHandle = this.updateLoopVoice(this.rainIntHandle, 'rain_int');
     }
     if (this.hasCrickets) {
       const spF = 1 - speed / 32;
-      this.cricketsHandle = this.updateLoopVoice(this.cricketsHandle, 'night_crickets', (night + dusk * 0.2) * outDuck * (spF < 0 ? 0 : spF) * 0.2, 1, inlandPan);
+      vs[0] = (night + dusk * 0.2) * outDuck * (spF < 0 ? 0 : spF) * 0.2; vs[1] = 1; vs[2] = inlandPan;
+      this.cricketsHandle = this.updateLoopVoice(this.cricketsHandle, 'night_crickets');
     }
     if (this.hasTownSample) {
       const spF = 1 - speed / 36;
-      this.townHandle = this.updateLoopVoice(this.townHandle, 'town_bed', town * outDuck * (spF < 0 ? 0 : spF) * 0.16, 1, inlandPan * 0.6);
+      vs[0] = town * outDuck * (spF < 0 ? 0 : spF) * 0.16; vs[1] = 1; vs[2] = inlandPan * 0.6;
+      this.townHandle = this.updateLoopVoice(this.townHandle, 'town_bed');
     }
 
     // Periodic coastal events (waves, gulls, foghorn, thunder, town bell)

@@ -111,10 +111,12 @@ export class PoliceDsp implements SoundModule {
   private hasYelpSample = false;
   private hasPhaserSample = false;
   private hasHeliSample = false;
+  // [0]:wailGain, [1]:yelpGain, [2]:phaserGain, [3]:heliGain (Float64Array avoids HeapNumber boxing)
+  private readonly smpGains = new Float64Array([1, 1, 1, 1]);
+  private readonly voiceScratch = new Float64Array(2);
 
-  private readonly playOptsSpatial: {
-    bus: 'world'; gain: number; rate: number; pan: number; loop: boolean; priority: number;
-    spatial: { pos: Vec3; vel: Vec3; dRef: number };
+  private readonly playOptsManual: {
+    bus: 'world'; gain: number; rate: number; pan: number; loop: boolean; priority: number; manualRender: boolean;
   };
 
   private bufSize = 0;
@@ -143,11 +145,28 @@ export class PoliceDsp implements SoundModule {
     this.heliPosVec = this.heliPosArr as unknown as Vec3;
     this.heliVelVec = this.heliVelArr as unknown as Vec3;
 
-    this.playOptsSpatial = {
-      bus: 'world', gain: 0.32, rate: 1, pan: 0, loop: true, priority: 95,
-      spatial: { pos: this.heliPosVec, vel: this.heliVelVec, dRef: SIREN_DREF },
+    this.playOptsManual = {
+      bus: 'world', gain: 1.0, rate: 1, pan: 0, loop: true, priority: 95, manualRender: true,
     };
     this.ensureCapacity(initialBlockSize);
+  }
+
+  private measureSampleGain(id: string, targetRms: number): number {
+    const smp = this.samples?.getSample(id);
+    if (!smp || smp.left.length === 0) return 1.0;
+    const buf = smp.left;
+    const start = Math.max(0, Math.min(buf.length - 1, smp.loopStart));
+    const end = smp.loopEnd > start && smp.loopEnd <= buf.length ? smp.loopEnd : buf.length;
+    const step = Math.max(1, Math.floor((end - start) / 4096));
+    let sum = 0, cnt = 0;
+    for (let i = start; i < end; i += step) {
+      const v = buf[i]! / 32768;
+      sum += v * v;
+      cnt++;
+    }
+    const r = cnt > 0 ? Math.max(0.015, Math.sqrt(sum / cnt)) : 0.12;
+    const g = targetRms / r;
+    return g < 0.25 ? 0.25 : g > 3.2 ? 3.2 : g;
   }
 
   private ensureCapacity(n: number): void {
@@ -168,6 +187,11 @@ export class PoliceDsp implements SoundModule {
     this.hasYelpSample = this.samples.hasSample('siren_yelp');
     this.hasPhaserSample = this.samples.hasSample('siren_phaser');
     this.hasHeliSample = this.samples.hasSample('heli_rotor');
+    // Match pre-spatial mono RMS to synth siren (~0.21) and synth helicopter (~0.09)
+    if (this.hasWailSample) this.smpGains[0] = this.measureSampleGain('siren_wail', 0.21);
+    if (this.hasYelpSample) this.smpGains[1] = this.measureSampleGain('siren_yelp', 0.21);
+    if (this.hasPhaserSample) this.smpGains[2] = this.measureSampleGain('siren_phaser', 0.21);
+    if (this.hasHeliSample) this.smpGains[3] = this.measureSampleGain('heli_rotor', 0.092);
   }
 
   setFrame(_frame: AudioFrame): void {}
@@ -288,23 +312,31 @@ export class PoliceDsp implements SoundModule {
     const smpId = slot.st[0]! > 0.5 ? this.sampleIdForMode(slot.mode) : null;
     if (!smpId) {
       if (slot.sampleHandle >= 64) {
-        this.samples.stopVoice(slot.sampleHandle, false);
-        slot.sampleHandle = -1;
-        slot.sampleMode = 'off';
+        if (this.samples.isPlaying(slot.sampleHandle)) {
+          this.samples.stopVoice(slot.sampleHandle, false);
+        }
+        if (!this.samples.isActiveOrReleasing(slot.sampleHandle)) {
+          slot.sampleHandle = -1;
+          slot.sampleMode = 'off';
+          return false;
+        }
+        return true;
       }
       return false;
     }
+    const gainIdx = slot.mode === 'yelp' ? 1 : slot.mode === 'phaser' ? 2 : 0;
+    const g = this.smpGains[gainIdx]!;
+    const rate = slot.st[4]! * slot.spatial.currentDoppler;
     if (slot.sampleHandle >= 64 && slot.sampleMode === slot.mode && this.samples.isPlaying(slot.sampleHandle)) {
-      this.samples.setVoiceSpatial(slot.sampleHandle, slot.posVec, slot.velVec, SIREN_DREF);
+      this.voiceScratch[0] = g;
+      this.voiceScratch[1] = rate;
+      this.samples.setVoiceParamsFrom(slot.sampleHandle, this.voiceScratch, 0);
       return true;
     }
     if (slot.sampleHandle >= 64) this.samples.stopVoice(slot.sampleHandle, false);
-    this.playOptsSpatial.gain = 0.28;
-    this.playOptsSpatial.rate = slot.st[4]!;
-    this.playOptsSpatial.spatial.pos = slot.posVec;
-    this.playOptsSpatial.spatial.vel = slot.velVec;
-    this.playOptsSpatial.spatial.dRef = SIREN_DREF;
-    slot.sampleHandle = this.samples.play(smpId, this.playOptsSpatial as PlaySampleOptions);
+    this.playOptsManual.gain = g;
+    this.playOptsManual.rate = rate;
+    slot.sampleHandle = this.samples.play(smpId, this.playOptsManual as PlaySampleOptions);
     slot.sampleMode = slot.mode;
     return slot.sampleHandle >= 64;
   }
@@ -320,17 +352,15 @@ export class PoliceDsp implements SoundModule {
     const invSr = this.invSr;
     const envC = this.envCoeff;
 
-    // 1. Render up to 5 spatialised police sirens
+    // 1. Render up to 5 spatialised police sirens (both recorded samples and synth go mono through slot.spatial)
     for (let si = 0; si < MAX_POLICE_VOICES; si++) {
       const slot = this.slots[si]!;
       const st = slot.st;
-      const usingSample = this.updateSirenSample(slot);
-      if (usingSample) {
-        st[1] = 0;
-        continue;
-      }
       const tgt = st[0]!;
-      if (tgt < 0.5 && st[1]! < 1e-4) {
+      const hasSmpActive = slot.sampleHandle >= 64 && this.samples !== undefined && this.samples.isActiveOrReleasing(slot.sampleHandle);
+      const wantSmp = tgt > 0.5 && this.sampleIdForMode(slot.mode) !== null;
+
+      if (!wantSmp && !hasSmpActive && tgt < 0.5 && st[1]! < 1e-4) {
         if (tgt < 0.5) slot.id = -1;
         continue;
       }
@@ -339,6 +369,20 @@ export class PoliceDsp implements SoundModule {
       this.snapSlot[si] = 0;
       slot.spatial.updateFrom(listener, slot.posVec, slot.velVec, SIREN_DREF, snap);
       const dopp = slot.spatial.currentDoppler;
+
+      const usingSample = this.updateSirenSample(slot);
+      if (usingSample && this.samples) {
+        st[1] = 0;
+        if (this.samples.renderVoiceMono(slot.sampleHandle, mono, count)) {
+          slot.spatial.processBlock(mono, outL, outR, true, count);
+        }
+        if (tgt < 0.5 && !this.samples.isActiveOrReleasing(slot.sampleHandle)) {
+          slot.sampleHandle = -1;
+          slot.sampleMode = 'off';
+          slot.id = -1;
+        }
+        continue;
+      }
 
       const mode = slot.mode;
       const lfoHz = (mode === 'yelp' ? 3.1 : mode === 'phaser' ? 9.5 : 0.22) * st[4]!;
@@ -370,66 +414,75 @@ export class PoliceDsp implements SoundModule {
       slot.spatial.processBlock(mono, outL, outR, true, count);
     }
 
-    // 2. Render overhead helicopter (19.74 Hz blade-pass modulation + 1.88 kHz turboshaft turbine)
+    // 2. Render overhead helicopter (recorded rotor mono + turbine through heliSpatial for full 3D elevation/rear cues)
     const hSt = this.hSt;
     const hTgt = hSt[0]!;
-    if (this.hasHeliSample && this.samples) {
-      if (hTgt > 0.5) {
-        if (this.heliSampleHandle >= 64 && this.samples.isPlaying(this.heliSampleHandle)) {
-          this.samples.setVoiceSpatial(this.heliSampleHandle, this.heliPosVec, this.heliVelVec, HELI_DREF);
-        } else {
-          this.playOptsSpatial.gain = 0.28;
-          this.playOptsSpatial.rate = 1.0;
-          this.playOptsSpatial.spatial.pos = this.heliPosVec;
-          this.playOptsSpatial.spatial.vel = this.heliVelVec;
-          this.playOptsSpatial.spatial.dRef = HELI_DREF;
-          this.heliSampleHandle = this.samples.play('heli_rotor', this.playOptsSpatial as PlaySampleOptions);
-        }
-      } else if (this.heliSampleHandle >= 64) {
-        this.samples.stopVoice(this.heliSampleHandle, false);
-        this.heliSampleHandle = -1;
-      }
-    }
+    const heliSampleAlive = this.heliSampleHandle >= 64 && this.samples !== undefined && this.samples.isActiveOrReleasing(this.heliSampleHandle);
 
-    if (hTgt > 0.5 || hSt[1]! > 1e-4) {
+    if (hTgt > 0.5 || hSt[1]! > 1e-4 || heliSampleAlive) {
       this.heliSpatial.updateFrom(listener, this.heliPosVec, this.heliVelVec, HELI_DREF, this.heliSnap);
       this.heliSnap = false;
       const dopp = this.heliSpatial.currentDoppler;
-      const bladeHz = 19.8 * dopp; // 4 blades * ~4.95 rev/s -> dead-center of 18..24 Hz
-      const tailHz = 86 * dopp;
-      const turbHz = 1880 * dopp; // dead-center of 1.6..2.2 kHz
-      const rotorScale = this.hasHeliSample ? 0.35 : 1.0;
 
-      let env = hSt[1]!, bPh = hSt[2]!, tPh = hSt[3]!, tbPh = hSt[4]!, bdPh = hSt[5]!;
-      let r = this.heliRng;
-      const t1 = this.tmp1, t2 = this.tmp2, t3 = this.tmp3;
-      for (let i = 0; i < count; i++) {
-        env += (hTgt - env) * envC;
-        r ^= r << 13; r ^= r >>> 17; r ^= r << 5;
-        const n = r / 2147483648;
-        bPh += bladeHz * invSr; if (bPh >= 1) bPh -= 1;
-        tPh += tailHz * invSr; if (tPh >= 1) tPh -= 1;
-        tbPh += turbHz * invSr; if (tbPh >= 1) tbPh -= 1;
-        bdPh += 78 * dopp * invSr; if (bdPh >= 1) bdPh -= 1;
-
-        // Characteristic sharp rotor "wop-wop" pulse envelope at 19.8 Hz
-        const bladeWave = 0.5 - 0.5 * Math.cos(bPh * TWO_PI);
-        const wop = bladeWave * bladeWave * bladeWave;
-        const tailMod = 0.5 + 0.5 * Math.sin(tPh * TWO_PI);
-
-        t1[i] = (Math.sin(bdPh * TWO_PI) * 0.55 + n * 0.65) * (0.14 + 0.86 * wop) * env * 0.44 * rotorScale;
-        t2[i] = n * (0.18 + 0.82 * wop) * (0.75 + 0.25 * tailMod) * env * 0.22 * rotorScale;
-        t3[i] = n * env * 0.095;
-        mono[i] = (Math.sin(tbPh * TWO_PI) * 0.04 + Math.sin(tbPh * TWO_PI * 2) * 0.01) * env;
+      let heliHasSampleOut = false;
+      if (this.hasHeliSample && this.samples) {
+        if (hTgt > 0.5) {
+          if (this.heliSampleHandle >= 64 && this.samples.isPlaying(this.heliSampleHandle)) {
+            this.voiceScratch[0] = this.smpGains[3]!;
+            this.voiceScratch[1] = dopp;
+            this.samples.setVoiceParamsFrom(this.heliSampleHandle, this.voiceScratch, 0);
+          } else {
+            this.playOptsManual.gain = this.smpGains[3]!;
+            this.playOptsManual.rate = dopp;
+            this.heliSampleHandle = this.samples.play('heli_rotor', this.playOptsManual as PlaySampleOptions);
+          }
+        } else if (this.heliSampleHandle >= 64 && this.samples.isPlaying(this.heliSampleHandle)) {
+          this.samples.stopVoice(this.heliSampleHandle, false);
+        }
+        if (this.heliSampleHandle >= 64) {
+          heliHasSampleOut = this.samples.renderVoiceMono(this.heliSampleHandle, mono, count);
+          if (!heliHasSampleOut) this.heliSampleHandle = -1;
+        }
       }
-      this.heliRng = r;
-      hSt[1] = env > -1e-20 && env < 1e-20 ? 0 : env;
-      hSt[2] = bPh; hSt[3] = tPh; hSt[4] = tbPh; hSt[5] = bdPh;
+      if (!heliHasSampleOut) mono.fill(0, 0, count);
 
-      this.heliRotorLp.processBlock(t1, count);
-      this.heliSlapBp.processBlock(t2, count);
-      this.heliJetBp.processBlock(t3, count);
-      for (let i = 0; i < count; i++) mono[i] = mono[i]! + t1[i]! + t2[i]! + t3[i]!;
+      if (hTgt > 0.5 || hSt[1]! > 1e-4) {
+        const bladeHz = 19.8 * dopp; // 4 blades * ~4.95 rev/s -> dead-center of 18..24 Hz
+        const tailHz = 86 * dopp;
+        const turbHz = 1880 * dopp; // dead-center of 1.6..2.2 kHz
+        const rotorScale = heliHasSampleOut ? 0.30 : 1.0;
+
+        let env = hSt[1]!, bPh = hSt[2]!, tPh = hSt[3]!, tbPh = hSt[4]!, bdPh = hSt[5]!;
+        let r = this.heliRng;
+        const t1 = this.tmp1, t2 = this.tmp2, t3 = this.tmp3;
+        for (let i = 0; i < count; i++) {
+          env += (hTgt - env) * envC;
+          r ^= r << 13; r ^= r >>> 17; r ^= r << 5;
+          const n = r / 2147483648;
+          bPh += bladeHz * invSr; if (bPh >= 1) bPh -= 1;
+          tPh += tailHz * invSr; if (tPh >= 1) tPh -= 1;
+          tbPh += turbHz * invSr; if (tbPh >= 1) tbPh -= 1;
+          bdPh += 78 * dopp * invSr; if (bdPh >= 1) bdPh -= 1;
+
+          // Characteristic sharp rotor "wop-wop" pulse envelope at 19.8 Hz
+          const bladeWave = 0.5 - 0.5 * Math.cos(bPh * TWO_PI);
+          const wop = bladeWave * bladeWave * bladeWave;
+          const tailMod = 0.5 + 0.5 * Math.sin(tPh * TWO_PI);
+
+          t1[i] = (Math.sin(bdPh * TWO_PI) * 0.55 + n * 0.65) * (0.14 + 0.86 * wop) * env * 0.44 * rotorScale;
+          t2[i] = n * (0.18 + 0.82 * wop) * (0.75 + 0.25 * tailMod) * env * 0.22 * rotorScale;
+          t3[i] = n * env * 0.095;
+          mono[i] = mono[i]! + (Math.sin(tbPh * TWO_PI) * 0.04 + Math.sin(tbPh * TWO_PI * 2) * 0.01) * env;
+        }
+        this.heliRng = r;
+        hSt[1] = env > -1e-20 && env < 1e-20 ? 0 : env;
+        hSt[2] = bPh; hSt[3] = tPh; hSt[4] = tbPh; hSt[5] = bdPh;
+
+        this.heliRotorLp.processBlock(t1, count);
+        this.heliSlapBp.processBlock(t2, count);
+        this.heliJetBp.processBlock(t3, count);
+        for (let i = 0; i < count; i++) mono[i] = mono[i]! + t1[i]! + t2[i]! + t3[i]!;
+      }
       this.heliSpatial.processBlock(mono, outL, outR, true, count);
     }
   }

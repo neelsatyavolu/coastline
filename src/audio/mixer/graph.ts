@@ -1,5 +1,6 @@
 /** Unified pure-TS 7-bus SoundGraph, block-level SidechainDucker, and 4x FIR TruePeakLimiter. */
 
+import { carById } from '../../car/catalog';
 import {
   besselI0,
   clamp01,
@@ -296,11 +297,14 @@ export class SoundGraph {
   private extL!: Float32Array; private extR!: Float32Array;
   private isoL!: Float32Array; private isoR!: Float32Array;
   private fwL!: Float32Array; private fwR!: Float32Array;
+  private engCabL!: Float32Array; private engCabR!: Float32Array;
   private cinemaMono!: Float32Array; private cinemaOutL!: Float32Array; private cinemaOutR!: Float32Array;
   private engDuckBuf!: Float32Array; private ambDuckBuf!: Float32Array; private radDuckBuf!: Float32Array;
   private mixL!: Float32Array; private mixR!: Float32Array;
 
   private readonly cockpitLpL: SmoothedBiquad; private readonly cockpitLpR: SmoothedBiquad;
+  private readonly cockpitEngLpL: SmoothedBiquad; private readonly cockpitEngLpR: SmoothedBiquad;
+  private readonly cockpitEngLp2L: SmoothedBiquad; private readonly cockpitEngLp2R: SmoothedBiquad;
   private readonly firewallHpL: SmoothedBiquad; private readonly firewallHpR: SmoothedBiquad;
   private readonly firewallLpL: SmoothedBiquad; private readonly firewallLpR: SmoothedBiquad;
   private readonly radioHpL: SmoothedBiquad; private readonly radioHpR: SmoothedBiquad;
@@ -375,6 +379,10 @@ export class SoundGraph {
 
     this.cockpitLpL = new SmoothedBiquad('lowpass', sampleRate, 1_600, 0.7071, 0, 0.02);
     this.cockpitLpR = new SmoothedBiquad('lowpass', sampleRate, 1_600, 0.7071, 0, 0.02);
+    this.cockpitEngLpL = new SmoothedBiquad('lowpass', sampleRate, 1_850, 0.7071, 0, 0.02);
+    this.cockpitEngLpR = new SmoothedBiquad('lowpass', sampleRate, 1_850, 0.7071, 0, 0.02);
+    this.cockpitEngLp2L = new SmoothedBiquad('lowpass', sampleRate, 1_850, 0.7071, 0, 0.02);
+    this.cockpitEngLp2R = new SmoothedBiquad('lowpass', sampleRate, 1_850, 0.7071, 0, 0.02);
     this.firewallHpL = new SmoothedBiquad('highpass', sampleRate, 55, 0.7071, 0, 0.02);
     this.firewallHpR = new SmoothedBiquad('highpass', sampleRate, 55, 0.7071, 0, 0.02);
     this.firewallLpL = new SmoothedBiquad('lowpass', sampleRate, 145, 0.85, 0, 0.02);
@@ -403,6 +411,7 @@ export class SoundGraph {
     this.extL = new Float32Array(n); this.extR = new Float32Array(n);
     this.isoL = new Float32Array(n); this.isoR = new Float32Array(n);
     this.fwL = new Float32Array(n); this.fwR = new Float32Array(n);
+    this.engCabL = new Float32Array(n); this.engCabR = new Float32Array(n);
     this.cinemaMono = new Float32Array(n); this.cinemaOutL = new Float32Array(n); this.cinemaOutR = new Float32Array(n);
     this.engDuckBuf = new Float32Array(n); this.ambDuckBuf = new Float32Array(n); this.radDuckBuf = new Float32Array(n);
     this.mixL = new Float32Array(n); this.mixR = new Float32Array(n);
@@ -430,6 +439,8 @@ export class SoundGraph {
       this.samples.hasSubnormalState() || this.reverb.hasSubnormalState() ||
       this.cabin.hasSubnormalState() || this.ducker.hasSubnormalState() ||
       this.cockpitLpL.hasSubnormalState() || this.cockpitLpR.hasSubnormalState() ||
+      this.cockpitEngLpL.hasSubnormalState() || this.cockpitEngLpR.hasSubnormalState() ||
+      this.cockpitEngLp2L.hasSubnormalState() || this.cockpitEngLp2R.hasSubnormalState() ||
       this.firewallHpL.hasSubnormalState() || this.firewallHpR.hasSubnormalState() ||
       this.firewallLpL.hasSubnormalState() || this.firewallLpR.hasSubnormalState() ||
       this.radioHpL.hasSubnormalState() || this.radioHpR.hasSubnormalState() ||
@@ -441,11 +452,14 @@ export class SoundGraph {
   setCar(id: CarId): void {
     if (this.carId !== id) this.samples.unloadCar(this.carId);
     this.carId = id;
+    this.fData[F_REDLINE] = carById(id).spec.redlineRpm;
     this.openTop = id === 'vanquish';
     this.cabin.setOpenTop(this.openTop);
     const lpHz = this.openTop ? 5_800 : 1_600;
-    this.cockpitLpL.setTarget(lpHz, 0.7071);
-    this.cockpitLpR.setTarget(lpHz, 0.7071);
+    const engLpHz = this.openTop ? 5_800 : 1_850;
+    this.cockpitLpL.setTarget(lpHz, 0.7071); this.cockpitLpR.setTarget(lpHz, 0.7071);
+    this.cockpitEngLpL.setTarget(engLpHz, 0.7071); this.cockpitEngLpR.setTarget(engLpHz, 0.7071);
+    this.cockpitEngLp2L.setTarget(engLpHz, 0.7071); this.cockpitEngLp2R.setTarget(engLpHz, 0.7071);
     for (let i = 0; i < this.modules.length; i++) this.modules[i]!.setCar?.(id);
   }
 
@@ -618,6 +632,8 @@ export class SoundGraph {
     this.samples.stopAll();
     this.reverb.reset(); this.cabin.reset(); this.ducker.reset(); this.limiter.reset();
     this.cockpitLpL.reset(); this.cockpitLpR.reset();
+    this.cockpitEngLpL.reset(); this.cockpitEngLpR.reset();
+    this.cockpitEngLp2L.reset(); this.cockpitEngLp2R.reset();
     this.firewallHpL.reset(); this.firewallHpR.reset();
     this.firewallLpL.reset(); this.firewallLpR.reset();
     this.radioHpL.reset(); this.radioHpR.reset();
@@ -728,20 +744,22 @@ export class SoundGraph {
       if (isCockpitActive) { fwL[i] = eL; fwR[i] = eR; }
     }
 
-    const isoL = this.isoL, isoR = this.isoR;
+    const isoL = this.isoL, isoR = this.isoR, engCabL = this.engCabL, engCabR = this.engCabR;
     if (isCockpitActive) {
       this.cockpitLpL.processBlockTo(extL, isoL, n); this.cockpitLpR.processBlockTo(extR, isoR, n);
+      this.cockpitEngLpL.processBlockTo(fwL, engCabL, n); this.cockpitEngLpR.processBlockTo(fwR, engCabR, n);
+      this.cockpitEngLp2L.processBlock(engCabL, n); this.cockpitEngLp2R.processBlock(engCabR, n);
       this.firewallHpL.processBlock(fwL, n); this.firewallHpR.processBlock(fwR, n);
       this.firewallLpL.processBlock(fwL, n); this.firewallLpR.processBlock(fwR, n);
       for (let i = 0; i < n; i++) {
-        cabInL[i] = isoL[i]! * 0.72 + fwL[i]! * 0.6;
-        cabInR[i] = isoR[i]! * 0.72 + fwR[i]! * 0.6;
+        cabInL[i] = isoL[i]! * 0.72 + engCabL[i]! * 0.65 + fwL[i]! * 0.45;
+        cabInR[i] = isoR[i]! * 0.72 + engCabR[i]! * 0.65 + fwR[i]! * 0.45;
       }
       this.cabin.processBlock(cabInL, cabInR, this.cabOutL, this.cabOutR, false, n);
     }
 
     const mixL = this.mixL, mixR = this.mixR, cabOutL = this.cabOutL, cabOutR = this.cabOutR;
-    const firewallGain = 1.22;
+    const engCabGain = 1.04, firewallGain = 0.36;
     let cockpitMix = s[G_COCKPIT]!, pDim2 = s[G_PHOTO]!;
     const tCockpitMix = s[G_TCOCKPIT]!;
 
@@ -750,8 +768,8 @@ export class SoundGraph {
       pDim2 += (tPhotoDim - pDim2) * photoC;
       let sL = extL[i]!, sR = extR[i]!;
       if (isCockpitActive) {
-        const cL = isoL[i]! * COCKPIT_ISO_GAIN + fwL[i]! * firewallGain + cabOutL[i]! * pDim2;
-        const cR = isoR[i]! * COCKPIT_ISO_GAIN + fwR[i]! * firewallGain + cabOutR[i]! * pDim2;
+        const cL = isoL[i]! * COCKPIT_ISO_GAIN + engCabL[i]! * engCabGain + fwL[i]! * firewallGain + cabOutL[i]! * pDim2;
+        const cR = isoR[i]! * COCKPIT_ISO_GAIN + engCabR[i]! * engCabGain + fwR[i]! * firewallGain + cabOutR[i]! * pDim2;
         sL = sL + (cL - sL) * cockpitMix;
         sR = sR + (cR - sR) * cockpitMix;
       }

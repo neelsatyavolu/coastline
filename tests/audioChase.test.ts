@@ -5,7 +5,7 @@ import path from 'node:path';
 import { PerformanceObserver } from 'node:perf_hooks';
 import { describe, expect, it } from 'vitest';
 import { SoundGraph } from '../src/audio/mixer/graph';
-import { dbfs, goertzel, OfflineRenderer, peak, rms } from '../src/audio/offline';
+import { dbfs, goertzel, integratedLufs, OfflineRenderer, peak, rms } from '../src/audio/offline';
 import { parseManifest } from '../src/audio/samples/manifest';
 import {
   defaultAudioFrame,
@@ -260,21 +260,79 @@ describe('S5: Traffic, Police, Crashes, bendAhead & Game/UI Audio', () => {
       return { minHz, maxHz, cyclesPerSec: upCrossings / spanSec };
     };
 
-    const wail = trackSweep('wail', 9.0, 0.1);
-    expect(wail.minHz).toBeGreaterThanOrEqual(630);
+    const wail = trackSweep('wail', 10.0, 0.1);
+    expect(wail.minHz).toBeGreaterThanOrEqual(650);
     expect(wail.minHz).toBeLessThanOrEqual(760);
     expect(wail.maxHz).toBeGreaterThanOrEqual(1350);
-    expect(wail.maxHz).toBeLessThanOrEqual(1540);
+    expect(wail.maxHz).toBeLessThanOrEqual(1500);
     expect(wail.cyclesPerSec).toBeGreaterThanOrEqual(0.15);
-    expect(wail.cyclesPerSec).toBeLessThanOrEqual(0.32);
+    expect(wail.cyclesPerSec).toBeLessThanOrEqual(0.30);
 
     const yelp = trackSweep('yelp', 3.0, 0.025);
-    expect(yelp.minHz).toBeGreaterThanOrEqual(630);
+    expect(yelp.minHz).toBeGreaterThanOrEqual(650);
     expect(yelp.minHz).toBeLessThanOrEqual(820);
     expect(yelp.maxHz).toBeGreaterThanOrEqual(1320);
-    expect(yelp.maxHz).toBeLessThanOrEqual(1540);
+    expect(yelp.maxHz).toBeLessThanOrEqual(1500);
     expect(yelp.cyclesPerSec).toBeGreaterThanOrEqual(2.5);
     expect(yelp.cyclesPerSec).toBeLessThanOrEqual(4.0);
+  });
+
+  it('spatialises recorded sirens and helicopter through SpatialProcessor and matches synth loudness within 2 dB', () => {
+    const polSamples = ['siren_wail', 'siren_yelp', 'siren_phaser', 'heli_rotor']
+      .map(decodeSharedSample)
+      .filter((s): s is LoadedSample => s !== null);
+    expect(polSamples.length).toBe(4);
+
+    const renderPolice = (withSamples: boolean, state: PoliceAudioState, seconds: number) => {
+      const r = new OfflineRenderer(RATE);
+      r.graph.registerModule(new PoliceDsp(RATE, r.graph.samples));
+      if (withSamples) for (const s of polSamples) r.graph.samples.loadSample(s);
+      const base = defaultAudioFrame();
+      const fr: AudioFrame = { ...base, camera: { ...base.camera, pos: [0, 2.2, 6] } };
+      r.graph.setFrame(fr);
+      r.graph.setPolice(state);
+      return r.render(seconds, () => undefined);
+    };
+
+    // Single wail at 20 m front vs rear
+    const frontState: PoliceAudioState = { units: [{ id: 1, pos: [0, 1.4, -14], vel: [0, 0, 0], siren: 'wail' }], helicopter: null };
+    const rearState: PoliceAudioState = { units: [{ id: 1, pos: [0, 1.4, 26], vel: [0, 0, 0], siren: 'wail' }], helicopter: null };
+    const synthFront = renderPolice(false, frontState, 5.0);
+    const smpFront = renderPolice(true, frontState, 5.0);
+    const smpRear = renderPolice(true, rearState, 5.0);
+    const lSynth1 = integratedLufs(synthFront.left, synthFront.right, RATE);
+    const lSmp1 = integratedLufs(smpFront.left, smpFront.right, RATE);
+    expect(Math.abs(lSmp1 - lSynth1), `1-siren samples=${lSmp1.toFixed(1)} vs synth=${lSynth1.toFixed(1)}`).toBeLessThanOrEqual(2.0);
+
+    // Front vs rear pinna shelf attenuation (> 3.5 kHz) on recorded siren
+    const hiFront = bandEnergy(monoMix(smpFront.left, smpFront.right), 3600, 7000, 24);
+    const hiRear = bandEnergy(monoMix(smpRear.left, smpRear.right), 3600, 7000, 24);
+    expect(dbfs(hiFront) - dbfs(hiRear), 'recorded siren front vs rear >3.5kHz').toBeGreaterThanOrEqual(2.0);
+
+    // 3 sirens (wail + yelp + wail) loudness match
+    const threeState: PoliceAudioState = {
+      units: [
+        { id: 100, pos: [-3, 1.4, 12], vel: [0, 0, -60], siren: 'wail' },
+        { id: 101, pos: [0, 1.4, 27], vel: [0, 0, -60], siren: 'yelp' },
+        { id: 102, pos: [3, 1.4, 42], vel: [0, 0, -60], siren: 'wail' },
+      ],
+      helicopter: null,
+    };
+    const synth3 = renderPolice(false, threeState, 4.0);
+    const smp3 = renderPolice(true, threeState, 4.0);
+    expect(
+      Math.abs(integratedLufs(smp3.left, smp3.right, RATE) - integratedLufs(synth3.left, synth3.right, RATE)),
+      '3-siren samples vs synth LUFS',
+    ).toBeLessThanOrEqual(2.0);
+
+    // Overhead helicopter recording loudness match
+    const heliState: PoliceAudioState = { units: [], helicopter: { active: true, pos: [8, 34, -20], vel: [0, 0, 0] } };
+    const synthH = renderPolice(false, heliState, 3.0);
+    const smpH = renderPolice(true, heliState, 3.0);
+    expect(
+      Math.abs(integratedLufs(smpH.left, smpH.right, RATE) - integratedLufs(synthH.left, synthH.right, RATE)),
+      'helicopter samples vs synth LUFS',
+    ).toBeLessThanOrEqual(2.0);
   });
 
   it('helicopter peaks at 18–24 Hz rotor modulation and 1.6–2.2 kHz turbine', () => {
@@ -585,7 +643,9 @@ describe('S5: Traffic, Police, Crashes, bendAhead & Game/UI Audio', () => {
       radioL,
       radioR,
     );
-    expect(minRadioGain).toBeLessThan(0.6);
+    // Design target: severe bendAhead ducks RadioBus by -6 dB (±0.5 dB -> gain <= 0.53 / <= -5.5 dB)
+    expect(20 * Math.log10(minRadioGain)).toBeLessThanOrEqual(-5.5);
+    expect(20 * Math.log10(minRadioGain)).toBeGreaterThanOrEqual(-6.5);
   });
 
   it('blends real shared traffic/police/crash/UI .m4a samples cleanly and runs zero-alloc steady-state', async () => {

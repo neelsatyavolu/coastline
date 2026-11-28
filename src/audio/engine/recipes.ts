@@ -123,6 +123,10 @@ export interface EngineRecipe {
   readonly overrunGain: number;
   readonly overrunToneHz: number;
   readonly masterGain: number;
+  /** Additional body makeup multiplier at zero load (applied as 1 + offWeight * offLoadMakeup). */
+  readonly offLoadMakeup: number;
+  /** Additional body makeup multiplier near idle at zero load (applied on top of offLoadMakeup). */
+  readonly idleMakeup: number;
 }
 
 const CROSS_PLANE_BANKS = [0, 1, 1, 0, 1, 0, 0, 1] as const;
@@ -160,7 +164,7 @@ export const ENGINE_RECIPES: Readonly<Record<CarId, EngineRecipe>> = {
     wotLpHz: 4000, offLpHz: 340, gasNoiseGain: 0.20, overrunHollowGain: 0.46,
     gearWhine: { hzPerMps: 27, gain: 0.052, h2Gain: 0.013 },
     shiftCutMs: 55, shiftBark: 1.15, shiftClack: 0.95, overrunRate: 14, overrunGain: 0.85, overrunToneHz: 210,
-    masterGain: 0.150,
+    masterGain: 0.245, offLoadMakeup: 1.45, idleMakeup: -0.60,
   },
 
   // 2. Aston Martin Vanquish Volante: 5.2 L TT 60° V12 — silky, deep British GT baritone-to-tenor howl
@@ -177,7 +181,7 @@ export const ENGINE_RECIPES: Readonly<Record<CarId, EngineRecipe>> = {
     wotLpHz: 4000, offLpHz: 350, gasNoiseGain: 0.18, overrunHollowGain: 0.38,
     turbo: { minHz: 2800, maxHz: 6800, gain: 0.026, spoolUpSec: 0.35, spoolDownSec: 0.45, rushGain: 0.07, bovKind: 'muffled', bovGain: 0.28 },
     shiftCutMs: 70, shiftBark: 0.42, shiftClack: 0.22, overrunRate: 8, overrunGain: 0.42, overrunToneHz: 165,
-    masterGain: 0.136,
+    masterGain: 0.215, offLoadMakeup: 1.70, idleMakeup: -0.55,
   },
 
   // 3. Lotus Emira V6: 3.5 L TVS supercharged 60° V6 — raspy odd-order mid-engine bark + mechanical SC whine
@@ -194,7 +198,7 @@ export const ENGINE_RECIPES: Readonly<Record<CarId, EngineRecipe>> = {
     wotLpHz: 5000, offLpHz: 320, gasNoiseGain: 0.19, overrunHollowGain: 0.40,
     supercharger: { orderPerRpm: 0.42, q: 9.0, gain: 0.092, h2Gain: 0.022 },
     shiftCutMs: 110, shiftBark: 0.35, shiftClack: 0.78, overrunRate: 10, overrunGain: 0.50, overrunToneHz: 260,
-    masterGain: 0.162,
+    masterGain: 0.220, offLoadMakeup: 1.65, idleMakeup: 2.80,
   },
 
   // 4. Porsche Taycan 4S: Dual-motor AWD EV, 2-speed — warm, grounded, pulsating Electric Sport Sound
@@ -218,42 +222,42 @@ export const ENGINE_RECIPES: Readonly<Record<CarId, EngineRecipe>> = {
       mechAirGain: 0.12, satDrive: 1.75, shiftThump: true,
     },
     shiftCutMs: 65, shiftBark: 0, shiftClack: 0.65, overrunRate: 0, overrunGain: 0, overrunToneHz: 200,
-    masterGain: 0.28,
+    masterGain: 0.42, offLoadMakeup: 0, idleMakeup: 0,
   },
 
   // 5. McLaren P1: 3.8 L TT flat-plane V8 + IPAS E-motor + loud roof snorkel suction + dramatic BOV whoosh
   p1: {
     ...catalogFields('p1'),
     powertrain: 'hybrid', cylinders: 8, crank: 'flat-plane', bankPattern: FLAT_PLANE_BANKS, cylGains: V8_FLAT_GAINS,
-    pipeHz: [114, 120], pipeFeedback: 0.42, pipeLpHz: 2550, bankSpread: 0.08,
-    pulseGain: 1.15, pulseDecayMs: 1.95, exhaustGrit: 0.64, harmonicMix: 0.24, idleLope: 0.03, revSlew: 1.35,
-    harmonics: [0.0, 0.0, 0.58, 0.48, 0.30, 0.16],
-    satDriveOn: 2.65, satDriveOff: 0.65, satAsym: 0.16,
-    formants: [f(118, 1.6, 3.8), f(410, 1.9, 5.0), f(1140, 2.0, 6.2), f(2850, 1.8, 4.2)],
-    intakeBaseHz: 340, intakeSlopePerRpm: 0.17, intakeQ: 1.5, intakeGain: 0.56,
-    headerFireMult: 2.0, headerQ: 2.2, headerGain: 0.36,
-    wotLpHz: 5200, offLpHz: 360, gasNoiseGain: 0.24, overrunHollowGain: 0.36,
-    turbo: { minHz: 3200, maxHz: 8600, gain: 0.052, spoolUpSec: 0.22, spoolDownSec: 0.30, rushGain: 0.28, bovKind: 'whoosh', bovGain: 1.20 },
-    hybridMotor: { minHz: 180, maxHz: 1350, gain: 0.095, lowRpmBias: 0.78 },
+    pipeHz: [98, 106], pipeFeedback: 0.42, pipeLpHz: 2150, bankSpread: 0.08,
+    pulseGain: 1.18, pulseDecayMs: 2.15, exhaustGrit: 0.58, harmonicMix: 0.26, idleLope: 0.03, revSlew: 1.35,
+    harmonics: [0.0, 0.0, 0.64, 0.42, 0.22, 0.10],
+    satDriveOn: 2.55, satDriveOff: 0.66, satAsym: 0.15,
+    formants: [f(96, 1.5, 5.4), f(330, 1.8, 5.6), f(920, 1.9, 4.2), f(2200, 1.6, 1.8)],
+    intakeBaseHz: 320, intakeSlopePerRpm: 0.16, intakeQ: 1.5, intakeGain: 0.62,
+    headerFireMult: 1.8, headerQ: 2.1, headerGain: 0.32,
+    wotLpHz: 4200, offLpHz: 340, gasNoiseGain: 0.22, overrunHollowGain: 0.36,
+    turbo: { minHz: 3000, maxHz: 8200, gain: 0.056, spoolUpSec: 0.22, spoolDownSec: 0.30, rushGain: 0.32, bovKind: 'whoosh', bovGain: 1.25 },
+    hybridMotor: { minHz: 180, maxHz: 1350, gain: 0.135, lowRpmBias: 0.78 },
     shiftCutMs: 35, shiftBark: 0.85, shiftClack: 0.55, overrunRate: 14, overrunGain: 0.72, overrunToneHz: 360,
-    masterGain: 0.142,
+    masterGain: 0.220, offLoadMakeup: 1.75, idleMakeup: 0.70,
   },
 
   // 6. McLaren 765LT: 4.0 L TT flat-plane V8 — thin-wall titanium rasp, violent DCT bark, gunshot overrun
   '765lt': {
     ...catalogFields('765lt'),
     powertrain: 'ice', cylinders: 8, crank: 'flat-plane', bankPattern: FLAT_PLANE_BANKS, cylGains: V8_FLAT_GAINS,
-    pipeHz: [130, 139], pipeFeedback: 0.50, pipeLpHz: 3200, bankSpread: 0.10,
-    pulseGain: 1.38, pulseDecayMs: 1.70, exhaustGrit: 0.86, harmonicMix: 0.22, idleLope: 0.04, revSlew: 1.45,
-    harmonics: [0.0, 0.0, 0.48, 0.52, 0.42, 0.22],
-    satDriveOn: 3.15, satDriveOff: 0.72, satAsym: 0.26,
-    formants: [f(132, 1.9, 4.5), f(460, 2.3, 5.5), f(1280, 2.5, 4.2), f(3200, 2.2, 1.8)],
-    intakeBaseHz: 300, intakeSlopePerRpm: 0.14, intakeQ: 1.8, intakeGain: 0.28,
-    headerFireMult: 2.0, headerQ: 2.4, headerGain: 0.30,
-    wotLpHz: 3700, offLpHz: 370, gasNoiseGain: 0.20, overrunHollowGain: 0.42,
-    turbo: { minHz: 3600, maxHz: 9400, gain: 0.044, spoolUpSec: 0.19, spoolDownSec: 0.25, rushGain: 0.16, bovKind: 'wastegate', bovGain: 0.90 },
+    pipeHz: [148, 159], pipeFeedback: 0.50, pipeLpHz: 3800, bankSpread: 0.10,
+    pulseGain: 1.34, pulseDecayMs: 1.65, exhaustGrit: 0.88, harmonicMix: 0.22, idleLope: 0.04, revSlew: 1.45,
+    harmonics: [0.0, 0.0, 0.42, 0.56, 0.48, 0.28],
+    satDriveOn: 3.10, satDriveOff: 0.72, satAsym: 0.26,
+    formants: [f(142, 1.8, 3.2), f(520, 2.2, 5.2), f(1520, 2.5, 7.2), f(3550, 2.1, 5.8)],
+    intakeBaseHz: 340, intakeSlopePerRpm: 0.15, intakeQ: 1.9, intakeGain: 0.28,
+    headerFireMult: 2.2, headerQ: 2.5, headerGain: 0.36,
+    wotLpHz: 5400, offLpHz: 420, gasNoiseGain: 0.22, overrunHollowGain: 0.42,
+    turbo: { minHz: 3600, maxHz: 9400, gain: 0.046, spoolUpSec: 0.19, spoolDownSec: 0.25, rushGain: 0.16, bovKind: 'wastegate', bovGain: 0.90 },
     shiftCutMs: 30, shiftBark: 1.35, shiftClack: 0.65, overrunRate: 18, overrunGain: 1.25, overrunToneHz: 420,
-    masterGain: 0.112,
+    masterGain: 0.200, offLoadMakeup: 1.95, idleMakeup: 1.25,
   },
 
   // 7. McLaren W1: 4.0 L TT flat-plane V8 (9,200 rpm!) + soaring radial-flux E-module, F1-adjacent scream
@@ -271,7 +275,7 @@ export const ENGINE_RECIPES: Readonly<Record<CarId, EngineRecipe>> = {
     turbo: { minHz: 4000, maxHz: 10000, gain: 0.056, spoolUpSec: 0.17, spoolDownSec: 0.23, rushGain: 0.18, bovKind: 'wastegate', bovGain: 0.72 },
     hybridMotor: { minHz: 320, maxHz: 2450, gain: 0.125, lowRpmBias: 0.25 },
     shiftCutMs: 25, shiftBark: 0.95, shiftClack: 0.58, overrunRate: 16, overrunGain: 0.76, overrunToneHz: 520,
-    masterGain: 0.136,
+    masterGain: 0.190, offLoadMakeup: 1.95, idleMakeup: 1.85,
   },
 
   // 8. Rimac Nevera R: Quad-motor AWD hyper-EV (20,000 RPM) — wide stereo choral turbine, smooth non-piercing
@@ -295,7 +299,7 @@ export const ENGINE_RECIPES: Readonly<Record<CarId, EngineRecipe>> = {
       mechAirGain: 0.17, satDrive: 1.95, shiftThump: false,
     },
     shiftCutMs: 0, shiftBark: 0, shiftClack: 0, overrunRate: 0, overrunGain: 0, overrunToneHz: 200,
-    masterGain: 0.245,
+    masterGain: 0.38, offLoadMakeup: 0, idleMakeup: 0,
   },
 
   // 9. Koenigsegg One:1: 5.0 L TT cross-plane V8 — deep sub-bass thunder, huge 1.8 bar rush & booming stu-tu-tu flutter
@@ -312,7 +316,7 @@ export const ENGINE_RECIPES: Readonly<Record<CarId, EngineRecipe>> = {
     wotLpHz: 3700, offLpHz: 280, gasNoiseGain: 0.24, overrunHollowGain: 0.46,
     turbo: { minHz: 2400, maxHz: 7800, gain: 0.068, spoolUpSec: 0.25, spoolDownSec: 0.36, rushGain: 0.36, bovKind: 'flutter', bovGain: 1.45 },
     shiftCutMs: 45, shiftBark: 1.15, shiftClack: 0.55, overrunRate: 11, overrunGain: 1.15, overrunToneHz: 150,
-    masterGain: 0.175,
+    masterGain: 0.255, offLoadMakeup: 1.40, idleMakeup: -0.95,
   },
 
   // 10. Koenigsegg Jesko: 5.0 L TT flat-plane V8 — chesty 5.0L flat-plane roar, 2.2x rev slew, 15 ms LST snap, anti-lag
@@ -329,7 +333,7 @@ export const ENGINE_RECIPES: Readonly<Record<CarId, EngineRecipe>> = {
     wotLpHz: 5400, offLpHz: 350, gasNoiseGain: 0.23, overrunHollowGain: 0.40,
     turbo: { minHz: 2900, maxHz: 8800, gain: 0.056, spoolUpSec: 0.15, spoolDownSec: 0.22, rushGain: 0.26, bovKind: 'antilag', bovGain: 1.10 },
     shiftCutMs: 15, shiftBark: 0.90, shiftClack: 0.92, overrunRate: 15, overrunGain: 0.90, overrunToneHz: 270,
-    masterGain: 0.140,
+    masterGain: 0.200, offLoadMakeup: 1.75, idleMakeup: 0.65,
   },
 };
 

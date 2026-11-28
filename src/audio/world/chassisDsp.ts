@@ -212,18 +212,21 @@ export class ChassisDsp implements SoundModule {
     this.hasBridgeJointSample = this.samples.hasSample('bridge_joint');
   }
 
-  private updateLoopVoice(handle: number, id: string, gain: number, rate: number, pan: number): number {
+  private updateLoopVoice(handle: number, id: string): number {
     if (!this.samples) return -1;
+    const gain = this.fScratch[0]!;
     if (gain < 0.002) {
       if (handle >= 64) this.samples.stopVoice(handle, false);
       return -1;
     }
     if (handle >= 64 && this.samples.isPlaying(handle)) {
-      this.samples.setVoiceParams(handle, gain, rate, pan);
+      this.samples.setVoiceParamsPanFrom(handle, this.fScratch, 0);
       return handle;
     }
     this.playOptsLoop.bus = 'chassis';
-    this.playOptsLoop.gain = gain; this.playOptsLoop.rate = rate; this.playOptsLoop.pan = pan;
+    this.playOptsLoop.gain = gain;
+    this.playOptsLoop.rate = this.fScratch[1]!;
+    this.playOptsLoop.pan = this.fScratch[2]!;
     return this.samples.play(id, this.playOptsLoop as PlaySampleOptions);
   }
 
@@ -407,44 +410,47 @@ export class ChassisDsp implements SoundModule {
     fs[0] = sqP1; fs[1] = 5.2; this.squealBp1.setTargetFrom(fs, 0, false);
     fs[0] = sqP2; fs[1] = 6.2; this.squealBp2.setTargetFrom(fs, 0, false);
 
-    // Optional sample loops & puddle splash trigger
+    // Optional sample loops & puddle splash trigger (pass params via Float64Array to avoid boxing)
     const wheelPan = wheelView * wheelSide * 0.62;
     if (this.hasSquealSample) {
       const spN = speed / 7 > 1 ? 1 : speed / 7;
       const rt = 0.86 + slip * 0.24 + s[C_SQUEAL_DRIFT]! * 0.35;
-      this.squealHandle = this.updateLoopVoice(
-        this.squealHandle, 'tyre_squeal', Math.pow(slip, 1.35) * spN * (1 - wet * 0.65) * 0.22,
-        rt < 0.7 ? 0.7 : rt > 1.35 ? 1.35 : rt, wheelPan,
-      );
+      fs[0] = Math.pow(slip, 1.35) * spN * (1 - wet * 0.65) * 0.22;
+      fs[1] = rt < 0.7 ? 0.7 : rt > 1.35 ? 1.35 : rt;
+      fs[2] = wheelPan;
+      this.squealHandle = this.updateLoopVoice(this.squealHandle, 'tyre_squeal');
     }
     if (this.hasWindSample) {
       const pace = speed / 65 > 1.3 ? 1.3 : speed / 65;
       const rt = 0.75 + speed * 0.01;
-      this.windHandle = this.updateLoopVoice(
-        this.windHandle, 'wind_ext', pace * pace * (1 - cockpit * (this.openTop ? 0.18 : 0.62)) * 0.14,
-        rt < 0.7 ? 0.7 : rt > 1.5 ? 1.5 : rt, 0,
-      );
+      fs[0] = pace * pace * (1 - cockpit * (this.openTop ? 0.18 : 0.62)) * 0.14;
+      fs[1] = rt < 0.7 ? 0.7 : rt > 1.5 ? 1.5 : rt;
+      fs[2] = 0;
+      this.windHandle = this.updateLoopVoice(this.windHandle, 'wind_ext');
     }
     if (this.hasGravelSample) {
       const spN = speed / 16 > 1 ? 1 : speed / 16;
       const rt = 0.75 + speed * 0.015;
-      this.gravelHandle = this.updateLoopVoice(
-        this.gravelHandle, 'gravel_loop', offroad * spN * 0.22, rt > 1.5 ? 1.5 : rt, wheelPan,
-      );
+      fs[0] = offroad * spN * 0.22;
+      fs[1] = rt > 1.5 ? 1.5 : rt;
+      fs[2] = wheelPan;
+      this.gravelHandle = this.updateLoopVoice(this.gravelHandle, 'gravel_loop');
     }
     if (this.hasDryRollSample) {
       const spN = speed / 28 > 1 ? 1 : speed / 28;
       const rt = 0.65 + speed * 0.016;
-      this.dryRollHandle = this.updateLoopVoice(
-        this.dryRollHandle, 'tyre_roll_dry', spN * (1 - offroad * 0.7) * (1 - wet * 0.5) * 0.14, rt > 1.6 ? 1.6 : rt, wheelPan,
-      );
+      fs[0] = spN * (1 - offroad * 0.7) * (1 - wet * 0.5) * 0.14;
+      fs[1] = rt > 1.6 ? 1.6 : rt;
+      fs[2] = wheelPan;
+      this.dryRollHandle = this.updateLoopVoice(this.dryRollHandle, 'tyre_roll_dry');
     }
     if (this.hasWetRollSample) {
       const spN = speed / 25 > 1 ? 1 : speed / 25;
       const rt = 0.7 + speed * 0.015;
-      this.wetRollHandle = this.updateLoopVoice(
-        this.wetRollHandle, 'tyre_roll_wet', spN * wet * 0.18, rt > 1.5 ? 1.5 : rt, wheelPan,
-      );
+      fs[0] = spN * wet * 0.18;
+      fs[1] = rt > 1.5 ? 1.5 : rt;
+      fs[2] = wheelPan;
+      this.wetRollHandle = this.updateLoopVoice(this.wetRollHandle, 'tyre_roll_wet');
     }
 
     if (wet > 0.35 && speed > 10 && tgtTunnel < 0.5) {

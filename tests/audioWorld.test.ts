@@ -451,19 +451,26 @@ describe('S4: Chassis, Road, Weather, Coast & Town Soundscape', () => {
     expect(env.hasSubnormalState()).toBe(false);
   });
 
-  it('maintains zero-allocation steady-state rendering in SoundGraph', async () => {
+  it('maintains zero-allocation steady-state rendering in SoundGraph with shared samples loaded', async () => {
     const graph = new SoundGraph(RATE, 128);
     const chassis = new ChassisDsp(RATE, graph.samples);
     const env = new EnvDsp(RATE, graph.samples);
     graph.registerModule(chassis);
     graph.registerModule(env);
+    for (const id of [
+      'surf_bed', 'rain_ext', 'rain_int', 'night_crickets', 'town_bed',
+      'tyre_squeal', 'wind_ext', 'gravel_loop', 'tyre_roll_dry', 'tyre_roll_wet',
+    ]) {
+      const loaded = decodeM4aToLoadedSample(id);
+      if (loaded) graph.samples.loadSample(loaded);
+    }
     const outL = new Float32Array(128);
     const outR = new Float32Array(128);
     const frame = makeFrame({ speed: 32, wet: 0.8, slip: 0.3, rumble: 1, bridge: true, conditions: 'rain', town: 0.5 });
 
-    // Warmup JIT
+    // Warmup JIT past loop crossfades of all loaded shared beds (~10.7 s)
     graph.setFrame(frame);
-    for (let i = 0; i < 1500; i++) graph.render(outL, outR);
+    for (let i = 0; i < 4000; i++) graph.render(outL, outR);
 
     type ProfNode = { callFrame: { url: string; functionName: string; lineNumber?: number }; selfSize?: number; children?: unknown[] };
     let gcCount = 0;

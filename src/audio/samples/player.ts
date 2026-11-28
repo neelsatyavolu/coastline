@@ -12,15 +12,7 @@ const STATE_FREE = 0;
 const STATE_ACTIVE = 1;
 const STATE_RELEASING = 2;
 
-const BUS_IDS: readonly BusId[] = [
-  'engine',
-  'chassis',
-  'impact',
-  'world',
-  'ambience',
-  'ui',
-  'radio',
-];
+const BUS_IDS: readonly BusId[] = ['engine', 'chassis', 'impact', 'world', 'ambience', 'ui', 'radio'];
 
 function busToIndex(bus: BusId): number {
   for (let i = 0; i < BUS_IDS.length; i++) {
@@ -43,6 +35,8 @@ export interface PlaySampleOptions {
   readonly loop?: boolean;
   readonly priority?: number;
   readonly spatial?: SampleSpatialOptions;
+  /** When true, renderAll() skips this voice so a module can render it mono through its own SpatialProcessor. */
+  readonly manualRender?: boolean;
 }
 
 /**
@@ -79,6 +73,7 @@ export class SamplePlayer {
   private readonly voiceSpatial = new Uint8Array(MAX_SAMPLE_VOICES);
   private readonly voiceSpatialInit = new Uint8Array(MAX_SAMPLE_VOICES);
   private readonly voiceRendered = new Uint8Array(MAX_SAMPLE_VOICES);
+  private readonly voiceManual = new Uint8Array(MAX_SAMPLE_VOICES);
   private readonly voicePosX = new Float32Array(MAX_SAMPLE_VOICES);
   private readonly voicePosY = new Float32Array(MAX_SAMPLE_VOICES);
   private readonly voicePosZ = new Float32Array(MAX_SAMPLE_VOICES);
@@ -135,6 +130,7 @@ export class SamplePlayer {
     this.voiceSpatial[slot] = 0;
     this.voiceSpatialInit[slot] = 0;
     this.voiceRendered[slot] = 0;
+    this.voiceManual[slot] = 0;
     this.voiceLastL[slot] = 0;
     this.voiceLastR[slot] = 0;
   }
@@ -207,6 +203,10 @@ export class SamplePlayer {
 
   isPlaying(handle: number): boolean {
     return this.resolveSlot(handle, false) !== -1;
+  }
+
+  isActiveOrReleasing(handle: number): boolean {
+    return this.resolveSlot(handle, true) !== -1;
   }
 
   activeVoiceCount(): number {
@@ -291,6 +291,7 @@ export class SamplePlayer {
     this.voiceLastL[slot] = 0;
     this.voiceLastR[slot] = 0;
     this.voiceRendered[slot] = 0;
+    this.voiceManual[slot] = opts.manualRender ? 1 : 0;
     this.voiceLoop[slot] = isLoop ? 1 : 0;
     this.voiceAge[slot] = ++this.playCounter;
 
@@ -335,6 +336,18 @@ export class SamplePlayer {
     if (rawG - rawG === 0) this.voiceTargetGain[slot] = rawG < 0 ? 0 : rawG;
     const rawR = buf[offset + 1]!;
     if (rawR - rawR === 0) this.voiceTargetRate[slot] = rawR < 0.1 ? 0.1 : rawR > 8 ? 8 : rawR;
+  }
+
+  /** Zero-float-arg voice param update reading [gain, rate, pan] from a Float64Array slot. */
+  setVoiceParamsPanFrom(handle: number, buf: Float64Array, offset: number): void {
+    const slot = this.resolveSlot(handle, false);
+    if (slot === -1) return;
+    const rawG = buf[offset]!;
+    if (rawG - rawG === 0) this.voiceTargetGain[slot] = rawG < 0 ? 0 : rawG;
+    const rawR = buf[offset + 1]!;
+    if (rawR - rawR === 0) this.voiceTargetRate[slot] = rawR < 0.1 ? 0.1 : rawR > 8 ? 8 : rawR;
+    const rawP = buf[offset + 2]!;
+    if (rawP - rawP === 0) this.voiceTargetPan[slot] = rawP < -1 ? -1 : rawP > 1 ? 1 : rawP;
   }
 
   /** Update 3D position/velocity for a spatialised voice (zero allocation). */
@@ -433,6 +446,7 @@ export class SamplePlayer {
     this.voiceSpatial.fill(0);
     this.voiceSpatialInit.fill(0);
     this.voiceRendered.fill(0);
+    this.voiceManual.fill(0);
     this.voiceLastL.fill(0);
     this.voiceLastR.fill(0);
     this.declickL.fill(0);
@@ -447,9 +461,132 @@ export class SamplePlayer {
     this.mixVoice(slot, sample, outL, outR, outL.length);
   }
 
+  /** Render a voice mono (unity gain, no pan) into outMono[0..count-1], overwriting outMono. Returns true if active. */
+  renderVoiceMono(handle: number, outMono: Float32Array, count: number): boolean {
+    const slot = this.resolveSlot(handle, true);
+    if (slot === -1) {
+      outMono.fill(0, 0, count);
+      return false;
+    }
+    const sample = this.voiceSample[slot];
+    if (!sample) {
+      outMono.fill(0, 0, count);
+      return false;
+    }
+    const leftBuf = sample.left;
+    const rightBuf = sample.right;
+    const len = leftBuf.length;
+    const maxIdx = len - 1;
+    const sr = sample.sampleRate - sample.sampleRate === 0 && sample.sampleRate > 0 ? sample.sampleRate : this.sampleRate;
+    const srRatio = sr / this.sampleRate;
+    const isLoop = this.voiceLoop[slot] === 1;
+
+    const rawLS = sample.loopStart - sample.loopStart === 0 ? Math.floor(sample.loopStart) : 0;
+    const loopStart = rawLS < 0 ? 0 : rawLS > maxIdx - 1 ? Math.max(0, maxIdx - 1) : rawLS;
+    const rawLE = sample.loopEnd - sample.loopEnd === 0 ? Math.floor(sample.loopEnd) : maxIdx;
+    const loopEnd = rawLE > loopStart ? (rawLE > maxIdx ? maxIdx : rawLE) : maxIdx;
+    const loopLen = loopEnd - loopStart;
+    const defXfade = Math.round(0.04 * sr);
+    const reqXf = sample.crossfadeSamples !== undefined && sample.crossfadeSamples - sample.crossfadeSamples === 0
+      ? Math.max(0, Math.floor(sample.crossfadeSamples))
+      : defXfade;
+    const hasLeadIn = loopStart >= reqXf && reqXf > 0;
+    const maxXf = Math.floor(loopLen * 0.45);
+    const xfade = reqXf < maxXf ? reqXf : maxXf;
+
+    const pSmooth = this.paramSmoothCoeff;
+    const isReleasing = this.voiceState[slot] === STATE_RELEASING;
+    const envCoeff = isReleasing ? this.releaseCoeff : this.attackCoeff;
+
+    let pos = this.voicePos[slot]!;
+    let rate = this.voiceRate[slot]!;
+    const targetRate = this.voiceTargetRate[slot]! * this.voiceSpatialDoppler[slot]!;
+    let gain = this.voiceGain[slot]!;
+    const targetGain = this.voiceTargetGain[slot]! * this.voiceSpatialGain[slot]!;
+    let env = this.voiceEnv[slot]!;
+    const targetEnv = this.voiceTargetEnv[slot]!;
+    let lastM = 0;
+
+    for (let i = 0; i < count; i++) {
+      rate += (targetRate - rate) * pSmooth;
+      gain += (targetGain - gain) * pSmooth;
+      env += (targetEnv - env) * envCoeff;
+
+      if (isReleasing && env < 1e-4) {
+        this.voiceState[slot] = STATE_FREE;
+        this.voiceSample[slot] = null;
+        this.voiceSpatial[slot] = 0;
+        this.voiceSpatialInit[slot] = 0;
+        this.voiceManual[slot] = 0;
+        lastM = 0;
+        for (let j = i; j < count; j++) outMono[j] = 0;
+        break;
+      }
+
+      const step = rate * srRatio;
+      let sM = 0;
+      if (isLoop && loopLen > 2) {
+        if (pos >= loopEnd) {
+          pos = hasLeadIn ? loopStart + ((pos - loopEnd) % loopLen) : loopStart + xfade + ((pos - loopEnd) % Math.max(1, loopLen - xfade));
+        }
+        const xfadeStart = loopEnd - xfade;
+        if (xfade > 1 && pos >= xfadeStart) {
+          const t = (pos - xfadeStart) / xfade;
+          const fadeIn = 0.5 - 0.5 * Math.cos(Math.PI * t), fadeOut = 1 - fadeIn;
+          const wp = hasLeadIn ? loopStart - xfade + (pos - xfadeStart) : loopStart + (pos - xfadeStart);
+          const p0 = pos <= 0 ? 0 : pos >= maxIdx ? maxIdx : Math.floor(pos), pf = pos <= 0 || pos >= maxIdx ? 0 : pos - p0;
+          const w0 = wp <= 0 ? 0 : wp >= maxIdx ? maxIdx : Math.floor(wp), wf = wp <= 0 || wp >= maxIdx ? 0 : wp - w0;
+          const p1 = p0 < maxIdx ? p0 + 1 : maxIdx, w1 = w0 < maxIdx ? w0 + 1 : maxIdx;
+          const aL = (leftBuf[p0]! + (leftBuf[p1]! - leftBuf[p0]!) * pf) * INT16_SCALE;
+          const bL = (leftBuf[w0]! + (leftBuf[w1]! - leftBuf[w0]!) * wf) * INT16_SCALE;
+          const sL = aL * fadeOut + bL * fadeIn;
+          if (rightBuf) {
+            const aR = (rightBuf[p0]! + (rightBuf[p1]! - rightBuf[p0]!) * pf) * INT16_SCALE;
+            const bR = (rightBuf[w0]! + (rightBuf[w1]! - rightBuf[w0]!) * wf) * INT16_SCALE;
+            sM = 0.5 * (sL + aR * fadeOut + bR * fadeIn);
+          } else {
+            sM = sL;
+          }
+        } else {
+          const p0 = pos <= 0 ? 0 : pos >= maxIdx ? maxIdx : Math.floor(pos), pf = pos <= 0 || pos >= maxIdx ? 0 : pos - p0;
+          const p1 = p0 < maxIdx ? p0 + 1 : maxIdx;
+          const sL = (leftBuf[p0]! + (leftBuf[p1]! - leftBuf[p0]!) * pf) * INT16_SCALE;
+          sM = rightBuf ? 0.5 * (sL + (rightBuf[p0]! + (rightBuf[p1]! - rightBuf[p0]!) * pf) * INT16_SCALE) : sL;
+        }
+        pos += step;
+        if (pos >= loopEnd) pos = hasLeadIn ? loopStart + (pos - loopEnd) : loopStart + xfade + (pos - loopEnd);
+      } else {
+        if (pos >= maxIdx) {
+          this.voiceState[slot] = STATE_FREE; this.voiceSample[slot] = null;
+          this.voiceSpatial[slot] = 0; this.voiceSpatialInit[slot] = 0; this.voiceManual[slot] = 0;
+          lastM = 0;
+          for (let j = i; j < count; j++) outMono[j] = 0;
+          break;
+        }
+        const p0 = pos <= 0 ? 0 : Math.floor(pos), pf = pos <= 0 ? 0 : pos - p0;
+        const p1 = p0 < maxIdx ? p0 + 1 : maxIdx;
+        const sL = (leftBuf[p0]! + (leftBuf[p1]! - leftBuf[p0]!) * pf) * INT16_SCALE;
+        sM = rightBuf ? 0.5 * (sL + (rightBuf[p0]! + (rightBuf[p1]! - rightBuf[p0]!) * pf) * INT16_SCALE) : sL;
+        pos += step;
+      }
+
+      lastM = sM * gain * env;
+      outMono[i] = lastM;
+    }
+
+    if (count > 0) this.voiceRendered[slot] = 1;
+    this.voicePos[slot] = pos;
+    this.voiceRate[slot] = rate;
+    this.voiceGain[slot] = flushDenormal(gain);
+    this.voiceEnv[slot] = flushDenormal(env);
+    this.voiceLastL[slot] = lastM;
+    this.voiceLastR[slot] = lastM;
+    return true;
+  }
+
   renderAll(buses: BusBuffers, count: number): void {
     for (let i = 0; i < MAX_SAMPLE_VOICES; i++) {
-      if (this.voiceState[i] === STATE_FREE) continue;
+      if (this.voiceState[i] === STATE_FREE || this.voiceManual[i] === 1) continue;
       const sample = this.voiceSample[i];
       if (!sample) continue;
       const busId = BUS_IDS[this.voiceBusIdx[i]!]!;
@@ -541,6 +678,7 @@ export class SamplePlayer {
         this.voiceSample[slot] = null;
         this.voiceSpatial[slot] = 0;
         this.voiceSpatialInit[slot] = 0;
+        this.voiceManual[slot] = 0;
         lastL = 0;
         lastR = 0;
         break;
@@ -612,6 +750,7 @@ export class SamplePlayer {
           this.voiceSample[slot] = null;
           this.voiceSpatial[slot] = 0;
           this.voiceSpatialInit[slot] = 0;
+          this.voiceManual[slot] = 0;
           lastL = 0;
           lastR = 0;
           break;

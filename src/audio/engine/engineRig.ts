@@ -17,10 +17,11 @@ const ST_CLACK_ENV = 20, ST_CLACK_PHASE = 21, ST_CUT_SAMPLES = 22, ST_BANG_PENDI
 const ST_TURBO_PHASE = 24, ST_SC_PHASE = 25, ST_GEAR_PHASE = 26, ST_HYB_PHASE = 27, ST_INV_PHASE = 28;
 const ST_EV_P0 = 29, ST_EV_P1 = 30, ST_EV_P2 = 31, ST_EV_P3 = 32;
 const ST_SYNTH_RMS = 33, ST_WAS_LOADED = 34, ST_START_ENV = 35, ST_START_PHASE = 36;
-const ST_LIMITER_STROKE = 37, ST_GAS_LP = 38, ST_GAS_HP = 39, ST_BOV_LP = 40, ST_HOLLOW_P = 41;
+const ST_LIM_PHASE = 37, ST_GAS_LP = 38, ST_GAS_HP = 39, ST_BOV_LP = 40, ST_HOLLOW_P = 41;
 const ST_THUMP_ENV = 42, ST_THUMP_PHASE = 43, ST_AUX_LP = 44, ST_EV_AIR_LP = 45;
 const ST_T_RPM = 46, ST_T_LOAD = 47, ST_T_BRAKE = 48, ST_T_SPEED = 49, ST_REDLINE = 50;
-const ST_COUNT = 51;
+const ST_CUT_ENV = 51;
+const ST_COUNT = 52;
 
 /**
  * Unified 10-car physical engine rig implementing SoundModule for SoundGraph.
@@ -79,8 +80,11 @@ export class EngineRig implements SoundModule {
   private turboNoiseBuf!: Float32Array;
   private scNoiseBuf!: Float32Array;
   private bovBuf!: Float32Array;
+  private cutEnvBuf!: Float32Array;
+  private dynGainBuf!: Float32Array;
 
   private readonly rmsCoeff: number;
+  private readonly cutAlpha: number;
 
   constructor(sampleRate = 48_000, samples?: SamplePlayer, initialBlockSize = 128) {
     this.sampleRate = sampleRate;
@@ -114,6 +118,7 @@ export class EngineRig implements SoundModule {
     this.evLpR = new SmoothedBiquad('lowpass', sampleRate, 3400, 0.72, 0, 0.02);
 
     this.rmsCoeff = 1 - Math.exp(-1 / (0.08 * sampleRate));
+    this.cutAlpha = 1 - Math.exp(-3 / (0.003 * sampleRate));
     this.ensureCapacity(initialBlockSize);
     this.setCar('gt3');
   }
@@ -131,6 +136,8 @@ export class EngineRig implements SoundModule {
     this.turboNoiseBuf = new Float32Array(n);
     this.scNoiseBuf = new Float32Array(n);
     this.bovBuf = new Float32Array(n);
+    this.cutEnvBuf = new Float32Array(n);
+    this.dynGainBuf = new Float32Array(n);
   }
 
   setCar(id: CarId): void {
@@ -145,6 +152,7 @@ export class EngineRig implements SoundModule {
     this.st[ST_T_RPM] = r.idleRpm;
     this.st[ST_REDLINE] = r.redlineRpm;
     this.st[ST_SYNTH_RMS] = 0.04;
+    this.st[ST_CUT_ENV] = 1.0;
     this.pipe0.reset();
     this.pipe1.reset();
     this.saturator.setParams(r.satDriveOff, r.satAsym);
@@ -192,11 +200,9 @@ export class EngineRig implements SoundModule {
     const fe = frame.engine;
     this.limiterFlag = fe.limiter;
     if (raw) {
-      if (!this.frameReady) {
-        const rl = raw[6]!;
-        s[ST_REDLINE] = rl > 1000 ? rl : r.redlineRpm;
-        this.frameReady = true;
-      }
+      this.frameReady = true;
+      const rl = raw[6]!;
+      s[ST_REDLINE] = rl > 1000 ? rl : r.redlineRpm;
       s[ST_T_RPM] = raw[1]!;
       s[ST_T_LOAD] = raw[2]!;
       s[ST_T_BRAKE] = raw[3]!;
@@ -211,11 +217,9 @@ export class EngineRig implements SoundModule {
       return;
     }
 
-    if (!this.frameReady) {
-      const rl = fe.redline;
-      s[ST_REDLINE] = rl - rl === 0 && rl > 1000 ? rl : r.redlineRpm;
-      this.frameReady = true;
-    }
+    this.frameReady = true;
+    const rl = fe.redline;
+    s[ST_REDLINE] = rl - rl === 0 && rl > 1000 ? rl : r.redlineRpm;
     const ld = fe.load;
     s[ST_T_LOAD] = ld - ld === 0 ? (ld < 0 ? 0 : ld > 1 ? 1 : ld) : 0;
     const rawRpm = fe.rpm;
@@ -377,6 +381,7 @@ export class EngineRig implements SoundModule {
 
     const coreBuf = this.coreBuf, bankDiffBuf = this.bankDiffBuf, hollowBuf = this.hollowBuf;
     const auxL = this.auxL, turboNoiseBuf = this.turboNoiseBuf, scNoiseBuf = this.scNoiseBuf, bovBuf = this.bovBuf;
+    const cutEnvBuf = this.cutEnvBuf, dynGainBuf = this.dynGainBuf;
     let rng = this.rngState | 1;
     let rpm = s[ST_RPM]!, load = s[ST_LOAD]!, speed = s[ST_SPEED]!;
     let crankPhase = s[ST_CRANK_PHASE]!, lastSlot = Math.floor(s[ST_LAST_SLOT]!), lope = s[ST_LOPE]!;
@@ -387,7 +392,8 @@ export class EngineRig implements SoundModule {
     let clackEnv = s[ST_CLACK_ENV]!, clackPhase = s[ST_CLACK_PHASE]!;
     let cutSamples = s[ST_CUT_SAMPLES]!, bangPending = s[ST_BANG_PENDING]!;
     let turboPhase = s[ST_TURBO_PHASE]!, scPhase = s[ST_SC_PHASE]!, gearPhase = s[ST_GEAR_PHASE]!, hybPhase = s[ST_HYB_PHASE]!;
-    let startEnv = s[ST_START_ENV]!, startPhase = s[ST_START_PHASE]!, limStroke = Math.floor(s[ST_LIMITER_STROKE]!);
+    let startEnv = s[ST_START_ENV]!, startPhase = s[ST_START_PHASE]!;
+    let cutEnv = s[ST_CUT_ENV]!, limPhase = s[ST_LIM_PHASE]!;
     let gasLp = s[ST_GAS_LP]!, gasHp = s[ST_GAS_HP]!, bovLp = s[ST_BOV_LP]!, hollowP = s[ST_HOLLOW_P]!, auxLp = s[ST_AUX_LP]!;
 
     const boostUp = turbo ? 1 - Math.exp(-1 / (turbo.spoolUpSec * sr)) : 0;
@@ -396,6 +402,9 @@ export class EngineRig implements SoundModule {
     const overrunDecay = Math.exp(-1 / (1.05 * sr));
     const bovDecay = Math.exp(-1 / ((turbo?.bovKind === 'flutter' ? 0.42 : 0.28) * sr));
     const clackDecay = Math.exp(-1 / (0.024 * sr)), popDecay = Math.exp(-1 / (0.017 * sr)), startDecay = Math.exp(-1 / (0.55 * sr));
+    const cutAlpha = this.cutAlpha;
+    const limHz = r.revSlew > 1.5 ? 21 : r.revSlew > 1.15 ? 19 : 17;
+    const offLoadMakeup = r.offLoadMakeup, idleMakeup = r.idleMakeup, masterGain = r.masterGain;
     const nyq = sr * 0.42;
 
     for (let i = 0; i < count; i++) {
@@ -415,16 +424,36 @@ export class EngineRig implements SoundModule {
       const slot = Math.floor(crankPhase * cyl) % cyl;
       if (cutSamples > 0) cutSamples--;
 
+      // Time-based rev limiter (17-21 Hz bounce) and ramped combustion gate (~0.18 gain, 3 ms)
+      const limOn = limiter || (rpm >= redline - 35 && load > 0.45);
+      let hitLim = false;
+      if (limOn) {
+        limPhase += limHz * invSr;
+        if (limPhase >= 1) limPhase -= 1;
+        hitLim = limPhase < 0.48;
+      } else {
+        limPhase = 0;
+      }
+      const cutTarget = cutSamples > 0 || hitLim ? 0.18 : 1.0;
+      cutEnv += (cutTarget - cutEnv) * cutAlpha;
+      cutEnvBuf[i] = cutEnv;
+
+      // Smooth per-sample load- and idle-dependent body makeup so idle, cruise & lift-off stay present
+      const oneMinusLoad = 1 - load;
+      const offW = oneMinusLoad > 0 ? oneMinusLoad : 0;
+      const iwRaw = 1 - rn / 0.25;
+      const iw = iwRaw < 0 ? 0 : iwRaw > 1 ? 1 : iwRaw;
+      const bodyMakeup = 1 + offW * offLoadMakeup + iw * iw * (1 - load * 0.85) * idleMakeup;
+      dynGainBuf[i] = masterGain * (0.64 + 0.26 * load + 0.14 * rn) * bodyMakeup;
+
       if (slot !== lastSlot) {
         lastSlot = slot;
-        limStroke = (limStroke + 1) & 15;
-        const hitLim = (limiter || (rpm >= redline - 35 && load > 0.45)) && ((limStroke >> 2) & 1) === 0;
         if (cutSamples <= 0 && !hitLim) {
-          const iw = 1 - (rpm - r.idleRpm) / 1400;
-          const idleW = iw < 0 ? 0 : iw > 1 ? 1 : iw;
+          const idw = 1 - (rpm - r.idleRpm) / 1400;
+          const idleW = idw < 0 ? 0 : idw > 1 ? 1 : idw;
           // Cycle-to-cycle combustion irregularity (big cam lope at idle, subtle organic roughness at WOT)
           lope = (uNoise - 0.5) * (r.idleLope * idleW + 0.008);
-          const pAmp = cylGains[slot]! * (0.32 + 0.68 * load) * (0.78 + 0.44 * uNoise) * r.pulseGain;
+          const pAmp = cylGains[slot]! * (0.36 + 0.64 * load) * (0.78 + 0.44 * uNoise) * r.pulseGain;
           if (bankPat[slot] === 0) b0Rise += pAmp; else b1Rise += pAmp;
           if (bangPending > 0.01) {
             b0Rise += bangPending * 1.55; b1Rise += bangPending * 1.35;
@@ -580,7 +609,8 @@ export class EngineRig implements SoundModule {
     s[ST_CLACK_ENV] = flushDenormal(clackEnv); s[ST_CLACK_PHASE] = clackPhase;
     s[ST_CUT_SAMPLES] = cutSamples; s[ST_BANG_PENDING] = flushDenormal(bangPending);
     s[ST_TURBO_PHASE] = turboPhase; s[ST_SC_PHASE] = scPhase; s[ST_GEAR_PHASE] = gearPhase; s[ST_HYB_PHASE] = hybPhase;
-    s[ST_START_ENV] = flushDenormal(startEnv); s[ST_START_PHASE] = startPhase; s[ST_LIMITER_STROKE] = limStroke;
+    s[ST_START_ENV] = flushDenormal(startEnv); s[ST_START_PHASE] = startPhase;
+    s[ST_CUT_ENV] = flushDenormal(cutEnv); s[ST_LIM_PHASE] = limPhase;
     s[ST_GAS_LP] = flushDenormal(gasLp); s[ST_GAS_HP] = flushDenormal(gasHp);
     s[ST_BOV_LP] = flushDenormal(bovLp); s[ST_HOLLOW_P] = hollowP; s[ST_AUX_LP] = flushDenormal(auxLp);
 
@@ -598,18 +628,20 @@ export class EngineRig implements SoundModule {
     const intakeBuf = this.intakeBuf, headerBuf = this.headerBuf;
     const intakeMix = r.intakeGain * (0.04 + 0.96 * load);
     const headerMix = r.headerGain * (0.06 + 0.94 * load) * (0.40 + 0.60 * rpmNorm);
-    const dynGain = r.masterGain * (0.54 + 0.32 * load + 0.18 * rpmNorm);
 
     let sqSum = 0;
     for (let i = 0; i < count; i++) {
-      const body = (coreBuf[i]! * 0.72 + intakeBuf[i]! * intakeMix + headerBuf[i]! * headerMix + hollowBuf[i]!) * dynGain;
-      const aux = (auxL[i]! + turboNoiseBuf[i]! + scNoiseBuf[i]! + bovBuf[i]!) * r.masterGain * 1.45;
-      const diff = bankDiffBuf[i]! * dynGain * 0.45;
-      const l = body + aux + diff, rs = body + aux - diff;
-      const m = 0.5 * (l + rs);
-      sqSum += m * m;
-      engL[i] = engL[i]! + l * synthComp;
-      engR[i] = engR[i]! + rs * synthComp;
+      const dg = dynGainBuf[i]!;
+      const cg = cutEnvBuf[i]!;
+      const body = (coreBuf[i]! * 0.72 + intakeBuf[i]! * intakeMix + headerBuf[i]! * headerMix + hollowBuf[i]!) * dg;
+      const aux = (auxL[i]! + turboNoiseBuf[i]! + scNoiseBuf[i]! + bovBuf[i]!) * masterGain * 1.45;
+      const diff = bankDiffBuf[i]! * dg * 0.45;
+      const ug = body + aux;
+      sqSum += ug * ug;
+      const l = body * cg + aux + diff * cg;
+      const rs = body * cg + aux - diff * cg;
+      engL[i] = engL[i]! * cg + l * synthComp;
+      engR[i] = engR[i]! * cg + rs * synthComp;
     }
 
     const blockRms = Math.sqrt(sqSum / Math.max(1, count));

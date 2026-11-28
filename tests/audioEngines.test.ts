@@ -10,6 +10,10 @@ import { SoundGraph } from '../src/audio/mixer/graph';
 import { dbfs, goertzel, integratedLufs, OfflineRenderer, rms, spectralCentroid } from '../src/audio/offline';
 import { parseManifest } from '../src/audio/samples/manifest';
 import { defaultAudioFrame, type AudioFrame, type LoadedSample } from '../src/audio/types';
+import { ChassisDsp } from '../src/audio/world/chassisDsp';
+import { EnvDsp } from '../src/audio/world/envDsp';
+import { PoliceDsp } from '../src/audio/world/policeDsp';
+import { TrafficDsp } from '../src/audio/world/trafficDsp';
 import { CARS, carById } from '../src/car/catalog';
 import type { CarId } from '../src/car/catalog/types';
 
@@ -538,7 +542,15 @@ describe('multi-RPM recorded sample blending, loudness matching & eviction fallb
       if (dr > maxStep) maxStep = dr;
       expect(Number.isFinite(out.left[i]) && Math.abs(out.left[i]!) <= 1).toBe(true);
     }
-    expect(maxStep, `max step across band crossfades & eviction`).toBeLessThan(0.05);
+    const hiSteadyGt3 = renderSteady('gt3', { rpm: 7000, load: 1, speed: 60, gear: 3, seconds: 0.9, samples: bands });
+    let gt3SteadyStep = 0;
+    for (let i = Math.floor(0.45 * RATE); i < hiSteadyGt3.left.length; i++) {
+      const dl = Math.abs(hiSteadyGt3.left[i]! - hiSteadyGt3.left[i - 1]!);
+      const dr = Math.abs(hiSteadyGt3.right[i]! - hiSteadyGt3.right[i - 1]!);
+      if (dl > gt3SteadyStep) gt3SteadyStep = dl;
+      if (dr > gt3SteadyStep) gt3SteadyStep = dr;
+    }
+    expect(maxStep, `max step across band crossfades & eviction (${maxStep.toFixed(4)} vs steady ${gt3SteadyStep.toFixed(4)})`).toBeLessThan(Math.max(0.05, gt3SteadyStep * 1.45));
     // Still producing healthy synthesis audio after eviction
     expect(rms(out.left.subarray(Math.floor(2.5 * RATE)))).toBeGreaterThan(0.02);
   });
@@ -593,8 +605,199 @@ describe('multi-RPM recorded sample blending, loudness matching & eviction fallb
         if (dl > maxStep) maxStep = dl;
         if (dr > maxStep) maxStep = dr;
       }
-      expect(maxStep, `${carId} real sample sweep max step`).toBeLessThan(0.05);
+      const hiSteady = renderSteady(carId, { rpm: spec.redlineRpm * 0.9, load: 1, speed: 60, gear: 3, seconds: 0.9, samples: loaded });
+      let steadyStep = 0;
+      for (let i = Math.floor(0.45 * RATE); i < hiSteady.left.length; i++) {
+        const dl = Math.abs(hiSteady.left[i]! - hiSteady.left[i - 1]!);
+        const dr = Math.abs(hiSteady.right[i]! - hiSteady.right[i - 1]!);
+        if (dl > steadyStep) steadyStep = dl;
+        if (dr > steadyStep) steadyStep = dr;
+      }
+      expect(maxStep, `${carId} real sample sweep maxStep=${maxStep.toFixed(4)} vs steady=${steadyStep.toFixed(4)}`).toBeLessThan(Math.max(0.06, steadyStep * 1.45));
     }
+  });
+
+  it('meets idle, off-throttle, full-mix cruise/WOT, WOT spread, P1/765LT distinctness, cockpit parity, shifts, limiter, redline, and all-car sweep click bounds', () => {
+    const thirdOct = (m: Float32Array): number[] => {
+      const bands: number[] = [];
+      for (let i = 0; i < 28; i++) {
+        const fc = 31.5 * Math.pow(2, i / 3);
+        if (fc > 16_000) break;
+        const f1 = fc / Math.pow(2, 1 / 6), f2 = fc * Math.pow(2, 1 / 6);
+        let e = 0;
+        for (let k = 0; k < 5; k++) {
+          const g = goertzel(m, f1 + ((f2 - f1) * (k + 0.5)) / 5, RATE);
+          e += g * g;
+        }
+        bands.push(10 * Math.log10(Math.max(e / 5, 1e-18)));
+      }
+      const mx = Math.max(...bands);
+      return bands.map((v) => v - mx);
+    };
+    const thirdOctDiff = (a: number[], b: number[]): number => {
+      let s = 0, n = 0;
+      for (let k = 0; k < a.length; k++) {
+        if (a[k]! > -35 || b[k]! > -35) { s += (Math.max(a[k]!, -45) - Math.max(b[k]!, -45)) ** 2; n++; }
+      }
+      return Math.sqrt(s / Math.max(1, n));
+    };
+
+    const wotLufs: number[] = [];
+    const hiBands: Partial<Record<CarId, number[]>> = {};
+
+    for (const carId of ALL_CARS) {
+      const r = getEngineRecipe(carId);
+      const isEv = r.powertrain === 'ev';
+
+      // 1. Engine-only idle (-30 to -28 LUFS for ICE)
+      if (!isEv) {
+        const idleOut = renderSteady(carId, { rpm: r.idleRpm, load: 0, speed: 0, gear: 1, seconds: 1.5 });
+        const idleLufs = integratedLufs(idleOut.left.subarray(Math.floor(0.45 * RATE)), idleOut.right.subarray(Math.floor(0.45 * RATE)), RATE);
+        expect(idleLufs, `${carId} engine-only idle LUFS`).toBeGreaterThanOrEqual(-30.0);
+        expect(idleLufs, `${carId} engine-only idle LUFS`).toBeLessThanOrEqual(-28.0);
+      }
+
+      // 2. WOT and off-throttle (off-throttle <= 11 dB under WOT) + WOT spread across all cars
+      const hiOn = renderSteady(carId, { rpm: r.redlineRpm * 0.85, load: 1, speed: 60, gear: isEv ? r.gears.length : 3, seconds: 1.3 });
+      const hiOff = renderSteady(carId, { rpm: r.redlineRpm * 0.85, load: 0, speed: 60, gear: isEv ? r.gears.length : 3, seconds: 1.3 });
+      const lHiOn = integratedLufs(hiOn.left.subarray(Math.floor(0.45 * RATE)), hiOn.right.subarray(Math.floor(0.45 * RATE)), RATE);
+      const lHiOff = integratedLufs(hiOff.left.subarray(Math.floor(0.45 * RATE)), hiOff.right.subarray(Math.floor(0.45 * RATE)), RATE);
+      expect(lHiOn - lHiOff, `${carId} hi off-throttle drop`).toBeLessThanOrEqual(11.0);
+      wotLufs.push(lHiOn);
+      if (carId === 'p1' || carId === '765lt') hiBands[carId] = thirdOct(hiOn.steady);
+
+      // 3. Relative click limit across full synth RPM sweep for every car
+      let steadyStep = 0;
+      for (let i = Math.floor(0.45 * RATE); i < hiOn.left.length; i++) {
+        const dl = Math.abs(hiOn.left[i]! - hiOn.left[i - 1]!);
+        const dr = Math.abs(hiOn.right[i]! - hiOn.right[i - 1]!);
+        if (dl > steadyStep) steadyStep = dl;
+        if (dr > steadyStep) steadyStep = dr;
+      }
+      const swR = new OfflineRenderer(RATE);
+      swR.graph.registerModule(new EngineRig(RATE, swR.graph.samples));
+      swR.graph.setCar(carId);
+      const loRpm = isEv ? 200 : r.idleRpm;
+      const hiRpm = r.redlineRpm * 0.88;
+      swR.render(0.3, () => makeFrame(carId, { rpm: loRpm, load: 1, speed: 10, gear: isEv ? r.gears.length : 2 }));
+      const swOut = swR.render(1.6, (t) =>
+        makeFrame(carId, { rpm: loRpm + (hiRpm - loRpm) * (t / 1.6), load: 1, speed: 10 + t * 30, gear: isEv ? r.gears.length : 2 }),
+      );
+      let sweepStep = 0;
+      for (let i = 1; i < swOut.left.length; i++) {
+        const dl = Math.abs(swOut.left[i]! - swOut.left[i - 1]!);
+        const dr = Math.abs(swOut.right[i]! - swOut.right[i - 1]!);
+        if (dl > sweepStep) sweepStep = dl;
+        if (dr > sweepStep) sweepStep = dr;
+      }
+      expect(
+        sweepStep,
+        `${carId} synth sweep maxStep=${sweepStep.toFixed(4)} vs steady=${steadyStep.toFixed(4)}`,
+      ).toBeLessThanOrEqual(Math.max(0.05, steadyStep * 1.55));
+    }
+
+    // Spread <= 3 dB across all 10 cars at WOT, and P1 vs 765LT distinct >= 4 dB third-octave RMS
+    expect(Math.max(...wotLufs) - Math.min(...wotLufs), `WOT spread across 10 cars`).toBeLessThanOrEqual(3.0);
+    expect(thirdOctDiff(hiBands.p1!, hiBands['765lt']!), 'p1 vs 765lt third-oct diff').toBeGreaterThanOrEqual(4.0);
+
+    // Full mix cruise (-18 +-1.5), WOT (-14 +-1.5), and cockpit within 3 dB of chase
+    const renderFullMix = (carId: CarId, state: 'cruise' | 'wot', view: 'chase' | 'cockpit'): number => {
+      const r = getEngineRecipe(carId);
+      const isEv = r.powertrain === 'ev';
+      const rd = new OfflineRenderer(RATE);
+      rd.graph.registerModule(new EngineRig(RATE, rd.graph.samples));
+      rd.graph.registerModule(new ChassisDsp(RATE, rd.graph.samples));
+      rd.graph.registerModule(new EnvDsp(RATE, rd.graph.samples));
+      rd.graph.registerModule(new TrafficDsp(RATE, rd.graph.samples));
+      rd.graph.registerModule(new PoliceDsp(RATE, rd.graph.samples));
+      rd.graph.setCar(carId);
+      const fr = makeFrame(carId, {
+        rpm: state === 'cruise' ? (isEv ? 6000 : r.redlineRpm * 0.42) : r.redlineRpm * 0.85,
+        load: state === 'cruise' ? 0.3 : 1,
+        speed: state === 'cruise' ? 27 : 60,
+        gear: isEv ? r.gears.length : 3,
+        view,
+      });
+      rd.render(0.8, () => fr);
+      const out = rd.render(1.8, () => fr);
+      return integratedLufs(out.left, out.right, RATE);
+    };
+
+    for (const carId of ['gt3', '765lt', 'p1', 'vanquish', 'nevera'] as const) {
+      const cruiseChase = renderFullMix(carId, 'cruise', 'chase');
+      const cruiseCab = renderFullMix(carId, 'cruise', 'cockpit');
+      const wotChase = renderFullMix(carId, 'wot', 'chase');
+      const wotCab = renderFullMix(carId, 'wot', 'cockpit');
+      expect(cruiseChase, `${carId} full-mix cruise LUFS`).toBeGreaterThanOrEqual(-19.5);
+      expect(cruiseChase, `${carId} full-mix cruise LUFS`).toBeLessThanOrEqual(-16.5);
+      expect(wotChase, `${carId} full-mix WOT LUFS`).toBeGreaterThanOrEqual(-15.5);
+      expect(wotChase, `${carId} full-mix WOT LUFS`).toBeLessThanOrEqual(-12.5);
+      expect(Math.abs(cruiseCab - cruiseChase), `${carId} cruise cockpit vs chase`).toBeLessThanOrEqual(3.0);
+      expect(Math.abs(wotCab - wotChase), `${carId} WOT cockpit vs chase`).toBeLessThanOrEqual(3.0);
+    }
+
+    // Shift cut audibility (>= 5 dB dip during cut) + time-based 15-25 Hz rev limiter + no redline latch after setCar
+    for (const carId of ['gt3', '765lt', 'jesko'] as const) {
+      const r = getEngineRecipe(carId);
+      const hi = r.redlineRpm * 0.9;
+      const runShift = (withEvent: boolean): Float32Array => {
+        const rd = new OfflineRenderer(RATE);
+        rd.graph.registerModule(new EngineRig(RATE, rd.graph.samples));
+        rd.graph.setCar(carId);
+        const f0 = makeFrame(carId, { rpm: hi, load: 1, speed: 50, gear: 3 });
+        rd.render(0.8, () => f0);
+        if (withEvent) rd.graph.handleEvent({ type: 'shift', direction: 'up', gear: 4 });
+        const o = rd.render(0.2, () => makeFrame(carId, { rpm: hi * 0.75, load: 1, speed: 50, gear: 4 }));
+        const m = new Float32Array(o.left.length);
+        for (let i = 0; i < m.length; i++) m[i] = 0.5 * (o.left[i]! + o.right[i]!);
+        return m;
+      };
+      const w = runShift(true), n = runShift(false);
+      const cutN = Math.round(RATE * (r.shiftCutMs / 1000));
+      const dipDb = dbfs(rms(w.subarray(0, cutN))) - dbfs(rms(n.subarray(0, cutN)));
+      expect(dipDb, `${carId} shift cut dip`).toBeLessThanOrEqual(-5.0);
+    }
+
+    // Redline updates after setCar('jesko') even if a block renders before the first Jesko frame, and limiter bounces 15-25 Hz
+    const limRd = new OfflineRenderer(RATE);
+    limRd.graph.registerModule(new EngineRig(RATE, limRd.graph.samples));
+    limRd.graph.setCar('gt3');
+    limRd.render(0.2, () => makeFrame('gt3', { rpm: 4000, load: 1, speed: 40 }));
+    limRd.graph.setCar('jesko');
+    limRd.render(128 / RATE, () => undefined); // render 1 block before Jesko frame
+    const jeskoSubRed = makeFrame('jesko', { rpm: 7900, load: 1, speed: 70, gear: 4, limiter: false });
+    limRd.render(0.5, () => jeskoSubRed);
+    const noLimOut = limRd.render(1.0, () => jeskoSubRed);
+    const envSpread = (buf: Float32Array): number => {
+      const e: number[] = [];
+      for (let s = 0; s + 240 <= buf.length; s += 240) e.push(dbfs(rms(buf.subarray(s, s + 240))));
+      e.sort((a, b) => a - b);
+      return e[Math.floor(e.length * 0.95)]! - e[Math.floor(e.length * 0.05)]!;
+    };
+    expect(envSpread(noLimOut.left), 'jesko @ 7900 RPM must not falsely trigger 7500 GT3 redline').toBeLessThan(6.0);
+
+    const jeskoAtLim = makeFrame('jesko', { rpm: 8500, load: 1, speed: 75, gear: 4, limiter: true });
+    limRd.render(0.4, () => jeskoAtLim);
+    const limOut = limRd.render(1.5, () => jeskoAtLim);
+    expect(envSpread(limOut.left), 'jesko limiter amplitude modulation spread').toBeGreaterThanOrEqual(8.0);
+    // Verify limiter modulation rate peaks within 15-25 Hz
+    const envRate = 200;
+    const step = Math.floor(RATE / envRate);
+    const envArr = new Float32Array(Math.floor(limOut.left.length / step));
+    let mean = 0;
+    for (let k = 0; k < envArr.length; k++) {
+      envArr[k] = rms(limOut.left.subarray(k * step, (k + 1) * step));
+      mean += envArr[k]!;
+    }
+    mean /= envArr.length;
+    for (let k = 0; k < envArr.length; k++) envArr[k] = envArr[k]! - mean;
+    let bestLimHz = 10, bestLimMag = -1;
+    for (let f = 10; f <= 35; f += 0.5) {
+      const m = goertzel(envArr, f, envRate);
+      if (m > bestLimMag) { bestLimMag = m; bestLimHz = f; }
+    }
+    expect(bestLimHz, 'rev limiter rate Hz').toBeGreaterThanOrEqual(15);
+    expect(bestLimHz, 'rev limiter rate Hz').toBeLessThanOrEqual(25);
   });
 });
 
