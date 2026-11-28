@@ -84,6 +84,14 @@ paint colours, and there are achievements to collect. Speed traps stand about
 every 4 km, and a rival waits about every 6 km for a 3 km sprint. Hits dent and
 scratch the car but never change how it drives.
 
+**Police.** Hit other cars hard, or drive at people on foot (they always jump
+clear), three times within a minute and a chase starts. Two more such hits, or
+one hard hit on a police car, raise the level, up to 5: one pursuit car per
+level, roadblocks from level 3, spike strips from 4 and a helicopter at 5. Stay
+350 m clear for 16 to 32 seconds, depending on the level, to escape. Stop with
+police alongside for 3 seconds and you are busted. Crashes while the car drives
+itself do not count.
+
 The garage, on the start screen and in the pause sheet, chooses the car and its
 paint (with each car's power, weight, top speed, 0-100 km/h time and model
 credit), the time of day and weather, and the traffic. Paint colours past the
