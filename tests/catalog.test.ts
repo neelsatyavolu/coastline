@@ -10,6 +10,7 @@ import { engineTorque } from '../src/car/spec';
 import { createSimulation } from '../src/game/simulation';
 import { collide, playerBox } from '../src/traffic/sim/collision';
 import { createRandom, createVehicle } from '../src/traffic/sim/spawn';
+import { barrierSea } from '../src/world/lanes';
 import { BARRIER_SEA, roadHeading, toRoadCoords } from '../src/world/road';
 
 const DT = 1 / 120;
@@ -113,14 +114,18 @@ describe('a very fast car', () => {
       const start = {
         ...spawn(s), heading: roadHeading(s) + Math.PI / 6, vf: 133, drivetrain: { ...initialDrivetrain, gear: 6 },
       };
+      /** How far past the barrier, wherever the road has it, the car's centre is; negative inside. */
+      const past = (car: CarState): number => {
+        const at = toRoadCoords(car.x, car.z);
+        return at.u - barrierSea(at.s);
+      };
       let furthest = -Infinity;
       const end = run(start, 2, () => ({ throttle: 1 }), { spec: fast, assist: 'full', transmission: 'auto' }, (car) => {
-        const { u } = toRoadCoords(car.x, car.z);
-        furthest = Math.max(furthest, u);
+        furthest = Math.max(furthest, past(car));
       });
-      expect(furthest, `s=${s}`).toBeLessThan(BARRIER_SEA);
-      expect(furthest, `s=${s}`).toBeGreaterThan(BARRIER_SEA - 2.6);
-      expect(toRoadCoords(end.x, end.z).u, `s=${s}`).toBeLessThan(BARRIER_SEA);
+      expect(furthest, `s=${s}`).toBeLessThan(0);
+      expect(furthest, `s=${s}`).toBeGreaterThan(-2.6);
+      expect(past(end), `s=${s}`).toBeLessThan(0);
     }
   });
 

@@ -47,6 +47,13 @@ describe('lane schedule', () => {
   it('only counts a lane as open once it is full width', () => {
     for (let s = 0; s < 60_000; s += 7) expect(openLanes(s)).toBe(Math.floor(laneCount(s) + 1e-6));
   });
+
+  it('is visibly wide: over 200 km at least 6% has three open lanes and at least 20% two', () => {
+    const metres = [0, 0, 0, 0];
+    for (let s = 0; s < 200_000; s += 5) metres[openLanes(s)]! += 5;
+    expect(metres[3]! / 200_000).toBeGreaterThanOrEqual(0.06);
+    expect(metres[2]! / 200_000).toBeGreaterThanOrEqual(0.2);
+  });
 });
 
 describe('width', () => {
