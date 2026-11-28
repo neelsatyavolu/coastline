@@ -106,7 +106,7 @@ describe('traffic sound direction', () => {
   it('voices only the nearest six and keeps each in its slot', () => {
     const sound = createTrafficSound(() => 0);
     const cars = Array.from({ length: 10 }, (_, i) => createVehicle(i + 1, -1, 10 + i * 12, rng, []));
-    const player = { s: 0, u: 1.9, vs: 30 };
+    const player = { s: 0, u: 1.9, vs: 30, halfLength: 2.32, halfWidth: 1.02 };
     const first = sound.update(cars, listener, player, 0.03).voices;
     expect(first.filter(Boolean)).toHaveLength(6);
     const moved = sound.update(cars.map((c) => ({ ...c, s: c.s - 1 })), listener, player, 0.03).voices;
@@ -116,7 +116,7 @@ describe('traffic sound direction', () => {
   it('rushes and hoots when a car is passed very closely', () => {
     const sound = createTrafficSound(() => 0);
     const near = { ...createVehicle(1, -1, 2, rng, [], 0), u: -0.4, v: 25 };
-    const player = { s: 0, u: 1.9, vs: 30 };
+    const player = { s: 0, u: 1.9, vs: 30, halfLength: 2.32, halfWidth: 1.02 };
     sound.update([near], listener, player, 0.03);
     const after = sound.update([{ ...near, s: -1 }], listener, player, 0.03);
     expect(after.whoosh?.strength).toBeGreaterThan(0.5);

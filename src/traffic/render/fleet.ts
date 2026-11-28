@@ -11,7 +11,8 @@ import { createVehicleMaterials } from './material';
 import { place } from './pose';
 
 const CAPACITY = 40;
-const DOWNLOADED = new Set(['coupe', 'concept']);
+/** Converted from other models, with open shells drawn from both sides. */
+const DOWNLOADED = new Set(['coupe', 'concept', 'jesko', '765lt', 'nevera']);
 const NEAR: Record<Quality, number> = { low: 26, auto: 60, high: 90 };
 const FAR = 950;
 const SHADOW_FADE = 190;

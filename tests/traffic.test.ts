@@ -9,6 +9,7 @@ import { ALWAYS_HIDDEN, CLEAR_AHEAD, CLEAR_BEHIND, createRandom, createVehicle, 
 import { halfLength, headingOf, type Player, type Vehicle } from '../src/traffic/sim/state';
 import { createTraffic, playerOn } from '../src/traffic/sim/traffic';
 import { VEHICLES } from '../src/traffic/specs';
+import { halfWidth as roadHalfWidth } from '../src/world/lanes';
 import { toRoadCoords } from '../src/world/road';
 import { GT3 } from '../src/car/catalog/gt3';
 
@@ -46,14 +47,14 @@ describe('car following', () => {
   });
 
   it('stops for a player standing in the lane', () => {
-    const player = { s: 200, u: 1.9, vs: 0 };
+    const player = { s: 200, u: 1.9, vs: 0, halfLength: 2.32, halfWidth: 1.02 };
     const [after] = run([car(1, 80, { v: 24, cruise: 24 })], 15, player);
     expect(after!.v).toBeLessThan(0.6);
     expect(player.s - after!.s).toBeGreaterThan(4.5);
   });
 
   it('brakes and moves over for someone coming the wrong way', () => {
-    const player = { s: 150, u: -1.9, vs: 30 };
+    const player = { s: 150, u: -1.9, vs: 30, halfLength: 2.32, halfWidth: 1.02 };
     const [after] = run([car(1, 240, { dir: -1, v: 24, cruise: 24 })], 1.5, player);
     expect(after!.v).toBeLessThan(18);
     expect(after!.u).toBeLessThan(-2.5);
@@ -72,7 +73,7 @@ describe('car following', () => {
 });
 
 describe('spawning', () => {
-  const player = { s: 3000, u: 1.9, vs: 25 };
+  const player = { s: 3000, u: 1.9, vs: 25, halfLength: 2.32, halfWidth: 1.02 };
 
   it('fills both lanes without crowding the player or each other', () => {
     for (const level of ['light', 'busy'] as const) {
@@ -178,7 +179,7 @@ describe('self-driving in traffic', () => {
       if (frame % 60) continue;
       const here = playerOn(simulation.view);
       expect(overlapping(traffic.vehicles)).toBe(false);
-      for (const c of traffic.vehicles) expect(Math.abs(c.u)).toBeLessThan(6);
+      for (const c of traffic.vehicles) expect(Math.abs(c.u)).toBeLessThan(roadHalfWidth(c.s));
       seen += traffic.vehicles.filter((c) => c.s - here.s > 0 && c.s - here.s < 350).length;
       samples++;
     }

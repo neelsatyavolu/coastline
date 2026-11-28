@@ -122,6 +122,10 @@ const INLAND = -8.75;
 /** The tightest bend on this road is about 130 m in radius. */
 const SHARP = 1 / 240;
 const CHEVRON = 1 / 175;
+/** Chevrons round bends tighter than this always stand. */
+const TIGHT_CHEVRON = 1 / 95;
+/** Extra setback of a chevron behind a stone parapet. */
+const BEHIND_WALL = 0.45;
 const CURVE_LEAD = 75;
 const SCAN = 8;
 
@@ -145,7 +149,7 @@ function curveSigns(from: number, to: number, out: Sign[]): void {
   for (let start = first; start < to + CURVE_LEAD; start += SCAN) {
     if (!curveStartsAt(start)) continue;
     const s = start - CURVE_LEAD;
-    if (s < 60 || onBridge(s) || nearSharpBend(start)) continue;
+    if (s < 60 || onBridge(s) || nearSharpBend(start) || nearSharpBend(s)) continue;
     const right = bend(start) > 0;
     let reverse = false;
     for (let d = 40; d <= 130; d += SCAN) reverse ||= bend(start + d) === -bend(start);
@@ -159,6 +163,9 @@ function curveSigns(from: number, to: number, out: Sign[]): void {
 const sharpBendsNear = (s: number): readonly Bend[] => bendsBetween(s - 400, s + BEND_SIGN_LEAD + 30);
 const nearSharpBend = (s: number): boolean =>
   sharpBendsNear(s).some((bend) => s > bend.start - BEND_SIGN_LEAD - 20 && s < bend.end + 20);
+/** Between the signs either way round a section, where a speed limit would contradict them. */
+const inSharpBendZone = (s: number): boolean => bendsBetween(s - 800, s + 400).some((bend) =>
+  s > bend.start - BEND_SIGN_LEAD - 20 && s < bend.end + BEND_SIGN_LEAD + 20);
 
 /** Where the "sharp bends" sign and its distance plate stand before a section. */
 export const BEND_SIGN_LEAD = 250;
@@ -179,14 +186,19 @@ function bendSigns(from: number, to: number, out: Sign[]): void {
   }
 }
 
-/** Chevrons march round the outside of the tightest bends. */
+/**
+ * Chevrons march round the outside of the tightest bends. Round the very
+ * tightest nothing crowds them out, and behind a parapet they stand a little
+ * further back.
+ */
 function chevrons(from: number, to: number, out: Sign[]): void {
   for (let s = Math.ceil(from / 18) * 18; s < to; s += 18) {
     const k = roadCurvature(s);
     if (Math.abs(k) < CHEVRON || onBridge(s) || s < 60) continue;
     const right = k > 0;
-    if (!right && stoneWallAt(s)) continue;
-    out.push({ s, u: right ? INLAND : SEAWARD, forward: true, face: { kind: 'chevron', right } });
+    const u = right ? INLAND : stoneWallAt(s) ? SEAWARD + BEHIND_WALL : SEAWARD;
+    const sign: Sign = { s, u, forward: true, face: { kind: 'chevron', right } };
+    out.push(Math.abs(k) > TIGHT_CHEVRON ? { ...sign, urgent: true } : sign);
   }
 }
 
@@ -246,10 +258,10 @@ function everySign(from: number, to: number): Sign[] {
   bridgeSigns(from, to, out);
   const limit = (n: number): number => 35 + 5 * Math.floor(hash(n, 942) * 5);
   every(from, to, 930, 140, (s, n) => {
-    out.push({ s, u: SEAWARD, forward: true, face: { kind: 'limit', mph: limit(n) } });
+    if (!inSharpBendZone(s)) out.push({ s, u: SEAWARD, forward: true, face: { kind: 'limit', mph: limit(n) } });
   });
   every(from, to, 930, 350, (s, n) => {
-    out.push({ s, u: INLAND, forward: false, face: { kind: 'limit', mph: limit(n) } });
+    if (!inSharpBendZone(s)) out.push({ s, u: INLAND, forward: false, face: { kind: 'limit', mph: limit(n) } });
   });
   // A marker every tenth of a mile would be clutter; every quarter reads well.
   every(from, to, 402.336, 96, (s, n) => {

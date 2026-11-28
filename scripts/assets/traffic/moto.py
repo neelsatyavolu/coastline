@@ -1,4 +1,4 @@
-"""A sports tourer with its rider."""
+"""A sports tourer with its rider, or (sport=True) a faired sports bike."""
 import math
 
 from mesh import Mesh, ellipsoid, revolve, tube
@@ -8,7 +8,7 @@ R = 0.31
 AXLES = (0.72, -0.70)
 
 
-def build(far=False):
+def build(far=False, sport=False):
     m = Mesh()
     glass = Mesh()
     n = (8, 6) if far else (16, 11)
@@ -23,6 +23,13 @@ def build(far=False):
         if both_sides:
             m.add(t.mirrored())
 
+    if sport:
+        # A full fairing down to a belly pan, a tall tail and a low, short screen.
+        blob((0, .50, .66), (.20, .34, .26), 'paint', .7, 0.45)
+        blob((0, .12, .38), (.16, .42, .10), 'paint', .6, 0.0)
+        blob((0, -.70, .93), (.09, .30, .085), 'paint', .7, -0.35)
+        blob((0, -.62, .86), (.12, .18, .05), 'accent', .7, -0.3)
+        glass.add(ellipsoid((0, .66, .93), (.12, .05, .08), 'glass', *n, .8, 0.9))
     blob((0, .17, .80), (.17, .30, .14), 'paint', .85, -0.12)
     blob((0, -.30, .76), (.13, .36, .055), 'black', .7, 0.04)
     blob((0, -.66, .82), (.10, .28, .07), 'paint', .75, -0.24)
@@ -36,7 +43,8 @@ def build(far=False):
     blob((0, .20, .46), (.17, .40, .13), 'paint', .6, 0.05)
     blob((0, .08, .40), (.145, .24, .15), 'rimDark', .55)
     blob((0, .73, .82), (.085, .035, .045), 'headlamp', .7, 0.3)
-    glass.add(ellipsoid((0, .58, 1.01), (.135, .05, .13), 'glass', *n, .8, 0.62))
+    if not sport:
+        glass.add(ellipsoid((0, .58, 1.01), (.135, .05, .13), 'glass', *n, .8, 0.62))
     pipe([(.095, .72, R), (.095, .55, .72), (.09, .46, .96)], .028, 'chrome', True)
     pipe([(.09, .46, .96), (.20, .41, .98), (.31, .37, .97)], .017, 'black', True)
     pipe([(.31, .37, .97), (.37, .36, .965)], .025, 'tyre', True)
