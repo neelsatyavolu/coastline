@@ -3,11 +3,9 @@
 import type { SpacePreset } from '../types';
 import {
   clamp,
-  clamp01,
   dbToGain,
   flushDenormal,
   isSubnormalNumber,
-  lerp,
   SmoothedBiquad,
 } from './primitives';
 
@@ -108,22 +106,12 @@ export class SpaceReverb {
   private wetScratchL: Float32Array;
   private wetScratchR: Float32Array;
 
-  private preDelaySamples = 1;
-  private targetPreDelaySamples = 1;
-  private erWet = 0.1;
-  private targetErWet = 0.1;
-  private erPan = 0;
-  private targetErPan = 0;
-  private cachedErGainL = Math.SQRT1_2;
-  private cachedErGainR = Math.SQRT1_2;
-  private cachedErPan = 0;
-  private fdnWet = 0.1;
-  private targetFdnWet = 0.1;
-  private damping = 0.08;
-  private targetDamping = 0.08;
-  private lastEnvWalls = -1;
+  // Flat Float64Array scalar state (zero HeapNumber boxing on dynamic env.walls changes)
+  // 0:preDelay 1:tPreDelay 2:erWet 3:tErWet 4:erPan 5:tErPan 6:cErGL 7:cErGR 8:cErPan
+  // 9:fdnWet 10:tFdnWet 11:damping 12:tDamping 13:lastWalls 14:lastTunnel
+  private readonly st = new Float64Array(15);
+  private readonly filterScratch = new Float64Array(4); // [lpHz, 0.7071, hpHz, 0.7071]
   private lastEnvBridge = false;
-  private lastEnvTunnel = -1;
   private readonly smoothCoeff: number;
 
   constructor(private readonly sampleRate: number, initialBlockSize = 128) {
@@ -163,6 +151,12 @@ export class SpaceReverb {
     this.wetScratchR = new Float32Array(initialBlockSize);
 
     this.smoothCoeff = 1 - Math.exp(-1 / (0.025 * sampleRate));
+    this.st[0] = 1; this.st[1] = 1;
+    this.st[2] = 0.1; this.st[3] = 0.1;
+    this.st[6] = Math.SQRT1_2; this.st[7] = Math.SQRT1_2;
+    this.st[9] = 0.1; this.st[10] = 0.1;
+    this.st[11] = 0.08; this.st[12] = 0.08;
+    this.st[13] = -1; this.st[14] = -1;
     this.setPreset('open', true);
   }
 
@@ -177,99 +171,121 @@ export class SpaceReverb {
     damping: number,
     snap: boolean,
   ): void {
-    const safeDamp = clamp(damping, 0, 0.5);
-    const safeRt = clamp(rt60, 0.05, 8);
+    const s = this.st;
+    const safeDamp = damping - damping === 0 ? (damping < 0 ? 0 : damping > 0.5 ? 0.5 : damping) : 0;
+    const safeRt = rt60 - rt60 === 0 ? (rt60 < 0.05 ? 0.05 : rt60 > 8 ? 8 : rt60) : 0.05;
     const effectiveRt = safeRt * (1 + safeDamp * 0.45);
+    const invRtSr = -3 / (effectiveRt * this.sampleRate);
     for (let i = 0; i < 8; i++) {
       const len = this.delayLens[i]!;
-      const g = clamp(Math.pow(10, (-3 * len) / (effectiveRt * this.sampleRate)), 0, 0.9985);
+      const rawG = Math.pow(10, len * invRtSr);
+      const g = rawG < 0 ? 0 : rawG > 0.9985 ? 0.9985 : rawG;
       this.targetFeedback[i] = g;
       if (snap) this.feedback[i] = g;
     }
 
-    this.targetPreDelaySamples = clamp((preDelayMs / 1000) * this.sampleRate, 1, this.preMask - 4);
-    this.targetErWet = clamp(erWet, 0, 2);
-    this.targetErPan = clamp(erPan, -1, 1);
-    this.targetFdnWet = clamp(fdnWet, 0, 2);
-    this.targetDamping = safeDamp;
+    const pdRaw = (preDelayMs / 1000) * this.sampleRate;
+    const pdMax = this.preMask - 4;
+    s[1] = pdRaw - pdRaw === 0 ? (pdRaw < 1 ? 1 : pdRaw > pdMax ? pdMax : pdRaw) : 1;
+    s[3] = erWet - erWet === 0 ? (erWet < 0 ? 0 : erWet > 2 ? 2 : erWet) : 0;
+    s[5] = erPan - erPan === 0 ? (erPan < -1 ? -1 : erPan > 1 ? 1 : erPan) : 0;
+    s[10] = fdnWet - fdnWet === 0 ? (fdnWet < 0 ? 0 : fdnWet > 2 ? 2 : fdnWet) : 0;
+    s[12] = safeDamp;
 
     if (snap) {
-      this.preDelaySamples = this.targetPreDelaySamples;
-      this.erWet = this.targetErWet;
-      this.erPan = this.targetErPan;
-      this.fdnWet = this.targetFdnWet;
-      this.damping = this.targetDamping;
-      const erAngle = (this.erPan + 1) * (Math.PI * 0.25);
-      this.cachedErGainL = Math.cos(erAngle);
-      this.cachedErGainR = Math.sin(erAngle);
-      this.cachedErPan = this.erPan;
+      s[0] = s[1]!;
+      s[2] = s[3]!;
+      s[4] = s[5]!;
+      s[9] = s[10]!;
+      s[11] = s[12]!;
+      const erAngle = (s[4]! + 1) * (Math.PI * 0.25);
+      s[6] = Math.cos(erAngle);
+      s[7] = Math.sin(erAngle);
+      s[8] = s[4]!;
       this.outLpL.snap(lpHz, 0.7071);
       this.outLpR.snap(lpHz, 0.7071);
       this.outHpL.snap(hpHz, 0.7071);
       this.outHpR.snap(hpHz, 0.7071);
     } else {
-      this.outLpL.setTarget(lpHz, 0.7071);
-      this.outLpR.setTarget(lpHz, 0.7071);
-      this.outHpL.setTarget(hpHz, 0.7071);
-      this.outHpR.setTarget(hpHz, 0.7071);
+      const fs = this.filterScratch;
+      fs[0] = lpHz; fs[1] = 0.7071; fs[2] = hpHz; fs[3] = 0.7071;
+      this.outLpL.setTargetFrom(fs, 0, false);
+      this.outLpR.setTargetFrom(fs, 0, false);
+      this.outHpL.setTargetFrom(fs, 2, false);
+      this.outHpR.setTargetFrom(fs, 2, false);
     }
   }
 
   setPreset(preset: Exclude<SpacePreset, 'cabin'>, snap = false): void {
-    this.lastEnvWalls = -1;
-    this.lastEnvTunnel = -1;
+    this.st[13] = -1;
+    this.st[14] = -1;
     const p = PRESET_TABLE[preset];
     this.applyScalars(p.rt60, p.preDelayMs, p.lpHz, p.hpHz, p.erWet, p.erPan, p.fdnWet, p.damping, snap);
   }
 
-  /** Smoothly morph reverb parameters from live road environment state (zero allocations). */
-  setEnvironment(walls: number, bridge: boolean, tunnel: number, snap = false): void {
-    const w = clamp01(walls);
-    const t = clamp01(tunnel);
-    if (!snap && w === this.lastEnvWalls && bridge === this.lastEnvBridge && t === this.lastEnvTunnel) {
-      return;
-    }
-    this.lastEnvWalls = w;
+  /** Zero-float-arg environment morph reading walls from `buf[wallsIdx]` and tunnel from `buf[tunnelIdx]`. */
+  setEnvironmentFrom(buf: Float64Array, wallsIdx: number, bridge: boolean, tunnelIdx: number, snap = false): void {
+    const rawW = buf[wallsIdx]!, rawT = buf[tunnelIdx]!;
+    const w = rawW - rawW === 0 ? (rawW < 0 ? 0 : rawW > 1 ? 1 : rawW) : 0;
+    const t = rawT - rawT === 0 ? (rawT < 0 ? 0 : rawT > 1 ? 1 : rawT) : 0;
+    const s = this.st;
+    if (!snap && w === s[13] && bridge === this.lastEnvBridge && t === s[14]) return;
+    s[13] = w;
     this.lastEnvBridge = bridge;
-    this.lastEnvTunnel = t;
-    const b = bridge ? 1 : 0;
+    s[14] = t;
 
-    const open = PRESET_TABLE.open;
-    const cut = PRESET_TABLE.cutting;
-    const brg = PRESET_TABLE.bridge;
-    const tun = PRESET_TABLE.tunnel;
-
-    let rt60 = lerp(open.rt60, cut.rt60, w);
-    let preDelayMs = lerp(open.preDelayMs, cut.preDelayMs, w);
-    let lpHz = lerp(open.lpHz, cut.lpHz, w);
-    let hpHz = lerp(open.hpHz, cut.hpHz, w);
-    let erWet = lerp(open.erWet, cut.erWet, w);
-    let erPan = lerp(open.erPan, cut.erPan, w);
-    let fdnWet = lerp(open.fdnWet, cut.fdnWet, w);
-    let damping = lerp(open.damping, cut.damping, w);
-
-    if (b > 0) {
-      rt60 = lerp(rt60, brg.rt60, b);
-      preDelayMs = lerp(preDelayMs, brg.preDelayMs, b);
-      lpHz = lerp(lpHz, brg.lpHz, b);
-      hpHz = lerp(hpHz, brg.hpHz, b);
-      erWet = lerp(erWet, brg.erWet, b);
-      erPan = lerp(erPan, brg.erPan, b);
-      fdnWet = lerp(fdnWet, brg.fdnWet, b);
-      damping = lerp(damping, brg.damping, b);
+    const open = PRESET_TABLE.open, cut = PRESET_TABLE.cutting, brg = PRESET_TABLE.bridge, tun = PRESET_TABLE.tunnel;
+    let rt60 = open.rt60 + (cut.rt60 - open.rt60) * w;
+    let preDelayMs = open.preDelayMs + (cut.preDelayMs - open.preDelayMs) * w;
+    let lpHz = open.lpHz + (cut.lpHz - open.lpHz) * w;
+    let hpHz = open.hpHz + (cut.hpHz - open.hpHz) * w;
+    let erWet = open.erWet + (cut.erWet - open.erWet) * w;
+    let erPan = open.erPan + (cut.erPan - open.erPan) * w;
+    let fdnWet = open.fdnWet + (cut.fdnWet - open.fdnWet) * w;
+    let damping = open.damping + (cut.damping - open.damping) * w;
+    if (bridge) {
+      rt60 = brg.rt60; preDelayMs = brg.preDelayMs; lpHz = brg.lpHz; hpHz = brg.hpHz;
+      erWet = brg.erWet; erPan = brg.erPan; fdnWet = brg.fdnWet; damping = brg.damping;
     }
     if (t > 0) {
-      rt60 = lerp(rt60, tun.rt60, t);
-      preDelayMs = lerp(preDelayMs, tun.preDelayMs, t);
-      lpHz = lerp(lpHz, tun.lpHz, t);
-      hpHz = lerp(hpHz, tun.hpHz, t);
-      erWet = lerp(erWet, tun.erWet, t);
-      erPan = lerp(erPan, tun.erPan, t);
-      fdnWet = lerp(fdnWet, tun.fdnWet, t);
-      damping = lerp(damping, tun.damping, t);
+      rt60 += (tun.rt60 - rt60) * t; preDelayMs += (tun.preDelayMs - preDelayMs) * t;
+      lpHz += (tun.lpHz - lpHz) * t; hpHz += (tun.hpHz - hpHz) * t;
+      erWet += (tun.erWet - erWet) * t; erPan += (tun.erPan - erPan) * t;
+      fdnWet += (tun.fdnWet - fdnWet) * t; damping += (tun.damping - damping) * t;
     }
 
-    this.applyScalars(rt60, preDelayMs, lpHz, hpHz, erWet, erPan, fdnWet, damping, snap);
+    const effectiveRt = rt60 * (1 + damping * 0.45);
+    const invRtSr = -3 / (effectiveRt * this.sampleRate);
+    for (let i = 0; i < 8; i++) {
+      const rawG = Math.pow(10, this.delayLens[i]! * invRtSr);
+      const g = rawG < 0 ? 0 : rawG > 0.9985 ? 0.9985 : rawG;
+      this.targetFeedback[i] = g;
+      if (snap) this.feedback[i] = g;
+    }
+    const pdRaw = (preDelayMs / 1000) * this.sampleRate;
+    const pdMax = this.preMask - 4;
+    s[1] = pdRaw < 1 ? 1 : pdRaw > pdMax ? pdMax : pdRaw;
+    s[3] = erWet; s[5] = erPan; s[10] = fdnWet; s[12] = damping;
+    if (snap) {
+      s[0] = s[1]!; s[2] = s[3]!; s[4] = s[5]!; s[9] = s[10]!; s[11] = s[12]!;
+      const erAngle = (s[4]! + 1) * (Math.PI * 0.25);
+      s[6] = Math.cos(erAngle); s[7] = Math.sin(erAngle); s[8] = s[4]!;
+      this.outLpL.snap(lpHz, 0.7071); this.outLpR.snap(lpHz, 0.7071);
+      this.outHpL.snap(hpHz, 0.7071); this.outHpR.snap(hpHz, 0.7071);
+    } else {
+      const fs = this.filterScratch;
+      fs[0] = lpHz; fs[1] = 0.7071; fs[2] = hpHz; fs[3] = 0.7071;
+      this.outLpL.setTargetFrom(fs, 0, false); this.outLpR.setTargetFrom(fs, 0, false);
+      this.outHpL.setTargetFrom(fs, 2, false); this.outHpR.setTargetFrom(fs, 2, false);
+    }
+  }
+
+  /** Smoothly morph reverb parameters from live road environment state. */
+  setEnvironment(walls: number, bridge: boolean, tunnel: number, snap = false): void {
+    const tmp = this.filterScratch;
+    tmp[0] = walls;
+    tmp[1] = tunnel;
+    this.setEnvironmentFrom(tmp, 0, bridge, 1, snap);
   }
 
   hasSubnormalState(): boolean {
@@ -388,20 +404,21 @@ export class SpaceReverb {
     const tf6 = this.targetFeedback[6]!;
     const tf7 = this.targetFeedback[7]!;
 
+    const st = this.st;
     let wIdx = this.preWrite;
-    let preDelay = this.preDelaySamples;
-    const tPreDelay = this.targetPreDelaySamples;
-    let erWet = this.erWet;
-    const tErWet = this.targetErWet;
-    let erPan = this.erPan;
-    const tErPan = this.targetErPan;
-    let erGainL = this.cachedErGainL;
-    let erGainR = this.cachedErGainR;
-    let cachedErPan = this.cachedErPan;
-    let fdnWet = this.fdnWet;
-    const tFdnWet = this.targetFdnWet;
-    let damp = this.damping;
-    const tDamp = this.targetDamping;
+    let preDelay = st[0]!;
+    const tPreDelay = st[1]!;
+    let erWet = st[2]!;
+    const tErWet = st[3]!;
+    let erPan = st[4]!;
+    const tErPan = st[5]!;
+    let erGainL = st[6]!;
+    let erGainR = st[7]!;
+    let cachedErPan = st[8]!;
+    let fdnWet = st[9]!;
+    const tFdnWet = st[10]!;
+    let damp = st[11]!;
+    const tDamp = st[12]!;
 
     const g0 = ER_TAPS_GAIN[0]!;
     const g1 = ER_TAPS_GAIN[1]!;
@@ -530,14 +547,14 @@ export class SpaceReverb {
 
     // Store hoisted state back once per block + flush denormals
     this.preWrite = wIdx;
-    this.preDelaySamples = preDelay;
-    this.erWet = erWet;
-    this.erPan = erPan;
-    this.cachedErGainL = erGainL;
-    this.cachedErGainR = erGainR;
-    this.cachedErPan = cachedErPan;
-    this.fdnWet = fdnWet;
-    this.damping = damp;
+    st[0] = preDelay;
+    st[2] = erWet;
+    st[4] = erPan;
+    st[6] = erGainL;
+    st[7] = erGainR;
+    st[8] = cachedErPan;
+    st[9] = fdnWet;
+    st[11] = damp;
 
     this.delayIdx[0] = i0;
     this.delayIdx[1] = i1;

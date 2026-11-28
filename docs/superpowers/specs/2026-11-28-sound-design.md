@@ -58,7 +58,7 @@ Worklet (SoundGraph — 100% pure TypeScript, runs in AudioWorkletNode AND Offli
                                                                                                 (-1 dBTP)
 Main Thread (AudioController): WorkletNode ──► masterGain ──► destination  (suspend() on pause)
 ```
-- **Loudness targets (ITU-R BS.1770-4 K-weighted)**: Cruise **`-18 LUFS` (±1.5)**; WOT / Level-5 chase **`-14 LUFS` (±1.5)**; Momentary max **`-10 LUFS`**; True Peak **`≤ -1.0 dBTP`** via pure-TS `TruePeakLimiter` (`4`-sample lookahead, `2x` peak detect, `-1.5 dBFS` threshold, `1 ms` atk / `60 ms` rel, hard clamp `±0.891`).
+- **Loudness targets (ITU-R BS.1770-4 K-weighted)**: Cruise **`-18 LUFS` (±1.5)**; WOT / Level-5 chase **`-14 LUFS` (±1.5)**; Momentary max **`-10 LUFS`**; True Peak **`≤ -1.0 dBTP`** via pure-TS `TruePeakLimiter` (`16`-sample lookahead, `4x` polyphase Kaiser-sinc FIR true-peak detect, `-1.5 dBFS` threshold, instant lookahead gain drop / `60 ms` rel, hard clamp `±0.891`).
 - **Bus nominals**: `EngineBus -16` WOT / `-26` idle; `ChassisBus -22`; `WorldBus -20` (sirens `-15`); `AmbienceBus -28` (`-20` stopped); `ImpactBus` peaks `-3 dBFS`; `UiCueBus -18`; `RadioBus -20`.
 - **Sidechain ducking (pure-TS dB envelope followers inside `SoundGraph`)**:
   - `ImpactBus > -12 dBFS` → `EngineBus -4 dB` (`10/280 ms`), `AmbienceBus -8 dB`, `RadioBus -10 dB` (`15/600 ms`).

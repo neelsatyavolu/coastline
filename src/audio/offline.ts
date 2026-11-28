@@ -328,9 +328,12 @@ export function measureRt60(ir: Float32Array, sampleRate = 48_000): number {
 }
 
 /**
- * Measure loop-seam discontinuity (dBFS) as deviation from expected cubic continuation
- * across the wrap boundary `[loopEnd - 4 .. loopEnd - 1]` <-> `[loopStart .. loopStart + 3]`.
- * Passes smooth periodic loops (e.g. 1 kHz sine ~ -76 dBFS) while catching both value steps and slope/phase flips.
+ * Measure loop-seam discontinuity (dBFS) relative to the signal's own interior predictability:
+ * trains an order-12 Levinson-Durbin linear predictor on the loop interior and compares the
+ * residual RMS across the wrap boundary against the 98th-percentile interior residual RMS,
+ * plus a 16-sample local-mean step check for pure white noise.
+ * Passes mathematically periodic high-frequency sines and periodic broadband noise (<= -50 dBFS),
+ * while catching phase flips, non-periodic splices, and DC/step discontinuities.
  */
 export function measureLoopSeamDbfs(
   samples: Int16Array | Float32Array,
@@ -341,26 +344,97 @@ export function measureLoopSeamDbfs(
   const n = samples.length;
   const s = Math.max(0, Math.min(n - 1, Math.floor(loopStart)));
   const e = Math.max(1, Math.min(n, Math.floor(loopEnd)));
-  if (e - s < 8 || e < 4 || s + 4 > n) {
+  const len = e - s;
+  if (len < 32) {
     const a = samples[Math.max(0, e - 1)]! * scale;
     const b = samples[s]! * scale;
     return dbfs(Math.abs(b - a));
   }
 
-  const am3 = samples[e - 4]! * scale;
-  const am2 = samples[e - 3]! * scale;
-  const am1 = samples[e - 2]! * scale;
-  const a0 = samples[e - 1]! * scale;
+  const x = new Float64Array(len);
+  for (let i = 0; i < len; i++) x[i] = samples[s + i]! * scale;
 
-  const b0 = samples[s]! * scale;
-  const b1 = samples[s + 1]! * scale;
-  const b2 = samples[s + 2]! * scale;
-  const b3 = samples[s + 3]! * scale;
+  // 1. Order-12 autocorrelation LPC trained strictly on loop interior [P .. len-1]
+  const P = Math.min(12, Math.floor(len / 8));
+  const R = new Float64Array(P + 1);
+  for (let lag = 0; lag <= P; lag++) {
+    let sum = 0;
+    for (let i = P; i < len; i++) sum += x[i]! * x[i - lag]!;
+    R[lag] = sum;
+  }
+  if (R[0]! <= 1e-24) return dbfs(0);
+  // Small diagonal ridge prevents singularity on pure sinusoids
+  R[0] = R[0]! * (1 + 1e-7);
 
-  const predB0 = 4 * a0 - 6 * am1 + 4 * am2 - am3;
-  const predA0 = 4 * b0 - 6 * b1 + 4 * b2 - b3;
-  const err = Math.max(Math.abs(b0 - predB0), Math.abs(a0 - predA0));
-  return dbfs(err);
+  // Levinson-Durbin recursion: x_hat[i] = -sum_{k=1..P} a[k] * x[i - k]
+  const a = new Float64Array(P + 1);
+  const aPrev = new Float64Array(P + 1);
+  a[0] = 1;
+  let err = R[0]!;
+  for (let m = 1; m <= P; m++) {
+    let acc = R[m]!;
+    for (let k = 1; k < m; k++) acc += a[k]! * R[m - k]!;
+    const kRefl = err > 1e-24 ? -acc / err : 0;
+    aPrev.set(a);
+    a[m] = kRefl;
+    for (let k = 1; k < m; k++) a[k] = aPrev[k]! + kRefl * aPrev[m - k]!;
+    err *= Math.max(1e-12, 1 - kRefl * kRefl);
+  }
+
+  // Interior 4-sample residual RMS windows (robust 98th percentile ignores isolated interior glitches)
+  const W = 4;
+  const intCount = Math.floor((len - P) / W);
+  const intWindows = new Float64Array(intCount);
+  for (let w = 0; w < intCount; w++) {
+    const base = P + w * W;
+    let sq = 0;
+    for (let j = 0; j < W; j++) {
+      const idx = base + j;
+      let r = x[idx]!;
+      for (let k = 1; k <= P; k++) r += a[k]! * x[idx - k]!;
+      sq += r * r;
+    }
+    intWindows[w] = Math.sqrt(sq / W);
+  }
+  intWindows.sort();
+  const refLpc = intWindows[Math.min(intCount - 1, Math.floor(intCount * 0.98))]!;
+
+  // Seam residual RMS across the wrap boundary m = 0..P-1
+  let seamLpc = 0;
+  for (let start = 0; start <= P - W; start++) {
+    let sq = 0;
+    for (let j = 0; j < W; j++) {
+      const m = start + j;
+      let r = x[m]!;
+      for (let k = 1; k <= P; k++) r += a[k]! * x[(m - k + len) % len]!;
+      sq += r * r;
+    }
+    const val = Math.sqrt(sq / W);
+    if (val > seamLpc) seamLpc = val;
+  }
+  const excessLpc = Math.max(0, seamLpc - refLpc * 1.15);
+
+  // 2. Local 16-sample mean step check (catches DC/step breaks even in unpredictable white noise)
+  let excessDc = 0;
+  const MW = 16;
+  const mBlocks = Math.floor(len / MW);
+  if (mBlocks >= 8) {
+    const means = new Float64Array(mBlocks);
+    for (let b = 0; b < mBlocks; b++) {
+      let sum = 0;
+      const base = b * MW;
+      for (let j = 0; j < MW; j++) sum += x[base + j]!;
+      means[b] = sum / MW;
+    }
+    const diffs = new Float64Array(mBlocks - 1);
+    for (let b = 0; b < mBlocks - 1; b++) diffs[b] = Math.abs(means[b + 1]! - means[b]!);
+    diffs.sort();
+    const refDc = diffs[Math.min(diffs.length - 1, Math.floor(diffs.length * 0.98))]!;
+    const seamDc = Math.abs(means[0]! - means[mBlocks - 1]!);
+    excessDc = Math.max(0, seamDc - refDc * 1.35);
+  }
+
+  return dbfs(Math.max(excessLpc, excessDc));
 }
 
 /** Apply ITU-R BS.1770-4 K-weighting (48 kHz exact coefficients, bilinear fallback otherwise). */

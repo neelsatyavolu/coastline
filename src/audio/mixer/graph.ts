@@ -7,7 +7,6 @@ import {
   finiteOr,
   flushDenormal,
   isSubnormalNumber,
-  lerp,
   SmoothedBiquad,
 } from '../dsp/primitives';
 import { CabinResonator, SpaceReverb } from '../dsp/reverb';
@@ -31,24 +30,24 @@ import {
 const LN10_OVER_20 = Math.LN10 / 20;
 const LIMITER_THRESHOLD = dbToGain(-1.5); // ~0.8414
 const LIMITER_CEILING = 0.891; // -1.0 dBTP
+const COCKPIT_ISO_GAIN = dbToGain(-9);
+const PHOTO_FLOOR = dbToGain(-12);
 const TP_TAPS = 16;
 const TP_RING = 16;
 const TP_MASK = TP_RING - 1;
-const ZERO_VEC3: Vec3 = [0, 0, 0];
+const ZERO_VEC3: Vec3 = new Float64Array(3) as unknown as Vec3;
 const ALL_BUSES: readonly BusId[] = ['engine', 'chassis', 'impact', 'world', 'ambience', 'ui', 'radio'];
 
 function san(v: number, lo: number, hi: number, def: number): number {
-  return Number.isFinite(v) ? (v < lo ? lo : v > hi ? hi : v) : def;
+  return v - v === 0 ? (v < lo ? lo : v > hi ? hi : v) : def;
 }
 
-function syncVec3(dst: [number, number, number], src: Vec3, dx: number, dy: number, dz: number): boolean {
-  const x = Number.isFinite(src[0]) ? src[0] : dx;
-  const y = Number.isFinite(src[1]) ? src[1] : dy;
-  const z = Number.isFinite(src[2]) ? src[2] : dz;
+function syncVec3F64(dst: Float64Array, src: Vec3, dx: number, dy: number, dz: number): boolean {
+  const x = src[0] - src[0] === 0 ? src[0] : dx;
+  const y = src[1] - src[1] === 0 ? src[1] : dy;
+  const z = src[2] - src[2] === 0 ? src[2] : dz;
   if (dst[0] === x && dst[1] === y && dst[2] === z) return false;
-  dst[0] = x;
-  dst[1] = y;
-  dst[2] = z;
+  dst[0] = x; dst[1] = y; dst[2] = z;
   return true;
 }
 
@@ -76,19 +75,18 @@ const TP_PHASE_3 = buildPhaseTaps(0.75);
 
 /**
  * Pure-TS lookahead true-peak limiter: 4x polyphase 16-tap Kaiser-sinc FIR peak detector (flat to 19 kHz),
- * aligned 16-sample lookahead window, -1.5 dBFS threshold, 1 ms attack / 60 ms release, ±0.891 clamp.
+ * aligned 16-sample lookahead window, -1.5 dBFS threshold, instant lookahead gain drop / 60 ms release, ±0.891 clamp.
  */
 export class TruePeakLimiter {
   private readonly bufL = new Float32Array(TP_RING);
   private readonly bufR = new Float32Array(TP_RING);
   private readonly peakRing = new Float32Array(TP_RING);
+  private readonly gainBox = new Float64Array(1);
   private idx = 0;
-  private gain = 1;
-  private readonly atkCoeff: number;
   private readonly relCoeff: number;
 
   constructor(sampleRate: number) {
-    this.atkCoeff = 1 - Math.exp(-4 / (0.001 * sampleRate));
+    this.gainBox[0] = 1;
     this.relCoeff = 1 - Math.exp(-1 / (0.06 * sampleRate));
   }
 
@@ -97,15 +95,16 @@ export class TruePeakLimiter {
     this.bufR.fill(0);
     this.peakRing.fill(0);
     this.idx = 0;
-    this.gain = 1;
+    this.gainBox[0] = 1;
   }
 
   processBlock(inL: Float32Array, inR: Float32Array, outL: Float32Array, outR: Float32Array, count = inL.length): void {
     const bufL = this.bufL, bufR = this.bufR, peakRing = this.peakRing;
-    const atk = this.atkCoeff, rel = this.relCoeff;
+    const rel = this.relCoeff;
     const p1 = TP_PHASE_1, p2 = TP_PHASE_2, p3 = TP_PHASE_3;
     let idx = this.idx;
-    let gain = this.gain - this.gain === 0 ? this.gain : 1;
+    const g0 = this.gainBox[0]!;
+    let gain = g0 - g0 === 0 ? g0 : 1;
 
     for (let i = 0; i < count; i++) {
       const rL = inL[i]!, rR = inR[i]!;
@@ -141,9 +140,7 @@ export class TruePeakLimiter {
 
       const targetGain = winPeak > LIMITER_THRESHOLD ? LIMITER_THRESHOLD / winPeak : 1;
       if (targetGain < gain) {
-        const nextGain = gain + (targetGain - gain) * atk;
-        const maxSafe = winPeak > 1e-6 ? LIMITER_THRESHOLD / winPeak : 1;
-        gain = nextGain < maxSafe ? nextGain : maxSafe;
+        gain = targetGain;
       } else {
         gain += (targetGain - gain) * rel;
       }
@@ -152,7 +149,7 @@ export class TruePeakLimiter {
       outR[i] = Math.max(-LIMITER_CEILING, Math.min(LIMITER_CEILING, delR * gain));
     }
     this.idx = idx;
-    this.gain = gain;
+    this.gainBox[0] = gain;
   }
 }
 
@@ -166,11 +163,10 @@ export class SidechainDucker {
   private readonly env = new Float64Array(10);
   private readonly atk = new Float64Array(10);
   private readonly rel = new Float64Array(10);
-  engineGain = 1;
-  ambienceGain = 1;
-  radioGain = 1;
+  private readonly gains = new Float64Array(3);
 
   constructor(sampleRate: number) {
+    this.gains.fill(1);
     for (let i = 0; i < 10; i++) {
       const [a, r] = DUCK_TIMES[i]!;
       this.atk[i] = a > 0 ? 1 - Math.exp(-3 / (a * sampleRate)) : 1;
@@ -178,9 +174,13 @@ export class SidechainDucker {
     }
   }
 
+  get engineGain(): number { return this.gains[0]!; }
+  get ambienceGain(): number { return this.gains[1]!; }
+  get radioGain(): number { return this.gains[2]!; }
+
   reset(): void {
     this.env.fill(0);
-    this.engineGain = this.ambienceGain = this.radioGain = 1;
+    this.gains.fill(1);
   }
 
   hasSubnormalState(): boolean {
@@ -188,32 +188,18 @@ export class SidechainDucker {
     return false;
   }
 
-  step(impactAbs: number, uiAbs: number, sirenProx: number, speedMps: number): void {
-    const e = this.env, atk = this.atk, rel = this.rel;
-    const imp = finiteOr(impactAbs, 0), ui = finiteOr(uiAbs, 0);
-    const sir = clamp01(sirenProx) > 0.5 ? 1 : 0;
-    const spd = clamp01((finiteOr(speedMps, 0) - 35) / 55) * 14.0;
-    e[0] = e[0]! + (imp - e[0]!) * (imp > e[0]! ? atk[0]! : rel[0]!);
-    e[1] = e[1]! + (ui - e[1]!) * (ui > e[1]! ? atk[1]! : rel[1]!);
-    const impAct = e[0]! > 0.2512 ? 1 : 0;
-    const uiAct = e[1]! > 0.0158 ? 1 : 0;
-    const t = [0, 0, impAct * 4, impAct * 8, impAct * 10, sir * 6, sir * 4, uiAct * 6, uiAct * 2.5, spd];
-    for (let i = 2; i < 10; i++) e[i] = e[i]! + (t[i]! - e[i]!) * (t[i]! > e[i]! ? atk[i]! : rel[i]!);
-    const engDb = Math.min(24, e[2]! + e[8]!);
-    const ambDb = Math.min(24, e[3]! + e[6]! + e[9]!);
-    const radDb = Math.min(24, e[4]! + e[5]! + e[7]!);
-    this.engineGain = engDb > 1e-4 ? Math.exp(-engDb * LN10_OVER_20) : 1;
-    this.ambienceGain = ambDb > 1e-4 ? Math.exp(-ambDb * LN10_OVER_20) : 1;
-    this.radioGain = radDb > 1e-4 ? Math.exp(-radDb * LN10_OVER_20) : 1;
-  }
-
   processBlock(
     impL: Float32Array, impR: Float32Array, uiL: Float32Array, uiR: Float32Array,
-    sirenProx: number, speedMps: number, count: number,
+    sirenBuf: Float64Array, sirenIdx: number, speedBuf: Float64Array, speedIdx: number,
+    count: number,
     outEng: Float32Array, outAmb: Float32Array, outRad: Float32Array,
   ): void {
-    const sir = clamp01(sirenProx) > 0.5 ? 1 : 0;
-    const spd = clamp01((finiteOr(speedMps, 0) - 35) / 55) * 14.0;
+    const rawSir = sirenBuf[sirenIdx]!;
+    const sir = rawSir - rawSir === 0 && rawSir > 0.5 ? 1 : 0;
+    const rawSpd = speedBuf[speedIdx]!;
+    const safeSpd = rawSpd - rawSpd === 0 ? rawSpd : 0;
+    const normSpd = (safeSpd - 35) / 55;
+    const spd = (normSpd < 0 ? 0 : normSpd > 1 ? 1 : normSpd) * 14.0;
     const t5 = sir * 6.0, t6 = sir * 4.0;
     const atk = this.atk, rel = this.rel;
     let e0 = this.env[0]!, e1 = this.env[1]!, e2 = this.env[2]!, e3 = this.env[3]!, e4 = this.env[4]!;
@@ -250,30 +236,33 @@ export class SidechainDucker {
     this.env[6] = flushDenormal(e6); this.env[7] = flushDenormal(e7);
     this.env[8] = flushDenormal(e8); this.env[9] = flushDenormal(e9);
     if (count > 0) {
-      this.engineGain = outEng[count - 1]!;
-      this.ambienceGain = outAmb[count - 1]!;
-      this.radioGain = outRad[count - 1]!;
+      this.gains[0] = outEng[count - 1]!;
+      this.gains[1] = outAmb[count - 1]!;
+      this.gains[2] = outRad[count - 1]!;
     }
   }
 }
 
-interface MutableAudioFrame {
-  dt: number;
-  engine: { rpm: number; load: number; brake: number; speed: number; gear: number; redline: number; limiter: boolean };
-  chassis: {
-    speed: number; slip: number; offroad: number; scrape: number; rumble: -1 | 0 | 1;
-    tyreDamaged: boolean; radiatorDamage: number; bridgeJoint: boolean; wet: number;
-  };
-  env: { walls: number; bridge: boolean; tunnel: number; town: number; conditions: ConditionsId; seaPan: number };
-  camera: {
-    view: CameraView; pos: [number, number, number]; fwd: [number, number, number]; right: [number, number, number];
-    carPos: [number, number, number]; carVel: [number, number, number]; cut: boolean; wheelSide?: -1 | 1;
-  };
-}
+// Flat Float64Array backing sanitized AudioFrame scalar fields (zero HeapNumber writes on dynamic setFrame)
+const F_DT = 0;
+const F_RPM = 1; const F_LOAD = 2; const F_BRAKE = 3; const F_ESPD = 4; const F_GEAR = 5; const F_REDLINE = 6;
+const F_CSPD = 7; const F_SLIP = 8; const F_OFFROAD = 9; const F_SCRAPE = 10; const F_RADDMG = 11; const F_WET = 12;
+const F_WALLS = 13; const F_TUNNEL = 14; const F_TOWN = 15; const F_SEAPAN = 16;
+
+// Float64Array indices for SoundGraph scalar mix state (zero boxing)
+const G_COCKPIT = 0;
+const G_TCOCKPIT = 1;
+const G_PHOTO = 2;
+const G_TPHOTO = 3;
+const G_TUNAMB = 4;
+const G_TTUNAMB = 5;
+const G_CINEMA = 6;
+const G_TCINEMA = 7;
+const G_SIREN = 8;
 
 /**
  * Unified 7-bus pure-TS SoundGraph running identically in AudioWorkletNode and OfflineRenderer.
- * Zero steady-state allocations per render quantum or setFrame call.
+ * Zero steady-state allocations per render quantum or dynamic setFrame call.
  */
 export class SoundGraph {
   readonly sampleRate: number;
@@ -288,13 +277,31 @@ export class SoundGraph {
   private readonly busList: Array<{ left: Float32Array; right: Float32Array }> = [];
   private readonly pendingInject: Array<{ left: Float32Array; right: Float32Array; dirty: boolean }> = [];
   private readonly modules: SoundModule[] = [];
-  private readonly frameStore: MutableAudioFrame;
-  private readonly listenerState: {
-    pos: [number, number, number]; vel: [number, number, number];
-    fwd: [number, number, number]; right: [number, number, number];
-  };
 
-  // Scratch buffers allocated in ensureCapacity()
+  // Unboxed Float64Array backing for frame & listener state (zero HeapNumber boxing per frame)
+  private readonly fData = new Float64Array(17);
+  private readonly camPos = new Float64Array(3);
+  private readonly camFwd = new Float64Array(3);
+  private readonly camRight = new Float64Array(3);
+  private readonly carPos = new Float64Array(3);
+  private readonly carVel = new Float64Array(3);
+  private readonly lsPos = new Float64Array(3);
+  private readonly lsVel = new Float64Array(3);
+  private readonly lsFwd = new Float64Array(3);
+  private readonly lsRight = new Float64Array(3);
+  private fLimiter = false;
+  private fRumble: -1 | 0 | 1 = 0;
+  private fTyreDamaged = false;
+  private fBridgeJoint = false;
+  private fBridge = false;
+  private fConditions: ConditionsId = 'golden';
+  private fView: CameraView = 'chase';
+  private fCut = false;
+  private fWheelSide: -1 | 1 | undefined = undefined;
+  private readonly frameStore: AudioFrame;
+  private readonly listenerState: ListenerState;
+  private readonly st = new Float64Array(9);
+
   private revSendL!: Float32Array; private revSendR!: Float32Array;
   private revWetL!: Float32Array; private revWetR!: Float32Array;
   private cabInL!: Float32Array; private cabInR!: Float32Array;
@@ -302,7 +309,7 @@ export class SoundGraph {
   private extL!: Float32Array; private extR!: Float32Array;
   private isoL!: Float32Array; private isoR!: Float32Array;
   private fwL!: Float32Array; private fwR!: Float32Array;
-  private cinemaMono!: Float32Array;
+  private cinemaMono!: Float32Array; private cinemaOutL!: Float32Array; private cinemaOutR!: Float32Array;
   private engDuckBuf!: Float32Array; private ambDuckBuf!: Float32Array; private radDuckBuf!: Float32Array;
   private mixL!: Float32Array; private mixR!: Float32Array;
 
@@ -315,12 +322,8 @@ export class SoundGraph {
 
   private readonly camSmoothCoeff: number;
   private readonly photoSmoothCoeff: number;
-  private cockpitMix = 0; private targetCockpitMix = 0;
-  private photoDim = 1; private targetPhotoDim = 1;
-  private tunnelAmbGain = 1; private targetTunnelAmbGain = 1;
   private carId: CarId = 'gt3';
   private openTop = false;
-  private sirenProximity = 0;
   private bufferSize = 0;
 
   constructor(sampleRate = 48_000, initialBlockSize = 128) {
@@ -332,20 +335,51 @@ export class SoundGraph {
     this.limiter = new TruePeakLimiter(sampleRate);
     this.cinemaSpatial = new SpatialProcessor(sampleRate, initialBlockSize);
 
+    this.st[G_PHOTO] = 1;
+    this.st[G_TPHOTO] = 1;
+    this.st[G_TUNAMB] = 1;
+    this.st[G_TTUNAMB] = 1;
+
     const def = defaultAudioFrame();
+    const f = this.fData;
+    f[F_DT] = def.dt; f[F_RPM] = def.engine.rpm; f[F_GEAR] = def.engine.gear; f[F_REDLINE] = def.engine.redline;
+    f[F_SEAPAN] = def.env.seaPan;
+    this.camPos.set(def.camera.pos); this.camFwd.set(def.camera.fwd); this.camRight.set(def.camera.right);
+    this.carPos.set(def.camera.carPos); this.carVel.set(def.camera.carVel);
+    this.lsPos.set(def.camera.pos); this.lsFwd.set(def.camera.fwd); this.lsRight.set(def.camera.right);
+
+    const self = this;
+    const camPosVec = this.camPos as unknown as Vec3;
+    const camFwdVec = this.camFwd as unknown as Vec3;
+    const camRightVec = this.camRight as unknown as Vec3;
+    const carPosVec = this.carPos as unknown as Vec3;
+    const carVelVec = this.carVel as unknown as Vec3;
     this.frameStore = {
-      dt: def.dt,
-      engine: { ...def.engine },
-      chassis: { ...def.chassis },
-      env: { ...def.env },
+      get dt() { return f[F_DT]!; },
+      engine: {
+        get rpm() { return f[F_RPM]!; }, get load() { return f[F_LOAD]!; }, get brake() { return f[F_BRAKE]!; },
+        get speed() { return f[F_ESPD]!; }, get gear() { return f[F_GEAR]!; }, get redline() { return f[F_REDLINE]!; },
+        get limiter() { return self.fLimiter; },
+      },
+      chassis: {
+        get speed() { return f[F_CSPD]!; }, get slip() { return f[F_SLIP]!; }, get offroad() { return f[F_OFFROAD]!; },
+        get scrape() { return f[F_SCRAPE]!; }, get rumble() { return self.fRumble; }, get tyreDamaged() { return self.fTyreDamaged; },
+        get radiatorDamage() { return f[F_RADDMG]!; }, get bridgeJoint() { return self.fBridgeJoint; }, get wet() { return f[F_WET]!; },
+      },
+      env: {
+        get walls() { return f[F_WALLS]!; }, get bridge() { return self.fBridge; }, get tunnel() { return f[F_TUNNEL]!; },
+        get town() { return f[F_TOWN]!; }, get conditions() { return self.fConditions; }, get seaPan() { return f[F_SEAPAN]!; },
+      },
       camera: {
-        view: def.camera.view,
-        pos: [...def.camera.pos], fwd: [...def.camera.fwd], right: [...def.camera.right],
-        carPos: [...def.camera.carPos], carVel: [...def.camera.carVel], cut: false,
+        get view() { return self.fView; }, pos: camPosVec, fwd: camFwdVec, right: camRightVec,
+        carPos: carPosVec, carVel: carVelVec, get cut() { return self.fCut; }, get wheelSide() { return self.fWheelSide; },
       },
     };
     this.listenerState = {
-      pos: [...def.camera.pos], vel: [0, 0, 0], fwd: [...def.camera.fwd], right: [...def.camera.right],
+      pos: this.lsPos as unknown as Vec3,
+      vel: this.lsVel as unknown as Vec3,
+      fwd: this.lsFwd as unknown as Vec3,
+      right: this.lsRight as unknown as Vec3,
     };
 
     this.buses = {} as Record<BusId, { left: Float32Array; right: Float32Array }>;
@@ -381,7 +415,7 @@ export class SoundGraph {
     this.extL = new Float32Array(n); this.extR = new Float32Array(n);
     this.isoL = new Float32Array(n); this.isoR = new Float32Array(n);
     this.fwL = new Float32Array(n); this.fwR = new Float32Array(n);
-    this.cinemaMono = new Float32Array(n);
+    this.cinemaMono = new Float32Array(n); this.cinemaOutL = new Float32Array(n); this.cinemaOutR = new Float32Array(n);
     this.engDuckBuf = new Float32Array(n); this.ambDuckBuf = new Float32Array(n); this.radDuckBuf = new Float32Array(n);
     this.mixL = new Float32Array(n); this.mixR = new Float32Array(n);
   }
@@ -397,12 +431,16 @@ export class SoundGraph {
   }
 
   getCinemaDoppler(): number {
-    return this.frameStore.camera.view === 'cinema' ? this.cinemaSpatial.currentDoppler : 1;
+    return this.st[G_CINEMA]! > 1e-4 || this.st[G_TCINEMA]! > 1e-4 ? this.cinemaSpatial.currentDoppler : 1;
   }
 
   hasSubnormalState(): boolean {
+    const s = this.st;
     return (
-      this.reverb.hasSubnormalState() || this.cabin.hasSubnormalState() || this.ducker.hasSubnormalState() ||
+      isSubnormalNumber(s[G_COCKPIT]!) || isSubnormalNumber(s[G_PHOTO]!) ||
+      isSubnormalNumber(s[G_TUNAMB]!) || isSubnormalNumber(s[G_CINEMA]!) ||
+      this.samples.hasSubnormalState() || this.reverb.hasSubnormalState() ||
+      this.cabin.hasSubnormalState() || this.ducker.hasSubnormalState() ||
       this.cockpitLpL.hasSubnormalState() || this.cockpitLpR.hasSubnormalState() ||
       this.firewallHpL.hasSubnormalState() || this.firewallHpR.hasSubnormalState() ||
       this.firewallLpL.hasSubnormalState() || this.firewallLpR.hasSubnormalState() ||
@@ -427,87 +465,87 @@ export class SoundGraph {
     return this.carId;
   }
 
-  /** Copy and sanitise incoming frame into pre-allocated mutable store (zero allocations). */
+  /** Copy and sanitise incoming frame into Float64Array-backed store (zero allocations). */
   setFrame(frame: AudioFrame): void {
-    const dst = this.frameStore;
+    const f = this.fData;
+    const s = this.st;
     const dt = san(frame.dt, 0, 0.25, 1 / 60);
-    if (dst.dt !== dt) dst.dt = dt;
+    f[F_DT] = dt;
 
-    const eng = dst.engine, fe = frame.engine;
-    const rpm = san(fe.rpm, 0, 30_000, 0), load = san(fe.load, 0, 1, 0), brake = san(fe.brake, 0, 1, 0);
-    const eSpd = san(fe.speed, 0, 250, 0), redline = san(fe.redline, 1000, 30_000, 7500);
-    const gear = san(Math.round(Number.isFinite(fe.gear) ? fe.gear : 1), -1, 12, 1);
-    if (eng.rpm !== rpm) eng.rpm = rpm;
-    if (eng.load !== load) eng.load = load;
-    if (eng.brake !== brake) eng.brake = brake;
-    if (eng.speed !== eSpd) eng.speed = eSpd;
-    if (eng.gear !== gear) eng.gear = gear;
-    if (eng.redline !== redline) eng.redline = redline;
-    eng.limiter = Boolean(fe.limiter);
+    const fe = frame.engine;
+    f[F_RPM] = san(fe.rpm, 0, 30_000, 0);
+    f[F_LOAD] = san(fe.load, 0, 1, 0);
+    f[F_BRAKE] = san(fe.brake, 0, 1, 0);
+    f[F_ESPD] = san(fe.speed, 0, 250, 0);
+    f[F_GEAR] = san(Math.round(fe.gear - fe.gear === 0 ? fe.gear : 1), -1, 12, 1);
+    f[F_REDLINE] = san(fe.redline, 1000, 30_000, 7500);
+    this.fLimiter = Boolean(fe.limiter);
 
-    const ch = dst.chassis, fc = frame.chassis;
-    const cSpd = san(fc.speed, 0, 250, 0), slip = san(fc.slip, 0, 1, 0), offroad = san(fc.offroad, 0, 1, 0);
-    const scrape = san(fc.scrape, 0, 100, 0), radDmg = san(fc.radiatorDamage, 0, 1, 0), wet = san(fc.wet, 0, 1, 0);
-    if (ch.speed !== cSpd) ch.speed = cSpd;
-    if (ch.slip !== slip) ch.slip = slip;
-    if (ch.offroad !== offroad) ch.offroad = offroad;
-    if (ch.scrape !== scrape) ch.scrape = scrape;
-    ch.rumble = fc.rumble === -1 ? -1 : fc.rumble === 1 ? 1 : 0;
-    ch.tyreDamaged = Boolean(fc.tyreDamaged);
-    if (ch.radiatorDamage !== radDmg) ch.radiatorDamage = radDmg;
-    ch.bridgeJoint = Boolean(fc.bridgeJoint);
-    if (ch.wet !== wet) ch.wet = wet;
+    const fc = frame.chassis;
+    f[F_CSPD] = san(fc.speed, 0, 250, 0);
+    f[F_SLIP] = san(fc.slip, 0, 1, 0);
+    f[F_OFFROAD] = san(fc.offroad, 0, 1, 0);
+    f[F_SCRAPE] = san(fc.scrape, 0, 100, 0);
+    this.fRumble = fc.rumble === -1 ? -1 : fc.rumble === 1 ? 1 : 0;
+    this.fTyreDamaged = Boolean(fc.tyreDamaged);
+    f[F_RADDMG] = san(fc.radiatorDamage, 0, 1, 0);
+    this.fBridgeJoint = Boolean(fc.bridgeJoint);
+    f[F_WET] = san(fc.wet, 0, 1, 0);
 
-    const env = dst.env, fnv = frame.env;
-    const walls = san(fnv.walls, 0, 1, 0), bridge = Boolean(fnv.bridge);
-    const tunnel = san(fnv.tunnel, 0, 1, 0), town = san(fnv.town, 0, 1, 0), seaPan = san(fnv.seaPan, -1, 1, 0);
-    const envChanged = env.walls !== walls || env.bridge !== bridge || env.tunnel !== tunnel;
-    if (env.walls !== walls) env.walls = walls;
-    env.bridge = bridge;
-    if (env.tunnel !== tunnel) {
-      env.tunnel = tunnel;
-      this.targetTunnelAmbGain = dbToGain(-18 * tunnel);
+    const fnv = frame.env;
+    const walls = san(fnv.walls, 0, 1, 0), bridge = Boolean(fnv.bridge), tunnel = san(fnv.tunnel, 0, 1, 0);
+    const envChanged = f[F_WALLS] !== walls || this.fBridge !== bridge || f[F_TUNNEL] !== tunnel;
+    f[F_WALLS] = walls;
+    this.fBridge = bridge;
+    if (f[F_TUNNEL] !== tunnel) {
+      f[F_TUNNEL] = tunnel;
+      s[G_TTUNAMB] = dbToGain(-18 * tunnel);
     }
-    if (env.town !== town) env.town = town;
-    env.conditions = fnv.conditions;
-    if (env.seaPan !== seaPan) env.seaPan = seaPan;
+    f[F_TOWN] = san(fnv.town, 0, 1, 0);
+    this.fConditions = fnv.conditions;
+    f[F_SEAPAN] = san(fnv.seaPan, -1, 1, 0);
 
-    const cam = dst.camera, fcam = frame.camera;
-    const viewChanged = cam.view !== fcam.view;
-    cam.view = fcam.view;
-    const posChanged = syncVec3(cam.pos, fcam.pos, 0, 2, 0);
-    syncVec3(cam.fwd, fcam.fwd, 0, 0, -1);
-    syncVec3(cam.right, fcam.right, 1, 0, 0);
-    syncVec3(cam.carPos, fcam.carPos, 0, 0.6, 0);
-    const cvx = san(fcam.carVel[0], -180, 180, 0), cvy = san(fcam.carVel[1], -180, 180, 0), cvz = san(fcam.carVel[2], -180, 180, 0);
-    if (cam.carVel[0] !== cvx) cam.carVel[0] = cvx;
-    if (cam.carVel[1] !== cvy) cam.carVel[1] = cvy;
-    if (cam.carVel[2] !== cvz) cam.carVel[2] = cvz;
+    const fcam = frame.camera;
+    const viewChanged = this.fView !== fcam.view;
+    this.fView = fcam.view;
+    const posChanged = syncVec3F64(this.camPos, fcam.pos, 0, 2, 0);
+    syncVec3F64(this.camFwd, fcam.fwd, 0, 0, -1);
+    syncVec3F64(this.camRight, fcam.right, 1, 0, 0);
+    syncVec3F64(this.carPos, fcam.carPos, 0, 0.6, 0);
+    this.carVel[0] = san(fcam.carVel[0], -180, 180, 0);
+    this.carVel[1] = san(fcam.carVel[1], -180, 180, 0);
+    this.carVel[2] = san(fcam.carVel[2], -180, 180, 0);
     const cut = Boolean(fcam.cut);
-    cam.cut = cut;
-    cam.wheelSide = fcam.wheelSide;
+    this.fCut = cut;
+    this.fWheelSide = fcam.wheelSide;
 
-    const ls = this.listenerState;
-    if (posChanged || cut || ls.vel[0] !== 0 || ls.vel[1] !== 0 || ls.vel[2] !== 0) {
-      const vel = this.listenerTracker.update(cam.pos, dt, cut, cam.view === 'cinema' ? ZERO_VEC3 : cam.carVel);
-      syncVec3(ls.vel, vel, 0, 0, 0);
+    const camPosVec = this.camPos as unknown as Vec3;
+    const carVelVec = this.carVel as unknown as Vec3;
+    const lsVel = this.lsVel;
+    if (posChanged || cut || lsVel[0] !== 0 || lsVel[1] !== 0 || lsVel[2] !== 0) {
+      const vel = this.listenerTracker.updateFrom(camPosVec, f, F_DT, cut, this.fView === 'cinema' ? ZERO_VEC3 : carVelVec);
+      lsVel[0] = vel[0]; lsVel[1] = vel[1]; lsVel[2] = vel[2];
     }
-    if (posChanged) syncVec3(ls.pos, cam.pos, 0, 2, 0);
-    syncVec3(ls.fwd, cam.fwd, 0, 0, -1);
-    syncVec3(ls.right, cam.right, 1, 0, 0);
+    if (posChanged) { this.lsPos[0] = this.camPos[0]!; this.lsPos[1] = this.camPos[1]!; this.lsPos[2] = this.camPos[2]!; }
+    this.lsFwd[0] = this.camFwd[0]!; this.lsFwd[1] = this.camFwd[1]!; this.lsFwd[2] = this.camFwd[2]!;
+    this.lsRight[0] = this.camRight[0]!; this.lsRight[1] = this.camRight[1]!; this.lsRight[2] = this.camRight[2]!;
 
     // Never snap reverb on camera.cut to avoid mid-tail clicks
-    if (envChanged) this.reverb.setEnvironment(walls, bridge, tunnel, false);
+    if (envChanged) this.reverb.setEnvironmentFrom(f, F_WALLS, bridge, F_TUNNEL, false);
 
-    const isCockpit = cam.view === 'cockpit';
-    this.targetCockpitMix = isCockpit ? (this.openTop ? 0.35 : 1.0) : 0;
-    this.targetPhotoDim = cam.view === 'photo' ? 0 : 1;
+    const isCockpit = this.fView === 'cockpit';
+    const isCinema = this.fView === 'cinema';
+    s[G_TCOCKPIT] = isCockpit ? (this.openTop ? 0.35 : 1.0) : 0;
+    s[G_TPHOTO] = this.fView === 'photo' ? 0 : 1;
+    s[G_TCINEMA] = isCinema ? 1 : 0;
+
     if (viewChanged || cut) {
       const radioLpHz = isCockpit ? 15_000 : 4_800;
       if (cut) {
-        this.cockpitMix = this.targetCockpitMix;
-        this.photoDim = this.targetPhotoDim;
-        this.tunnelAmbGain = this.targetTunnelAmbGain;
+        s[G_COCKPIT] = s[G_TCOCKPIT]!;
+        s[G_PHOTO] = s[G_TPHOTO]!;
+        s[G_TUNAMB] = s[G_TTUNAMB]!;
+        s[G_CINEMA] = s[G_TCINEMA]!;
         this.radioLpL.snap(radioLpHz, 0.7071);
         this.radioLpR.snap(radioLpHz, 0.7071);
       } else {
@@ -515,8 +553,17 @@ export class SoundGraph {
         this.radioLpR.setTarget(radioLpHz, 0.7071);
       }
     }
-    if (cam.view === 'cinema') this.cinemaSpatial.updateFrom(ls, cam.carPos, cam.carVel, 10, cut);
-    for (let i = 0; i < this.modules.length; i++) this.modules[i]!.setFrame?.(dst);
+
+    const carPosVec = this.carPos as unknown as Vec3;
+    const enteringCinema = isCinema && (s[G_CINEMA]! <= 1e-4 || cut);
+    if (enteringCinema) {
+      this.cinemaSpatial.reset();
+      this.cinemaSpatial.updateFrom(this.listenerState, carPosVec, carVelVec, 10, true);
+    } else if (isCinema || s[G_CINEMA]! > 1e-4) {
+      this.cinemaSpatial.updateFrom(this.listenerState, carPosVec, carVelVec, 10, cut);
+    }
+
+    for (let i = 0; i < this.modules.length; i++) this.modules[i]!.setFrame?.(this.frameStore);
   }
 
   setTraffic(voices: readonly TrafficAudioVoice[]): void {
@@ -537,19 +584,18 @@ export class SoundGraph {
       const prox = 1 / (1 + Math.pow(d / 22, 1.35));
       if (prox > maxProx) maxProx = prox;
     }
-    this.sirenProximity = clamp01(maxProx);
+    this.st[G_SIREN] = clamp01(maxProx);
     for (let i = 0; i < this.modules.length; i++) this.modules[i]!.setPolice?.(state);
   }
 
   setSirenProximity(proximity: number): void {
-    this.sirenProximity = clamp01(proximity);
+    this.st[G_SIREN] = clamp01(proximity);
   }
 
   handleEvent(event: AudioEvent): void {
     for (let i = 0; i < this.modules.length; i++) this.modules[i]!.handleEvent?.(event);
   }
 
-  /** Inject stereo signal into a bus for the next render quantum (clears remainder so short buffers leave no stale tail). */
   injectBus(bus: BusId, left: Float32Array, right: Float32Array): void {
     const n = left.length;
     this.ensureCapacity(n);
@@ -564,8 +610,8 @@ export class SoundGraph {
     const rLen = right.length;
     for (let i = 0; i < n; i++) {
       const l = left[i]!, r = i < rLen ? right[i]! : l;
-      slot.left[i] = slot.left[i]! + (Number.isFinite(l) ? l : 0);
-      slot.right[i] = slot.right[i]! + (Number.isFinite(r) ? r : 0);
+      slot.left[i] = slot.left[i]! + (l - l === 0 ? l : 0);
+      slot.right[i] = slot.right[i]! + (r - r === 0 ? r : 0);
     }
   }
 
@@ -581,10 +627,11 @@ export class SoundGraph {
     this.listenerTracker.reset();
   }
 
-  /** Render one audio quantum through the full 7-bus graph, reverb, ducker, cockpit/radio EQ, and 4x FIR limiter. */
+  /** Render one audio quantum through the full 7-bus graph, reverb, ducker, cockpit/cinema/radio EQ, and 4x FIR limiter. */
   render(outL: Float32Array, outR: Float32Array, radioInL?: Float32Array, radioInR?: Float32Array): void {
     const n = outL.length;
     this.ensureCapacity(n);
+    const s = this.st;
 
     for (let b = 0; b < 7; b++) {
       const bus = this.busList[b]!, inj = this.pendingInject[b]!;
@@ -631,10 +678,20 @@ export class SoundGraph {
     const uiL = this.buses.ui.left, uiR = this.buses.ui.right;
     const radL = this.buses.radio.left, radR = this.buses.radio.right;
 
-    if (this.frameStore.camera.view === 'cinema') {
-      const mono = this.cinemaMono;
+    // Smooth 60 ms cinema crossfade (keeps cinemaSpatial running while mix > 0)
+    const camC = this.camSmoothCoeff;
+    let cinemaMix = s[G_CINEMA]!;
+    const tCinemaMix = s[G_TCINEMA]!;
+    if (cinemaMix > 1e-4 || tCinemaMix > 1e-4) {
+      const mono = this.cinemaMono, cOutL = this.cinemaOutL, cOutR = this.cinemaOutR;
       for (let i = 0; i < n; i++) mono[i] = (engL[i]! + engR[i]!) * 0.5;
-      this.cinemaSpatial.processBlock(mono, engL, engR, false, n);
+      this.cinemaSpatial.processBlock(mono, cOutL, cOutR, false, n);
+      for (let i = 0; i < n; i++) {
+        cinemaMix += (tCinemaMix - cinemaMix) * camC;
+        engL[i] = engL[i]! + (cOutL[i]! - engL[i]!) * cinemaMix;
+        engR[i] = engR[i]! + (cOutR[i]! - engR[i]!) * cinemaMix;
+      }
+      s[G_CINEMA] = flushDenormal(cinemaMix);
     }
 
     this.radioHpL.processBlock(radL, n); this.radioHpR.processBlock(radR, n);
@@ -642,7 +699,7 @@ export class SoundGraph {
 
     const revSendL = this.revSendL, revSendR = this.revSendR;
     const cabInL = this.cabInL, cabInR = this.cabInR;
-    const isCockpitActive = this.cockpitMix > 1e-4 || this.targetCockpitMix > 1e-4;
+    const isCockpitActive = s[G_COCKPIT]! > 1e-4 || s[G_TCOCKPIT]! > 1e-4;
     for (let i = 0; i < n; i++) {
       revSendL[i] = engL[i]! + chaL[i]! * 0.5 + impL[i]! * 0.8 + wrdL[i]! * 0.9;
       revSendR[i] = engR[i]! + chaR[i]! * 0.5 + impR[i]! * 0.8 + wrdR[i]! * 0.9;
@@ -651,21 +708,21 @@ export class SoundGraph {
 
     const engDuck = this.engDuckBuf, ambDuck = this.ambDuckBuf, radDuck = this.radDuckBuf;
     this.ducker.processBlock(
-      impL, impR, uiL, uiR, this.sirenProximity, this.frameStore.chassis.speed, n, engDuck, ambDuck, radDuck,
+      impL, impR, uiL, uiR, s, G_SIREN, this.fData, F_CSPD, n, engDuck, ambDuck, radDuck,
     );
 
     const extL = this.extL, extR = this.extR, revWetL = this.revWetL, revWetR = this.revWetR;
     const fwL = this.fwL, fwR = this.fwR;
-    const camC = this.camSmoothCoeff, photoC = this.photoSmoothCoeff;
-    let photoDim = this.photoDim, tunAmb = this.tunnelAmbGain;
-    const tPhotoDim = this.targetPhotoDim, tTunAmb = this.targetTunnelAmbGain;
-    const photoAmbFloor = dbToGain(-12);
+    const photoC = this.photoSmoothCoeff;
+    let photoDim = s[G_PHOTO]!, tunAmb = s[G_TUNAMB]!;
+    const tPhotoDim = s[G_TPHOTO]!, tTunAmb = s[G_TTUNAMB]!;
+    const photoSpan = 1 - PHOTO_FLOOR;
 
     for (let i = 0; i < n; i++) {
       photoDim += (tPhotoDim - photoDim) * photoC;
       tunAmb += (tTunAmb - tunAmb) * camC;
       const gEng = engDuck[i]! * photoDim;
-      const gAmb = ambDuck[i]! * tunAmb * lerp(photoAmbFloor, 1.0, photoDim);
+      const gAmb = ambDuck[i]! * tunAmb * (PHOTO_FLOOR + photoSpan * photoDim);
       const eL = engL[i]! * gEng, eR = engR[i]! * gEng;
       extL[i] = eL + (chaL[i]! + impL[i]! + wrdL[i]! + revWetL[i]!) * photoDim + ambL[i]! * gAmb;
       extR[i] = eR + (chaR[i]! + impR[i]! + wrdR[i]! + revWetR[i]!) * photoDim + ambR[i]! * gAmb;
@@ -673,7 +730,6 @@ export class SoundGraph {
     }
 
     const isoL = this.isoL, isoR = this.isoR;
-    const cockpitIsoGain = dbToGain(-9);
     if (isCockpitActive) {
       this.cockpitLpL.processBlockTo(extL, isoL, n); this.cockpitLpR.processBlockTo(extR, isoR, n);
       this.firewallHpL.processBlock(fwL, n); this.firewallHpR.processBlock(fwR, n);
@@ -686,28 +742,28 @@ export class SoundGraph {
     }
 
     const mixL = this.mixL, mixR = this.mixR, cabOutL = this.cabOutL, cabOutR = this.cabOutR;
-    const firewallGain = 1.22, photoRadFloor = dbToGain(-12);
-    let cockpitMix = this.cockpitMix, pDim2 = this.photoDim;
-    const tCockpitMix = this.targetCockpitMix;
+    const firewallGain = 1.22;
+    let cockpitMix = s[G_COCKPIT]!, pDim2 = s[G_PHOTO]!;
+    const tCockpitMix = s[G_TCOCKPIT]!;
 
     for (let i = 0; i < n; i++) {
       cockpitMix += (tCockpitMix - cockpitMix) * camC;
       pDim2 += (tPhotoDim - pDim2) * photoC;
       let sL = extL[i]!, sR = extR[i]!;
       if (isCockpitActive) {
-        const cL = isoL[i]! * cockpitIsoGain + fwL[i]! * firewallGain + cabOutL[i]! * pDim2;
-        const cR = isoR[i]! * cockpitIsoGain + fwR[i]! * firewallGain + cabOutR[i]! * pDim2;
+        const cL = isoL[i]! * COCKPIT_ISO_GAIN + fwL[i]! * firewallGain + cabOutL[i]! * pDim2;
+        const cR = isoR[i]! * COCKPIT_ISO_GAIN + fwR[i]! * firewallGain + cabOutR[i]! * pDim2;
         sL = sL + (cL - sL) * cockpitMix;
         sR = sR + (cR - sR) * cockpitMix;
       }
-      const gRad = radDuck[i]! * lerp(photoRadFloor, 1.0, pDim2);
+      const gRad = radDuck[i]! * (PHOTO_FLOOR + photoSpan * pDim2);
       mixL[i] = sL + uiL[i]! + radL[i]! * gRad;
       mixR[i] = sR + uiR[i]! + radR[i]! * gRad;
     }
 
-    this.cockpitMix = flushDenormal(cockpitMix);
-    this.photoDim = pDim2;
-    this.tunnelAmbGain = tunAmb;
+    s[G_COCKPIT] = flushDenormal(cockpitMix);
+    s[G_PHOTO] = flushDenormal(pDim2);
+    s[G_TUNAMB] = flushDenormal(tunAmb);
     this.limiter.processBlock(mixL, mixR, outL, outR, n);
   }
 }
