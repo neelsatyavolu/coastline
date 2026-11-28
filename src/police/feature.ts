@@ -1,27 +1,40 @@
 /**
  * The police as a game feature: the wanted rules fed with what happens, units
- * that join and chase, drawing, the road strip, and what the sound needs.
+ * that join and chase, roadblocks, spikes and the helicopter, the screen, and
+ * what the sound needs.
  *
  * While the car drives itself, crashes are not the player's doing and count
  * for nothing; a chase already under way carries on (the self-driving car can
  * be caught or get away). On the title screen the pursuit is held at none.
+ * Pressing R keeps every unit where it is. Busted: the car is held, a sheet
+ * counts down, then the car is put back at the roadside with the slate clean.
  */
 import * as THREE from 'three';
 import { speedOf } from '../car/physics';
 import type { GameEvent } from '../game/events';
 import type { Feature, FeatureFactory, FrameContext } from '../game/feature';
 import { STEP } from '../game/simulation';
+import { element } from '../ui/hud';
 import { createRandom } from '../traffic/sim/spawn';
 import { playerOn } from '../traffic/sim/traffic';
 import type { Player, Vehicle } from '../traffic/sim/state';
 import { lateralX, roadY } from '../world/road';
+import { inTunnel } from '../world/tunnels';
 import { UNIT_SIZE, unitBox, type Unit } from './driver';
+import { HELI_SIGHT } from './helicopter';
+import { createHeliRender } from './heliRender';
 import { NO_PURSUIT, stepPursuit, type Pursuit } from './pursuit';
 import { createPoliceRender, type Shown } from './render';
-import { blendUnit, sirenFor, type PoliceSound } from './sound';
+import { createResponse } from './response';
+import { createPoliceScreen } from './screen';
+import { blendUnit, heliSound, sirenFor, type PoliceSound } from './sound';
+import { createSpikeRender } from './spikeRender';
 import { createSquad, nearestUnit } from './units';
 
 export type { PoliceSound } from './sound';
+
+/** Seconds the busted sheet shows before the car is back on the road. */
+export const BUSTED_TIME = 4.5;
 
 /** What the rest of the game can read of the police. */
 export interface PoliceView {
@@ -42,9 +55,16 @@ const parseWanted = (search: string): number | null => {
   return Number.isInteger(raw) && raw >= 1 && raw <= 5 ? raw : null;
 };
 
-export const createPoliceFeature: FeatureFactory = async ({ loader, events, features }) => {
+export const createPoliceFeature: FeatureFactory = async ({ loader, events, features, renderer }) => {
   const squad = createSquad(events);
-  const render = createPoliceRender(loader);
+  const response = createResponse(squad);
+  const render = createPoliceRender(loader, renderer);
+  const heliRender = createHeliRender();
+  const spikeRender = createSpikeRender();
+  const group = new THREE.Group();
+  group.name = 'police';
+  group.add(render.group, heliRender.group, spikeRender.group);
+  const screen = createPoliceScreen(element('hud'));
   const random = createRandom(9110);
   const vehicles = (): readonly Vehicle[] => features?.find((f) => f.vehicles)?.vehicles?.() ?? [];
   let pursuit: Pursuit = NO_PURSUIT;
@@ -54,15 +74,19 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
   let steps = 0;
   let carry = 0;
   let time = 0;
+  let flat = 0;
+  /** Seconds left on the busted sheet; 0 when not busted. */
+  let held = 0;
+  let relocateTo: number | null = null;
   const shown: Shown[] = [];
 
   const frustum = new THREE.Frustum();
+  const rearFrustum = new THREE.Frustum();
   const view = new THREE.Matrix4();
   const probe = new THREE.Vector3();
   const sphere = new THREE.Sphere();
   let origin = 0;
   let mirror: THREE.Camera | null = null;
-  const rearFrustum = new THREE.Frustum();
   /** True when nothing the player sees (screen or mirror) shows this spot. */
   const hidden = (s: number, u: number): boolean => {
     probe.set(lateralX(s, u), roadY(s) + 1, origin - s);
@@ -71,12 +95,22 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
     return !(mirror && rearFrustum.intersectsSphere(sphere));
   };
 
+  const prepare = (): void => render.prepare(group.parent);
+
   const setWanted = (level: number): void => {
     const was = pursuit.level;
-    pursuit = { ...NO_PURSUIT, ...pursuit, level: level as Pursuit['level'], state: 'chased' };
+    pursuit = { ...pursuit, level: level as Pursuit['level'], state: pursuit.state === 'free' || pursuit.state === 'busted' ? 'chased' : pursuit.state };
     if (level > was) events.emit({ type: 'wanted', level });
     squad.alert();
-    render.prepare();
+    prepare();
+  };
+
+  const startOver = (): void => {
+    pursuit = NO_PURSUIT;
+    squad.clear();
+    response.clear();
+    held = 0;
+    screen.countdown(0);
   };
 
   const react = (list: readonly GameEvent[]): void => {
@@ -84,9 +118,14 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
       events.emit(event);
       if (event.type === 'wanted') {
         squad.alert();
-        render.prepare();
+        prepare();
       } else if (event.type === 'escaped') {
         squad.standDown();
+        response.standDown();
+        screen.escaped(event.level, event.seconds);
+      } else if (event.type === 'busted') {
+        held = BUSTED_TIME;
+        screen.busted(pursuit.level, pursuit.seconds, held);
       }
     }
   };
@@ -101,6 +140,24 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
       const camera = mirror as THREE.PerspectiveCamera;
       rearFrustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     }
+  };
+
+  /** Bearing on screen to the nearest chasing unit, clockwise from straight ahead, or null if it is in view. */
+  const sirenBearing = (frame: FrameContext): number | null => {
+    let best: Unit | null = null;
+    let near = Infinity;
+    for (const unit of squad.units) {
+      if (unit.role !== 'chase') continue;
+      const d = Math.abs(unit.s - quarry.s);
+      if (d < near) {
+        near = d;
+        best = unit;
+      }
+    }
+    if (!best || near > 400) return null;
+    if (frustum.intersectsSphere(sphere.set(probe.set(lateralX(best.s, best.u), roadY(best.s) + 1, origin - best.s), 1.5))) return null;
+    probe.applyMatrix4(frame.camera.matrixWorldInverse);
+    return Math.atan2(probe.x, -probe.z);
   };
 
   const draw = (frame: FrameContext): void => {
@@ -118,14 +175,22 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
         braking: unit.role === 'parked' || unit.v < 1 || (old !== undefined && unit.v < old.v - 0.03),
       });
     }
-    render.update(shown, frame.originS, time, frame.dt);
+    render.update(shown, frame.originS, time, frame.dt, quarry.s);
+    heliRender.update(response.heli, response.light, frame.originS);
+    spikeRender.update(response.spikes, frame.originS);
   };
 
+  const onKey = (event: KeyboardEvent): void => {
+    if (held > 0 && (event.code === 'Enter' || event.code === 'Space')) held = Math.min(held, 0.001);
+  };
+  addEventListener('keydown', onKey);
+
   const feature: PoliceFeature = {
-    group: render.group,
+    group,
     update(frame) {
       time += frame.dt;
       quarry = playerOn(frame.car);
+      flat = frame.car.flat ?? 0;
       if (forced !== null && !frame.selfDriving) {
         setWanted(forced);
         forced = null;
@@ -133,29 +198,78 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
       // Self-driving crashes are not the player's; with no chase on, nothing runs.
       const heard = frame.selfDriving ? frame.happened.filter((e) => e.type !== 'crash') : frame.happened;
       if (!(frame.selfDriving && pursuit.level === 0)) {
-        const seen = { nearest: nearestUnit(squad.units, quarry), speed: speedOf(frame.car) };
-        const step = stepPursuit(pursuit, heard, seen, frame.dt);
+        const units = nearestUnit(squad.units, quarry);
+        const nearest = response.heli?.sees ? Math.min(units ?? Infinity, HELI_SIGHT) : units;
+        const step = stepPursuit(pursuit, heard, { nearest, speed: speedOf(frame.car) }, frame.dt);
         pursuit = step.pursuit;
         react(step.events);
       }
+      if (held > 0 && frame.dt > 0) {
+        held = Math.max(0, held - frame.dt);
+        screen.countdown(held);
+        if (held === 0) {
+          relocateTo = quarry.s;
+          startOver();
+        }
+      }
       look(frame);
-      if (frame.dt > 0) squad.manage(pursuit, quarry, hidden, vehicles(), random, frame.dt);
+      if (frame.dt > 0) {
+        squad.manage(pursuit, quarry, hidden, vehicles(), random, frame.dt);
+        const speed = speedOf(frame.car);
+        const target = {
+          x: frame.car.x, z: frame.car.z, vx: Math.sin(frame.car.heading) * speed, vz: -Math.cos(frame.car.heading) * speed,
+          hidden: inTunnel(quarry.s),
+        };
+        response.update(pursuit, quarry, target, frame.dt);
+        if (response.heli) prepare();
+      }
       draw(frame);
+      screen.update({
+        pursuit, flat, siren: sirenBearing(frame), sirenRed: Math.floor(time * 2.5) % 2 === 0,
+        helicopter: response.heli?.sees ?? false, roadblock: response.roadblock !== null,
+      });
     },
     collide(car, dt, spec) {
       before = squad.units;
       steps++;
-      if (squad.units.length === 0) return null;
-      return squad.step(car, dt, spec, vehicles());
+      let out = car;
+      let impact = 0;
+      let touched = false;
+      if (held > 0) {
+        // Pulled over: the car rolls to a stop and stays there.
+        const k = Math.exp(-6 * dt);
+        out = { ...out, vf: out.vf * k, vr: out.vr * k, yawRate: out.yawRate * k, throttle: 0 };
+        touched = true;
+      }
+      const spiked = response.spike(out, spec);
+      if (spiked) {
+        out = spiked;
+        touched = true;
+      }
+      if (squad.units.length > 0) {
+        const hit = squad.step(out, dt, spec, vehicles());
+        if (hit) {
+          out = hit.car;
+          impact = hit.impact;
+          touched = true;
+        }
+      }
+      return touched ? { car: out, impact } : null;
+    },
+    relocate() {
+      const s = relocateTo;
+      relocateTo = null;
+      return s;
     },
     autopilotLimit(car) {
       const me = playerOn(car);
       let best: number | null = null;
       for (const unit of squad.units) {
-        const ahead = unit.s - me.s;
-        if (ahead <= 0 || ahead > 120 || Math.abs(unit.u - me.u) > 2.6) continue;
+        const ahead = (unit.s - me.s) * (me.vs >= 0 ? 1 : -1);
+        if (ahead <= 0 || ahead > 140 || Math.abs(unit.u - me.u) > 2.6) continue;
         const room = Math.max(0, ahead - 12);
-        const safe = Math.sqrt(Math.max(0, unit.v * Math.cos(unit.yaw)) ** 2 + 2 * 3.5 * room);
+        const theirs = Math.max(0, unit.v * Math.cos(unit.yaw) * (me.vs >= 0 ? 1 : -1));
+        const safe = Math.sqrt(theirs ** 2 + 2 * 3.5 * room);
         best = best === null ? safe : Math.min(best, safe);
       }
       return best;
@@ -176,25 +290,28 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
     police: {
       get pursuit() { return pursuit; },
       get units() { return squad.units; },
-      sound: () => ({ sirens: squad.units.map((u) => sirenFor(u, quarry)), helicopter: null }),
+      sound: () => ({
+        sirens: squad.units.map((u) => sirenFor(u, quarry)),
+        helicopter: response.heli ? heliSound(response.heli) : null,
+      }),
     },
   };
 
   if (import.meta.env.DEV) {
     // From the console: `coastlinePolice.wanted(3)`, `coastlinePolice.clear()`; or load with `?wanted=3`.
-    const handle = {
-      wanted: (level: number) => setWanted(Math.max(1, Math.min(5, Math.round(level)))),
-      clear: () => {
-        pursuit = NO_PURSUIT;
-        squad.clear();
+    Object.assign(window, {
+      coastlinePolice: {
+        wanted: (level: number) => setWanted(Math.max(1, Math.min(5, Math.round(level)))),
+        clear: startOver,
+        squad,
+        response,
+        vehicles,
+        get quarry() { return quarry; },
+        get pursuit() { return pursuit; },
+        set pursuit(next: Pursuit) { pursuit = next; },
+        sound: feature.police.sound,
       },
-      squad,
-      vehicles,
-      get quarry() { return quarry; },
-      get pursuit() { return pursuit; },
-      sound: feature.police.sound,
-    };
-    Object.assign(window, { coastlinePolice: handle });
+    });
   }
 
   return feature;

@@ -10,6 +10,7 @@ import { surfaceHeight } from '../world/terrain';
 import { lateralX } from '../world/road';
 import { boxIn, drawVehicleLamps, layoutLamps, type LampLayout } from '../world/conditions/headlights';
 import { lens } from '../world/conditions/lens';
+import { glowMaterial } from './glow';
 import { UNIT_SIZE, worldHeading, type Unit, type UnitKind } from './driver';
 
 const MODELS: Readonly<Record<UnitKind, string>> = {
@@ -18,6 +19,7 @@ const MODELS: Readonly<Record<UnitKind, string>> = {
 };
 const WHEEL_KEYS = ['FL', 'FR', 'RL', 'RR'] as const;
 const WASH_CAPACITY = 24;
+const BUNCH = 45;
 const RED = new THREE.Color(1, 0.04, 0.02);
 const BLUE = new THREE.Color(0.05, 0.22, 1);
 
@@ -54,10 +56,11 @@ export interface Shown {
 
 export interface PoliceRender {
   readonly group: THREE.Group;
-  /** Starts loading the models; harmless to call again. */
-  prepare(): void;
+  /** Starts loading the models and compiling their shaders for `scene`; harmless to call again. */
+  prepare(scene: THREE.Object3D | null): void;
   readonly ready: boolean;
-  update(shown: readonly Shown[], originS: number, time: number, dt: number): void;
+  /** `near` is the player's distance down the road: cars within BUNCH of it show no beams. */
+  update(shown: readonly Shown[], originS: number, time: number, dt: number, near?: number): void;
   dispose(): void;
 }
 
@@ -126,45 +129,12 @@ function hasAncestor(object: THREE.Object3D, name: string): boolean {
   return false;
 }
 
-/** A soft round glow, white in the middle, for the wash on the road. */
-function washTexture(): THREE.Texture {
-  const size = 64;
-  const data = new Uint8Array(size * size * 4);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const r = Math.hypot(x - size / 2 + 0.5, y - size / 2 + 0.5) / (size / 2);
-      const v = Math.round(255 * Math.max(0, 1 - r) ** 2);
-      data.set([v, v, v, 255], (y * size + x) * 4);
-    }
-  }
-  const texture = new THREE.DataTexture(data, size, size);
-  texture.needsUpdate = true;
-  return texture;
-}
-
-/** A soft rectangle, as an alpha map (green channel), for the shadow under each car. */
-function shadowTexture(): THREE.Texture {
-  const size = 32;
-  const data = new Uint8Array(size * size * 4);
-  const edge = (t: number): number => Math.min(1, Math.max(0, (0.5 - Math.abs(t - 0.5)) / 0.22));
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const a = edge((x + 0.5) / size) * edge((y + 0.5) / size);
-      const v = Math.round(255 * a * a);
-      data.set([v, v, v, 255], (y * size + x) * 4);
-    }
-  }
-  const texture = new THREE.DataTexture(data, size, size);
-  texture.needsUpdate = true;
-  return texture;
-}
-
 /** How dark the scene is: 0 in golden light, 1 at night. */
 const darkness = (): number => clamp((lens.uExposure.value - 1) / 0.9, 0, 1);
 
-export function createPoliceRender(loader: Loader): PoliceRender {
+export function createPoliceRender(loader: Loader, renderer?: THREE.WebGLRenderer): PoliceRender {
   const group = new THREE.Group();
-  group.name = 'police';
+  group.name = 'police cars';
   const templates = new Map<UnitKind, Template>();
   const pool = new Map<number, Drawn>();
   const spare: Record<UnitKind, Drawn[]> = { cruiser: [], suv: [] };
@@ -173,10 +143,7 @@ export function createPoliceRender(loader: Loader): PoliceRender {
 
   const wash = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({
-      map: washTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
-      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8,
-    }),
+    glowMaterial('round', 0xffffff, 1),
     WASH_CAPACITY,
   );
   wash.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(WASH_CAPACITY * 3), 3);
@@ -187,10 +154,7 @@ export function createPoliceRender(loader: Loader): PoliceRender {
 
   const shadows = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({
-      alphaMap: shadowTexture(), color: 0x000000, transparent: true, opacity: 0.8, depthWrite: false, fog: false,
-      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8,
-    }),
+    glowMaterial('rectangle', 0x000000, 0.8),
     WASH_CAPACITY,
   );
   shadows.frustumCulled = false;
@@ -227,17 +191,31 @@ export function createPoliceRender(loader: Loader): PoliceRender {
     kindOf.delete(id);
   };
 
+  /** Compiles the cars' shaders before the first one is seen, so the chase does not start with a stall. */
+  const warm = async (scene: THREE.Object3D | null): Promise<void> => {
+    if (!renderer || !(scene instanceof THREE.Scene)) return;
+    const copies = [...templates.values()].map(instance);
+    for (const copy of copies) {
+      copy.root.position.set(0, -500, 0);
+      group.add(copy.root);
+    }
+    const camera = new THREE.PerspectiveCamera();
+    const done = renderer.compileAsync(group, camera, scene);
+    for (const copy of copies) group.remove(copy.root);
+    await done.catch((error: unknown) => console.warn('Police shaders compile on first sight instead.', error));
+  };
+
   const render: PoliceRender = {
     group,
     get ready() { return templates.size === 2; },
-    prepare() {
+    prepare(scene) {
       loading ??= Promise.all((Object.keys(MODELS) as UnitKind[]).map(async (kind) => {
         templates.set(kind, prepareTemplate(await loader.model(MODELS[kind])));
-      })).then(() => undefined, (error) => {
+      })).then(() => warm(scene), (error) => {
         console.error('The police cars could not be loaded.', error);
       });
     },
-    update(shown, originS, time, dt) {
+    update(shown, originS, time, dt, near = Infinity) {
       const live = new Set(shown.map((s) => s.unit.id));
       for (const id of [...pool.keys()]) if (!live.has(id)) release(id);
       const dark = darkness();
@@ -275,12 +253,15 @@ export function createPoliceRender(loader: Loader): PoliceRender {
             matrix.compose(position.set(x, y + 0.03, z), quaternion, scale.set(size.halfWidth * 2 + 0.7, 1, size.halfLength * 2 + 0.9));
             shadows.setMatrixAt(shaded++, matrix);
           }
-          drawVehicleLamps(drawn.root.matrixWorld, drawn.layout, braking ? 1 : 0);
+          // The night beam pools are flat quads on the road; one tailing the player floods the
+          // chase view white, so close by the light bar alone lights the scene.
+          if (Math.abs(unit.s - near) > BUNCH) drawVehicleLamps(drawn.root.matrixWorld, drawn.layout, braking ? 1 : 0);
         }
         if (lights && washes < WASH_CAPACITY - 1) {
           // One wash a side of the bar, each flashing with its own colour.
           for (const [side, tint, on] of [[1, RED, beat.red], [-1, BLUE, beat.blue]] as const) {
-            const strength = on * (0.18 + dark * 0.9);
+            // Night grading lifts faint light a long way: far less is needed after dark.
+            const strength = on * (0.22 + (0.035 - 0.22) * dark);
             const wx = x + Math.cos(heading) * side * 2.2;
             const wz = z + Math.sin(heading) * side * 2.2;
             quaternion.setFromEuler(euler.set(0, -heading, 0, 'YXZ'));

@@ -1,0 +1,53 @@
+/* The police on screen: wanted level, the chase line, the siren marker and the busted sheet. */
+
+/* Under the menu button: five slanted dashes, lit in --redline, and one line of what is going on. */
+.wanted {
+  position: absolute; top: calc(var(--edge) + 48px); right: var(--edge);
+  display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
+  font-weight: 500; line-height: 1.2; text-align: right;
+}
+.wanted-level { display: flex; gap: 6px; height: 22px; padding-right: 6px; }
+.wanted-level i { width: 10px; background: rgb(7 19 24 / 50%); border: 1px solid rgb(241 244 240 / 55%); transform: skewX(-24deg); }
+.wanted-level i.on { background: var(--redline); border-color: var(--redline); }
+.wanted.rising .wanted-level i.on { animation: flash 0.16s steps(2) 6; }
+.wanted-line { font-size: 20px; font-variant-numeric: tabular-nums; }
+.wanted-line.cooling { color: var(--line); }
+.wanted-note { font-size: 16px; color: var(--haze); }
+.wanted-note.warn { color: var(--redline); }
+
+/* Where the nearest siren is when it is off screen: a chevron at the edge of the view. */
+.siren-marker {
+  position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none;
+}
+.siren-marker svg {
+  position: absolute; left: -14px; top: -14px; width: 28px; height: 28px;
+  filter: drop-shadow(0 1px 6px rgb(7 19 24 / 80%));
+}
+.siren-marker.red svg { color: var(--redline); }
+.siren-marker.blue svg { color: #4f8dff; }
+
+/* Busted: a sheet from the left edge like the pause sheet, the scene still visible. */
+.busted {
+  position: fixed; inset: 0; display: flex; z-index: 5;
+  background: linear-gradient(90deg, rgb(7 19 24 / 92%) 0, rgb(7 19 24 / 72%) 34%, rgb(7 19 24 / 0%) 66%);
+  transition: opacity 0.4s ease, visibility 0.4s;
+}
+.busted.gone { opacity: 0; visibility: hidden; pointer-events: none; }
+.busted h1 { color: var(--fog); }
+.busted .busted-rule { width: 96px; height: 6px; background: var(--redline); transform: skewX(-24deg); }
+.busted p { max-width: 30ch; }
+.busted .busted-next { color: var(--haze); font-size: 16px; font-weight: 500; }
+
+#hud.quiet .wanted, #hud.quiet .siren-marker { visibility: hidden; }
+/* The busted sheet stands alone: the dials and the strip step back as for the pause sheet. */
+#hud.police-busted :is(.postmile, .minimap, .bend-callout, .wanted, .siren-marker) { visibility: hidden; }
+
+@media (max-width: 600px) {
+  .wanted { top: calc(var(--edge) + 44px); }
+  .wanted-line { font-size: 18px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wanted.rising .wanted-level i.on { animation: none; }
+  .busted { transition: none; }
+}

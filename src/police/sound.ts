@@ -5,8 +5,9 @@
  */
 import { wrapAngle } from '../core/math';
 import type { Player } from '../traffic/sim/state';
-import { lateralX, roadHeading, roadY } from '../world/road';
+import { lateralX, roadHeading, roadY, toRoadCoords } from '../world/road';
 import type { Unit } from './driver';
+import { ALTITUDE, type Heli } from './helicopter';
 
 /** `wail` while chasing, `yelp` when close and closing in, `off` when parked or giving up. */
 export type SirenMode = 'wail' | 'yelp' | 'off';
@@ -57,4 +58,9 @@ export function blendUnit(from: Unit, to: Unit, t: number): Unit {
     yaw: from.yaw + wrapAngle(to.yaw - from.yaw) * t,
     wheel: from.wheel + (to.wheel - from.wheel) * t,
   };
+}
+
+export function heliSound(heli: Heli): HelicopterSound {
+  const { s } = toRoadCoords(heli.x, heli.z);
+  return { x: heli.x, y: roadY(s) + ALTITUDE, z: heli.z, vx: heli.vx, vz: heli.vz, rotor: 31 / (Math.PI * 2), sees: heli.sees };
 }
