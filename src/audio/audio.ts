@@ -17,11 +17,13 @@ export interface Audio {
   setVolume(volume: number): void;
   /** Silences everything, e.g. while paused. */
   setPaused(paused: boolean): void;
+  /** Where the radio plays: it follows volume and mute, and carries on while paused. */
+  getRadioInput(): GainNode | null;
 }
 
 const SILENT: Audio = {
   update() {}, shift() {}, impact() {}, traffic() {}, whoosh() {}, surroundings() {}, crash() {}, setVolume() {},
-  setPaused() {},
+  setPaused() {}, getRadioInput: () => null,
 };
 
 /** Must be called from a click or key press so the browser allows sound. */
@@ -57,6 +59,9 @@ export async function startAudio(volume: number): Promise<Audio> {
     node.connect(echo).connect(echoTone).connect(echoLevel).connect(limiter);
     limiter.connect(master).connect(context.destination);
     master.gain.value = volume;
+    const radio = context.createGain();
+    radio.gain.value = volume;
+    radio.connect(context.destination);
 
     const send = (message: SoundMessage): void => node.port.postMessage(message);
     let level = volume;
@@ -83,8 +88,13 @@ export async function startAudio(volume: number): Promise<Audio> {
         echoLevel.gain.setTargetAtTime(next.level, now, 0.25);
         echoTone.frequency.setTargetAtTime(next.tone, now, 0.25);
       },
-      setVolume: (next) => { level = next; apply(); },
+      setVolume: (next) => {
+        level = next;
+        apply();
+        radio.gain.setTargetAtTime(next, context.currentTime, 0.04);
+      },
       setPaused: (next) => { paused = next; apply(); },
+      getRadioInput: () => radio,
     };
   } catch (error) {
     console.error('Sound could not start; driving continues without it.', error);
