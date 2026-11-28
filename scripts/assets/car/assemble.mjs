@@ -26,9 +26,19 @@ export function placement(hubs, rotation, axleMid) {
   return { matrix: multiply(translation(shift), rotation), hubs: placed, floor, shift };
 }
 
+/**
+ * A copy of `material` under another name, made once per name. The extras keep
+ * dedup() from merging it back into an otherwise identical material.
+ */
+function renamed(doc, material, name) {
+  const existing = doc.getRoot().listMaterials().find((m) => m.getName() === name);
+  return existing ?? material.clone().setName(name).setExtras({ ...material.getExtras(), renamed: name });
+}
+
 /** One primitive per slice, with only its triangles, simplified where the config says. */
 function cut(doc, slice, simplify) {
   const primitive = detach(slice.part.primitive);
+  if (slice.rename) primitive.setMaterial(renamed(doc, primitive.getMaterial(), slice.rename));
   const all = slice.part.triangles.indices;
   const ids = new Uint32Array(slice.triangles.length * 3);
   slice.triangles.forEach((t, i) => { ids[i * 3] = all[t * 3]; ids[i * 3 + 1] = all[t * 3 + 1]; ids[i * 3 + 2] = all[t * 3 + 2]; });

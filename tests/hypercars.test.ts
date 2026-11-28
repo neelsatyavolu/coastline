@@ -16,6 +16,7 @@ const KMH = 3.6;
 /** Published 0-100 km/h in seconds and top speed in km/h. */
 const TARGETS: ReadonlyArray<{ id: CarId; zeroTo100: number; top: number }> = [
   { id: 'nevera', zeroTo100: 1.9, top: 412 },
+  { id: 'one1', zeroTo100: 2.8, top: 420 },
 ];
 
 const specOf = (id: CarId): CarSpec => {

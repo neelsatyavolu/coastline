@@ -123,10 +123,10 @@ function nearestHub(hubs, g) {
  */
 export function classify(parts, config, hubs, rotation) {
   const slices = new Map();
-  const add = (group, part, t) => {
-    const key = `${group}\u0000${parts.indexOf(part)}`;
+  const add = (group, part, t, rename) => {
+    const key = `${group}\u0000${parts.indexOf(part)}\u0000${rename ?? ''}`;
     let slice = slices.get(key);
-    if (!slice) slices.set(key, (slice = { group, part, triangles: [] }));
+    if (!slice) slices.set(key, (slice = { group, part, rename, triangles: [] }));
     slice.triangles.push(t);
   };
   const split = config.wheelSplit;
@@ -136,7 +136,7 @@ export function classify(parts, config, hubs, rotation) {
     const geometric = rules.some((r) => r.box || r.islandIn || r.wheel || r.where || WHEEL_GROUPS.has(r.group));
     if (!geometric) {
       const group = rules[0]?.group ?? 'body';
-      for (let t = 0; t < tris.count; t++) add(group, part, t);
+      for (let t = 0; t < tris.count; t++) add(group, part, t, rules[0]?.rename);
       continue;
     }
     let islands = null;
@@ -152,6 +152,7 @@ export function classify(parts, config, hubs, rotation) {
         get islandHub() { return nearestHub(hubs, rotate(rotation, islandBox(t).centre)); },
       };
       let chosen = 'body';
+      let rename;
       for (const rule of rules) {
         if (rule.box && !inside(c, rule.box)) continue;
         if (rule.islandIn && !boxInside(islandBox(t), rule.islandIn)) continue;
@@ -168,9 +169,10 @@ export function classify(parts, config, hubs, rotation) {
         } else {
           chosen = rule.group;
         }
+        rename = rule.rename;
         break;
       }
-      add(chosen, part, t);
+      add(chosen, part, t, rename);
     }
   }
   return [...slices.values()];
