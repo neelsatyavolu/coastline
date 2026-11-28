@@ -5,6 +5,7 @@ import { CHUNK_LENGTH, type Lod } from '../chunkTypes';
 import { sceneX } from '../lanes';
 import { SHOULDER, canyonFactor, coastShape, cutHeight, terrainHeight } from '../terrain';
 import { siteInfluence } from '../sites';
+import { cutJut } from '../terrainMesh';
 import { cliffJut, coveFactor } from './coast';
 import { faceAxes, rockInstance, type RockInstance } from './rockInstance';
 import type { RockId } from './rockShapes';
@@ -114,9 +115,9 @@ export function seaCliffRocks(index: number, lod: Lod): RockInstance[] {
 }
 
 /** A point on the inland cut, `d` metres beyond the shoulder. */
-function cutPoint(s: number, d: number): Point {
+export function cutPoint(s: number, d: number): Point {
   const u = -(SHOULDER + d);
-  return [sceneX(s, u), terrainHeight(s, u), -s];
+  return [sceneX(s, u) + cutJut(s, d), terrainHeight(s, u), -s];
 }
 
 /**

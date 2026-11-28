@@ -30,17 +30,17 @@ interface Sample {
   readonly cliff: number;
 }
 
+/** Road cuts get ragged ledges that never reach the barrier: sideways push `d` metres past the shoulder. */
+export function cutJut(s: number, d: number): number {
+  const crag = clamp01((cutHeight(s) - 1.5) / 3);
+  return crag > 0 && d > 3.8 && d < 14 ? clamp(noise2(s / 11, d / 1.9, 59) * 1.1, -1.2, 0.5) * crag : 0;
+}
+
 /** Cross-section sample positions at `s`, ordered from far inland to offshore. */
 export function crossSection(s: number): Sample[] {
   const { bluff, cliff } = coastShape(s);
   const plain = (u: number): Sample => ({ u, jut: 0, cliff: 0 });
-  // Road cuts get ragged ledges that never reach the barrier.
-  const crag = clamp01((cutHeight(s) - 1.5) / 3);
-  const land = INLAND.map((d): Sample => ({
-    u: -(SHOULDER + d),
-    jut: crag > 0 && d > 3.8 && d < 14 ? clamp(noise2(s / 11, d / 1.9, 59) * 1.1, -1.2, 0.5) * crag : 0,
-    cliff: 0,
-  })).reverse();
+  const land = INLAND.map((d): Sample => ({ u: -(SHOULDER + d), jut: cutJut(s, d), cliff: 0 })).reverse();
   const road = [plain(-2.9), plain(0), plain(2.9)];
   const verge = [0, 0.7, 1.4].map((d) => plain(SHOULDER + d));
   // Extra samples hug the lip, where bare rock shows through the turf.

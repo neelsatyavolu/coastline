@@ -86,9 +86,13 @@ function landSideHeight(s: number, d: number, base: number): number {
   const ridges = 0.55 + 0.85 * ridged2(s / 210 + d / 900, d / 150, 4, 45, 0.42 * skyline)
     - 0.13 * skyline + fbm2(s / 64, d / 55, 3, 49) * 0.2 * skyline;
   const hills = (22 + 125 * massif) * smoothstep(12, 300, d) * ridges;
+  // A cut is blasted through a spur, so above its brink the hillside carries on
+  // climbing instead of leaving a level-topped fin of rock beside the road.
+  const brink = 5.4 + cut * 0.5;
+  const spur = cut * 1.6 * smoothstep(1.5, 8, cut) * smoothstep(brink - 2, brink + 70, d);
   const rolling = fbm2(s / 46, d / 46, 3, 46) * 5.5 * smoothstep(7, 34, d);
   const tufts = noise2(s / 6.5, d / 6.5, 47) * 0.28 * smoothstep(3.5, 8, d);
-  return base - 0.14 + ditch + face + faceRoughness + hills + rolling + tufts;
+  return base - 0.14 + ditch + face + faceRoughness + Math.max(hills, spur) + rolling + tufts;
 }
 
 /** Height of the level ground under a landmark. */
