@@ -14,6 +14,9 @@ Ferrari 296 GT3 and Toyota GR Supra GT300 went live from commit `0795167`
 (version `edfa4b23`); the owner states they have permission for the Supra model.
 Cabin shading and the Porsche and Supra dash screen fixes went live on 2026-11-29
 from commit `7851a31` (version `a72c77d6`).
+Play with friends went live on 2026-11-29 from commit `cd29853` (version
+`738307e4`). It added the relay Worker and its Durable Object, so older builds
+can no longer be restored with `wrangler rollback`: deploy a fix instead.
 
 ## Skipped to finish sooner (owner asked on 2026-11-28)
 
