@@ -126,6 +126,10 @@ function limitSlip(car: CarState, yawRate: number, limit: number, dt: number): n
 /** Brake pedal travel by which the aids are fully guarding against a slide. */
 const GUARD_PEDAL = 0.3;
 
+/** Shares of the cornering grip in use where four driven wheels start, and finish, easing off. */
+const CORNER_FROM = 0.3;
+const CORNER_FULL = 0.8;
+
 /** Share of the steering that still works towards a barrier the car is against. */
 const LEAN_STEER = 0.08;
 
@@ -141,10 +145,25 @@ function rumbleSide(spec: CarSpec, u: number, relative: number, strip: number): 
   return 0;
 }
 
+/** The tyres and wings every helped car corners at least as well as: the GT3's. */
+const CORNER_REFERENCE = { grip: 1.5, downforceArea: 2.5, mass: 1380 } as const;
+
+type Gripping = Pick<CarSpec, 'grip' | 'downforceArea' | 'mass'>;
+
+/** Sideways acceleration the tyres can give on a dry road, m/s². */
+const cornerCapacity = (car: Gripping, speed: number): number =>
+  car.grip * (GRAVITY + (0.5 * AIR * car.downforceArea * speed * speed) / car.mass);
+
+/**
+ * How much the aids add to a car's cornering grip, so that every car turns as
+ * well as the GT3. Pulling away and braking are left as the car's own.
+ */
+export const cornerHelp = (spec: CarSpec, speed: number): number =>
+  Math.max(1, cornerCapacity(CORNER_REFERENCE, speed) / cornerCapacity(spec, speed));
+
 /** Largest steering angle offered at a given speed, so a key press stays usable. */
-export function steeringLimit(spec: CarSpec, speed: number): number {
-  const downforce = (0.5 * AIR * spec.downforceArea * speed * speed) / spec.mass;
-  const cornering = spec.grip * (GRAVITY + downforce);
+export function steeringLimit(spec: CarSpec, speed: number, helped = true): number {
+  const cornering = cornerCapacity(spec, speed) * (helped ? cornerHelp(spec, speed) : 1);
   return Math.min(0.56, Math.atan((spec.wheelbase * cornering * 0.86) / (speed * speed + 1)) + 0.052);
 }
 
@@ -159,7 +178,7 @@ function steer(car: CarState, input: number, analogue: boolean, settings: Settin
   const rate = analogue ? STICK_RATE : input === 0 ? 5.5 : reversing ? 8 : 3.1;
   const position = approach(car.steerPosition, clamp(input, -1, 1), rate * dt);
   const speed = speedOf(car);
-  let angle = position * steeringLimit(settings.spec, speed);
+  let angle = position * steeringLimit(settings.spec, speed, settings.assist !== 'off');
   // Counter-steer help: follow the direction the car is actually travelling.
   const slide = Math.atan2(car.vr, Math.abs(car.vf) + 0.5);
   const help = settings.assist === 'full' ? 0.75 : settings.assist === 'sport' ? 0.6 : 0;
@@ -210,17 +229,25 @@ export function stepCar(
   const rearRelease = handbrake ? 1 : Math.max(0, car.rearRelease - dt / REGRIP_SECONDS);
   // With help on, half the engine stays connected so the throttle can hold a slide.
   const assisted = settings.assist !== 'off';
+  const help = assisted ? cornerHelp(spec, speed) : 1;
   const engine = handbrake ? (assisted ? power.force * 0.5 : 0) : power.force;
   let drive = engine * (1 - spec.frontDrive);
   // The front tyres have no spin of their own: drive beyond their grip is lost.
   let pull = clamp(engine * spec.frontDrive, -frontLimit, frontLimit);
   if (assisted) {
-    const lateralUse = clamp((gripping * Math.abs(car.accelRight)) / (grip * GRAVITY + downforce / spec.mass), 0, 0.94);
+    const lateralUse = clamp((gripping * Math.abs(car.accelRight)) / ((grip * GRAVITY + downforce / spec.mass) * help), 0, 0.94);
     // Grip left over from cornering, and how much of it the aid lets the throttle use.
     const left = Math.sqrt(1 - lateralUse * lateralUse);
     const room = settings.assist === 'full' ? 0.9 : 1.12;
     drive = clamp(drive, -rearLimit, rearLimit * left * room);
     pull = clamp(pull, -frontLimit, frontLimit * left * room);
+    // Four driven wheels would gather speed through a bend and run wide of it, so in a
+    // corner the drive moves to the rear, and is held to what the rear pair can take.
+    if (pull > 0) {
+      const moved = smoothstep(CORNER_FROM, CORNER_FULL, lateralUse) * (1 - rearRelease);
+      drive = lerp(drive, Math.min(drive + pull, rearLimit * left * room), moved);
+      pull *= 1 - moved;
+    }
   }
   const excess = Math.max(0, Math.abs(drive) - rearLimit);
   const wheelSpin = clamp(car.wheelSpin + ((excess / 160) - car.wheelSpin * (excess > 0 ? 1.2 : 7)) * dt, 0, 22);
@@ -245,8 +272,8 @@ export function stepCar(
   const slipFront = (car.vf < -0.5 ? -steerAngle : steerAngle)
     - Math.atan2(car.vr + spec.toFront * car.yawRate, rolling + 0.8);
   const slipRear = -Math.atan2(car.vr - spec.toRear * car.yawRate, rolling + 0.8);
-  const lateralFront = tyreCurve(spec, slipFront) * (grip * loadFront + shifted) * frontCircle;
-  const lateralRear = tyreCurve(spec, slipRear) * rearGrip;
+  const lateralFront = tyreCurve(spec, slipFront) * (grip * loadFront + shifted) * frontCircle * help;
+  const lateralRear = tyreCurve(spec, slipRear) * rearGrip * help;
 
   const resist = 0.5 * AIR * spec.dragArea * speed * car.vf
     + forwardSign * spec.mass * GRAVITY * (spec.rollingResistance + offroad * 0.09)
@@ -267,7 +294,7 @@ export function stepCar(
     const wanted = (car.vf * Math.tan(steerPosition * steeringLimit(spec, speed))) / (spec.wheelbase * (1 + 0.0006 * speed * speed));
     // Tyres that are braking have less left for turning, so ask no more of them than that.
     const spare = 1 - guard * (1 - frontCircle);
-    const possible = (grip * (GRAVITY + downforce / spec.mass) * spare) / speed;
+    const possible = (grip * (GRAVITY + downforce / spec.mass) * spare * help) / speed;
     torque += (clamp(wanted, -possible, possible) - car.yawRate) * stability * spec.yawInertia;
   }
 
