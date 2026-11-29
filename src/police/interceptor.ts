@@ -1,16 +1,19 @@
 /**
  * A catalog sports car dressed as a police interceptor: black with white doors
- * and roof, and a light bar. It comes out shaped like the police models, so the
+ * and roof, a light bar and tinted windows. Up to six are on screen, so what the
+ * tint hides is not drawn and only the bodywork casts a shadow. It comes out shaped like the police models, so the
  * police renderer draws it the same way: `lamps_*` groups, `bar_red` and
  * `bar_blue` materials, and `hub_*` and `spin_*` wheel nodes.
  */
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { refine } from '../car/carMaterials';
 import { bodyAhead, type CarEntry } from '../car/catalog/types';
 import { WHEELS } from '../car/modelContract';
 
-const BLACK = new THREE.Color(0x05070a);
-const WHITE = new THREE.Color(0xe8ebe6);
+/** Linear colours, as the shader takes them. */
+const BLACK = '0.004, 0.005, 0.007';
+const WHITE = '0.78, 0.8, 0.77';
 /** White doors: this share of the wheelbase either side of the middle of the car, from this height up, metres. */
 const DOOR_SHARE = 0.3;
 const SILL = 0.3;
@@ -22,34 +25,65 @@ const GROUPED = /^(lamps_head|lamps_brake|screen|mirrors|overhead_cover)/;
 const groupOf = (object: THREE.Object3D): string =>
   [object, object.parent].find((o) => o && GROUPED.test(o.name))?.name.match(GROUPED)?.[1] ?? '';
 
-/** Height of the bodywork over the middle of the cabin, in `root`'s frame. */
-function roofHeight(meshes: readonly THREE.Mesh[]): number {
-  const point = new THREE.Vector3();
+/** What the body is drawn as: one mesh for each, however many the source model had. */
+type Part = 'paint' | 'trim' | 'tint' | 'lamps_head' | 'lamps_brake';
+
+const isWheel = (object: THREE.Object3D): boolean => {
+  for (let o: THREE.Object3D | null = object; o; o = o.parent) if (/^(hub|spin)_/.test(o.name)) return true;
+  return false;
+};
+
+/** A copy of a mesh's shape in the car's own frame, with plain attributes so that any two can be joined. */
+function flattened(mesh: THREE.Mesh): THREE.BufferGeometry {
+  const source = mesh.geometry;
+  const count = source.getAttribute('position').count;
+  const out = new THREE.BufferGeometry();
+  for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]] as const) {
+    const from = source.getAttribute(name);
+    const to = new Float32Array(count * size);
+    for (let i = 0; from && i < count; i++) {
+      for (let part = 0; part < size; part++) to[i * size + part] = from.getComponent(i, part);
+    }
+    out.setAttribute(name, new THREE.BufferAttribute(to, size));
+  }
+  const index = source.index ? Array.from(source.index.array) : Array.from({ length: count }, (_, i) => i);
+  out.setIndex(index);
+  return out.applyMatrix4(mesh.matrixWorld);
+}
+
+/** Height of the bodywork over the middle of the cabin. */
+function roofHeight(geometries: readonly THREE.BufferGeometry[]): number {
   let top = 0;
-  for (const mesh of meshes) {
-    const position = mesh.geometry.getAttribute('position');
+  for (const geometry of geometries) {
+    const position = geometry.getAttribute('position');
     for (let i = 0; i < position.count; i++) {
-      point.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
-      if (Math.abs(point.x) < 0.4 && Math.abs(point.z) < 0.5 && point.y > top) top = point.y;
+      const y = position.getY(i);
+      if (y > top && Math.abs(position.getX(i)) < 0.4 && Math.abs(position.getZ(i)) < 0.5) top = y;
     }
   }
   return top;
 }
 
-/** Colours each point of the bodywork black or white by where it is on the car. */
-function livery(mesh: THREE.Mesh, doors: number, roof: number): void {
-  const geometry = mesh.geometry.clone();
-  const position = geometry.getAttribute('position');
-  const colours = new Float32Array(position.count * 3);
-  const point = new THREE.Vector3();
-  for (let i = 0; i < position.count; i++) {
-    point.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
-    const door = Math.abs(point.z) < doors && point.y > SILL && Math.abs(point.x) > 0.6;
-    const top = point.y > roof - ROOF && Math.abs(point.z) < doors;
-    (door || top ? WHITE : BLACK).toArray(colours, i * 3);
-  }
-  geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3));
-  mesh.geometry = geometry;
+/** Paints black, with white doors and roof, pixel by pixel so the edges are clean. */
+function livery(material: THREE.MeshStandardMaterial, doors: number, roof: number): void {
+  material.map = null;
+  material.color.set(0xffffff);
+  const car = material.onBeforeCompile.bind(material);
+  material.onBeforeCompile = (shader, renderer) => {
+    car(shader, renderer);
+    shader.uniforms.uDoors = { value: doors };
+    shader.uniforms.uRoof = { value: roof - ROOF };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLivery;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLivery = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLivery;\nuniform float uDoors;\nuniform float uRoof;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        bool middle = abs(vLivery.z) < uDoors;
+        bool door = middle && vLivery.y > ${SILL.toFixed(2)} && abs(vLivery.x) > 0.6;
+        diffuseColor.rgb = door || (middle && vLivery.y > uRoof) ? vec3(${WHITE}) : vec3(${BLACK});`);
+  };
+  material.customProgramCacheKey = () => 'police-paint';
 }
 
 function lightBar(height: number): THREE.Group {
@@ -78,41 +112,58 @@ export function dressInterceptor(scene: THREE.Object3D, { spec, look }: CarEntry
 
   const sun = { value: 1 };
   const cache = new Map<THREE.Material, ReturnType<typeof refine>>();
-  const meshes: THREE.Mesh[] = [];
-  const paint: THREE.Mesh[] = [];
-  scene.traverse((object) => {
-    if (!(object instanceof THREE.Mesh)) return;
-    const source = object.material as THREE.MeshStandardMaterial;
-    const group = groupOf(object);
-    if (group === 'screen' || group === 'mirrors' || group === 'overhead_cover') {
-      object.material = new THREE.MeshBasicMaterial({ color: 0x0a0d10, side: THREE.DoubleSide });
-      object.visible = group !== 'overhead_cover';
-    } else if (group.startsWith('lamps')) {
-      // The renderer gives each car its own lamp material, glowing through this map.
-      object.material = new THREE.MeshStandardMaterial({
-        color: source.map ? 0xffffff : source.color, map: source.map, metalness: 0.6, roughness: 0.18, side: THREE.DoubleSide,
-      });
-    } else {
-      if (!cache.has(source)) cache.set(source, refine(source, look, 0xffffff, sun));
-      const { material, role, castShadow } = cache.get(source)!;
-      object.material = material;
-      object.visible = role !== 'hidden';
-      object.castShadow = castShadow;
-      object.receiveShadow = role !== 'glass';
-      if (role === 'glass') object.renderOrder = 3;
-      if (role === 'paint') paint.push(object);
-      if (role !== 'hidden') meshes.push(object);
-    }
-  });
+  const refined = (source: THREE.MeshStandardMaterial) => {
+    if (!cache.has(source)) cache.set(source, refine(source, look, 0xffffff, sun));
+    return cache.get(source)!;
+  };
+  // The police renderer swaps any material named for glass for its own, so these are not.
+  const tint = new THREE.MeshStandardMaterial({ color: 0x05080b, metalness: 0.6, roughness: 0.06, envMapIntensity: 1.5 });
+  tint.name = 'tint';
+  const trim = new THREE.MeshStandardMaterial({ color: 0x0b0d0f, metalness: 0.35, roughness: 0.5, side: THREE.DoubleSide });
+  trim.name = 'trim';
+  const parts = new Map<Part, { material: THREE.Material; shapes: THREE.BufferGeometry[] }>();
+  const gather = (part: Part, material: () => THREE.Material, mesh: THREE.Mesh): void => {
+    if (!parts.has(part)) parts.set(part, { material: material(), shapes: [] });
+    parts.get(part)!.shapes.push(flattened(mesh));
+  };
 
-  const roof = roofHeight(meshes);
-  for (const mesh of paint) {
-    livery(mesh, spec.wheelbase * DOOR_SHARE, roof);
-    const material = mesh.material as THREE.MeshStandardMaterial;
-    material.map = null;
-    material.vertexColors = true;
+  const meshes: THREE.Mesh[] = [];
+  scene.traverse((object) => { if (object instanceof THREE.Mesh) meshes.push(object); });
+  for (const mesh of meshes) {
+    const source = mesh.material as THREE.MeshStandardMaterial;
+    const group = groupOf(mesh);
+    const { material, role } = refined(source);
+    // The tint hides the cabin, and what it holds.
+    const hidden = group === 'screen' || group === 'overhead_cover' || (!group && (role === 'hidden' || role === 'cabin'));
+    if (isWheel(mesh) && !hidden) {
+      mesh.material = material;
+      mesh.castShadow = false;
+      continue;
+    }
+    mesh.removeFromParent();
+    if (hidden) continue;
+    if (group === 'lamps_head' || group === 'lamps_brake') {
+      // The renderer gives each car its own lamp material, glowing through this map.
+      gather(group, () => new THREE.MeshStandardMaterial({
+        color: source.map ? 0xffffff : source.color, map: source.map, metalness: 0.6, roughness: 0.18, side: THREE.DoubleSide,
+      }), mesh);
+    } else if (group === 'mirrors' || role === 'glass') gather('tint', () => tint, mesh);
+    else if (role === 'paint') gather('paint', () => material, mesh);
+    else gather('trim', () => trim, mesh);
   }
-  root.add(lightBar(roof - 0.01));
+
+  const roof = roofHeight([...parts.values()].flatMap((part) => part.shapes));
+  for (const [name, { material, shapes }] of parts) {
+    const geometry = mergeGeometries(shapes);
+    if (!geometry) throw new Error(`The ${spec.name} interceptor's ${name} could not be joined.`);
+    if (name === 'paint') livery(material as THREE.MeshStandardMaterial, spec.wheelbase * DOOR_SHARE, roof);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = name;
+    mesh.castShadow = name === 'paint';
+    mesh.receiveShadow = true;
+    root.add(mesh);
+  }
+  root.add(lightBar(roof - 0.025));
 
   // The renderer turns a wheel about its node's X axis, whatever the model's own nodes hold.
   for (const key of WHEELS) {

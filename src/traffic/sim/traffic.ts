@@ -1,8 +1,9 @@
 /** The population of the road: stepping, spawning, collisions and the self-drive limit. */
 import type { CarSpec } from '../../car/catalog/types';
+import { PIT_CLEAR, PIT_KNOCK } from '../../car/pit';
 import { speedOf, type CarState } from '../../car/physics';
 import { toRoadCoords, roadHeading } from '../../world/road';
-import { collide } from './collision';
+import { collide, pit } from './collision';
 import { drive, keepInside, separate } from './driver';
 import type { Touch } from './encounters';
 import {
@@ -14,6 +15,8 @@ import { halfLength, halfWidth, type Player, type TrafficLevel, type Vehicle } f
 const SPAWN_EVERY = 0.3;
 /** A jump this large in one step means the player was moved, not driven. */
 const TELEPORT = 25;
+/** Either side of a closed spot, vehicles nobody can see leave the road, metres. */
+export const CLOSED_REACH = 90;
 
 export interface Hit {
   readonly car: CarState;
@@ -23,6 +26,8 @@ export interface Hit {
   readonly id: number;
   /** Every vehicle touched in this step. */
   readonly contacts: readonly Touch[];
+  /** The vehicle PITted in this step, if one was. */
+  readonly pitted?: number;
 }
 
 export interface Traffic {
@@ -33,6 +38,8 @@ export interface Traffic {
    * keep clear, but never move them or touch them. Ids must not clash with traffic.
    */
   others: readonly Vehicle[];
+  /** A spot the police have closed, as a distance down the road, or null. */
+  closed: number | null;
   /** Advances one fixed step; returns the pushed player, a `spec` car, if anything touched. */
   step(player: CarState, dt: number, spec: CarSpec): Hit | null;
   /** Takes away whatever is around a car that has just been put on the road. */
@@ -74,6 +81,10 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
   let still = false;
   let others: readonly Vehicle[] = [];
   let body = SOME_CAR;
+  let clock = 0;
+  let closed: number | null = null;
+  /** When each vehicle was last PITted. */
+  const spunAt = new Map<number, number>();
 
   const clear = (player: Player): void => {
     vehicles = vehicles.filter((c) => c.s - player.s < -CLEAR_BEHIND || c.s - player.s > CLEAR_AHEAD);
@@ -88,6 +99,8 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
     get vehicles() { return vehicles; },
     get others() { return others; },
     set others(next) { others = next; },
+    get closed() { return closed; },
+    set closed(next) { closed = next; },
     get level() { return level; },
     set level(next) {
       if (next === level) return;
@@ -104,6 +117,7 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
     },
     step(car, dt, spec) {
       body = spec;
+      clock += dt;
       const player = playerOn(car, body);
       const speed = speedOf(car);
       const moved = last === null || Math.abs(player.s - last.s) > TELEPORT;
@@ -120,9 +134,20 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
       let impact = 0;
       const contacts: Touch[] = [];
       let hardest: Touch | null = null;
+      let pitted: number | undefined;
       for (let i = 0; i < cars.length; i++) {
         const other = cars[i]!;
         if (Math.abs(other.s + pushed.z) > halfLength(other) + 6) continue;
+        if (clock - (spunAt.get(other.id) ?? -Infinity) < PIT_CLEAR) continue;
+        const spun = pit(spec, pushed, other);
+        if (spun) {
+          pushed = spun.player;
+          cars = cars.map((c, j) => (j === i ? spun.vehicle : c));
+          spunAt.set(other.id, clock);
+          pitted = other.id;
+          impact = Math.max(impact, PIT_KNOCK);
+          continue;
+        }
         const contact = collide(spec, pushed, other);
         if (!contact) continue;
         const touch = { id: other.id, closing: contact.closing };
@@ -145,18 +170,20 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
         wait = SPAWN_EVERY;
         // Left far behind, a vehicle goes once nobody can be looking at it.
         cars = cars.filter((c) => {
+          if (closed !== null && Math.abs(c.s - closed) < CLOSED_REACH && hidden(c.s, c.u)) return false;
           const offset = c.s - player.s;
           if (offset >= DROP_AHEAD) return false;
           return offset > -DROP_BEHIND || (offset > -ALWAYS_HIDDEN * 1.5 && !hidden(c.s, c.u));
         });
         const fresh = replenish(cars, level, turn, player, random, nextId, hidden);
-        if (fresh) {
+        if (fresh && !(closed !== null && Math.abs(fresh.s - closed) < CLOSED_REACH)) {
           cars = [...cars, fresh];
           nextId++;
         }
         turn = turn > 0 ? -1 : 1;
       }
       vehicles = cars;
+      if (pitted !== undefined) return { car: pushed, impact, id: hardest?.id ?? pitted, contacts, pitted };
       return hardest ? { car: pushed, impact, id: hardest.id, contacts } : null;
     },
     clearAround(car) {

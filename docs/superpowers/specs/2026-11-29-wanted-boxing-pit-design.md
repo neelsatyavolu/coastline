@@ -44,7 +44,8 @@ reversing breaks out.
   both over 40 km/h, with some sideways closing, spins that car. The player keeps
   control.
 - Assist: when such a corner is close, a marker says "V: PIT". V steers into it
-  for up to 1.2 s; braking or steering away cancels.
+  for up to 2.4 s; braking or steering away cancels. While it steers, any touch
+  on that car's back half counts.
 - A PITted police car is out for about 4.5 s. Each PIT counts as one strike.
 - Not for parked roadblock cars, trucks, buses or the rival.
 

@@ -43,6 +43,9 @@ export type { PoliceSound } from './sound';
 /** The box shows once the police are this near and the player this slow, metres and m/s. */
 const BOX_SHOWN = { range: 15, speed: 15 };
 
+/** The road is kept clear while a unit is this near and the player this slow, metres and m/s. */
+const CLOSED = { range: 90, speed: 15 };
+
 /** Seconds the busted sheet shows before the car is back on the road. */
 export const BUSTED_TIME = 4.5;
 
@@ -90,6 +93,7 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
   let quarry: Player = { s: 0, u: 0, vs: 0, halfLength: 2.3, halfWidth: 1 };
   let sides: Sides = OPEN;
   let closing = false;
+  let closedAt: number | null = null;
   let before: readonly Unit[] = [];
   let steps = 0;
   let carry = 0;
@@ -254,6 +258,7 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
         const speed = speedOf(frame.car);
         closing = units !== null && units <= BOX_SHOWN.range && speed < BOX_SHOWN.speed
           && Object.values(sides).filter(Boolean).length >= 2;
+        closedAt = pursuit.level > 0 && units !== null && units <= CLOSED.range && speed < CLOSED.speed ? quarry.s : null;
         const step = stepPursuit(pursuit, heard, { nearest, speed, boxed: boxedIn(sides) }, frame.dt);
         pursuit = step.pursuit;
         react(step.events);
@@ -325,6 +330,7 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
       }
       return touched ? { car: out, impact } : null;
     },
+    closes: () => (pursuit.level > 0 ? closedAt : null),
     relocate() {
       const s = relocateTo;
       relocateTo = null;

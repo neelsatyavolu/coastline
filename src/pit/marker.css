@@ -1,0 +1,12 @@
+/* PIT assist: a tag pinned to the rear quarter the player is lined up on. */
+.pit-marker {
+  position: absolute; left: 0; top: 0; pointer-events: none; white-space: nowrap;
+  margin: -14px 0 0 -30px; width: 60px; height: 28px;
+  display: grid; place-items: center;
+  font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums;
+  background: rgb(7 19 24 / 82%); border: 1px solid var(--fog); border-radius: 4px; color: var(--fog);
+}
+.pit-marker[hidden] { display: none; }
+.pit-marker.going { background: var(--redline); border-color: var(--redline); }
+
+#hud.quiet .pit-marker, #hud.police-busted .pit-marker { visibility: hidden; }

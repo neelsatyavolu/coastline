@@ -7,7 +7,7 @@ import type * as THREE from 'three';
 import type { Audio } from '../audio/audio';
 import type { View } from '../camera/rig';
 import type { CarEntry, CarId, CarSpec } from '../car/catalog/types';
-import type { CarState } from '../car/physics';
+import type { CarState, Controls } from '../car/physics';
 import type { Damage } from '../car/damage/state';
 import type { Loader } from '../core/assets';
 import type { Quality } from '../render/quality';
@@ -69,6 +69,8 @@ export interface FrameContext {
   readonly damage: Damage;
   /** Every vehicle the features report on the road now, for whatever must drive round them. */
   vehicles(): readonly Vehicle[];
+  /** Where a feature has closed the road, as a distance down it, or null. */
+  closedAt(): number | null;
 }
 
 export interface ChunkContent {
@@ -115,6 +117,10 @@ export interface Feature {
   interact?(): void;
   /** The player pressed T while driving: jump to a friend. */
   warp?(): void;
+  /** The player pressed V while driving: PIT the car lined up. */
+  pit?(): void;
+  /** The pedals and wheel to use for this physics step, given the player's; never called while the car drives itself. */
+  steer?(car: CarState, controls: Controls, spec: CarSpec, dt: number): Controls;
   /** Once, the speed of a hit that should shake the camera, else 0. */
   jolt?(): number;
   /**
@@ -126,6 +132,8 @@ export interface Feature {
   shows?(damage: Damage): Damage;
   /** True once when the car should be made whole again. */
   mends?(): boolean;
+  /** Where this feature wants the road around it kept clear of traffic, or null. */
+  closes?(): number | null;
   /** Other vehicles on the road, as drawn this frame, for features that must steer round them. */
   vehicles?(): readonly Vehicle[];
   /** Height above the road a camera at this world point needs to stay out of things. */

@@ -2,6 +2,7 @@
 import { clamp } from '../core/math';
 import type { CarState } from '../car/physics';
 import type { CarSpec } from '../car/catalog/types';
+import { SPUN, pitContact, pitOutcome, type PitTarget } from '../car/pit';
 import { overlap, playerBox } from '../traffic/sim/collision';
 import { roadHeading } from '../world/road';
 import { UNIT_SIZE, keepInside, unitBox, worldHeading, type Unit } from './driver';
@@ -16,6 +17,26 @@ export interface Bump {
   readonly unit: Unit;
   /** Closing speed along the contact normal, m/s. */
   readonly closing: number;
+}
+
+const asTarget = (unit: Unit): PitTarget => {
+  const heading = worldHeading(unit);
+  return { ...unitBox(unit), id: unit.id, vx: Math.sin(heading) * unit.v, vz: -Math.cos(heading) * unit.v };
+};
+
+/** A PIT on this unit, if that is what this touch is: it spins out and the player drives on. */
+export function pit(own: CarSpec, player: CarState, unit: Unit): Bump | null {
+  // A parked car has its handbrake on.
+  if (unit.role === 'parked' || unit.stun > 0) return null;
+  const target = asTarget(unit);
+  const hit = overlap(playerBox(own, player), target);
+  const side = hit && pitContact(own, player, target, hit);
+  if (!hit || !side) return null;
+  return {
+    closing: SPUN.push,
+    car: pitOutcome(player, target, side, hit),
+    unit: { ...unit, v: unit.v * SPUN.kept, side: -side * SPUN.push, spin: side * SPUN.yawRate, stun: SPUN.police, nudge: Math.min(0, unit.nudge) },
+  };
 }
 
 export function bump(own: CarSpec, player: CarState, unit: Unit): Bump | null {

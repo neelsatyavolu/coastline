@@ -13,6 +13,7 @@ import { createSpeedTrapFeature } from '../challenges/trapFeature';
 import { createRaceFeature } from '../challenges/raceFeature';
 import { createPoliceFeature } from '../police/feature';
 import { createPeopleFeature } from '../police/peopleFeature';
+import { createPitFeature } from '../pit/feature';
 import { createFriendsFeature } from '../net/feature';
 import type { FeatureFactory } from './feature';
 
@@ -33,6 +34,8 @@ export const FEATURES: readonly FeatureFactory[] = [
   createRaceFeature,
   // After traffic and the rival: it steers round the vehicles they report.
   createPoliceFeature,
+  // After traffic and police: it lines up on the vehicles they report.
+  createPitFeature,
   // After police: people leap clear of police cars too.
   createPeopleFeature,
   createScoringFeature,
@@ -40,7 +43,7 @@ export const FEATURES: readonly FeatureFactory[] = [
 
 /** What each browser would simulate for itself, so friends would see different cars. */
 const ALONE_ONLY: readonly FeatureFactory[] = [
-  createTrafficFeature, createSpeedTrapFeature, createRaceFeature, createPoliceFeature,
+  createTrafficFeature, createSpeedTrapFeature, createRaceFeature, createPoliceFeature, createPitFeature,
 ];
 
 /** The features for this visit: all of them alone, or the scenery and friends in a shared drive. */

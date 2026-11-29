@@ -28,7 +28,7 @@
 
 /* Boxed in: your car seen from above, a bar lighting on each side that is shut. */
 .boxed {
-  position: absolute; left: 50%; bottom: calc(var(--edge) + 150px); transform: translateX(-50%);
+  position: absolute; left: 50%; bottom: var(--edge); transform: translateX(-50%);
   display: flex; align-items: center; gap: 12px; pointer-events: none; white-space: nowrap;
   font-size: 20px; font-weight: 500; font-variant-numeric: tabular-nums; text-shadow: 0 1px 6px rgb(7 19 24 / 80%);
 }
@@ -71,6 +71,9 @@ body:has(#pause:not([hidden])) .busted { visibility: hidden; }
 @media (max-width: 720px) {
   .wanted { top: auto; bottom: calc(var(--edge) + 164px); }
   .wanted-line { font-size: 18px; }
+  /* The dials take the bottom corners: the box sits above them and the wanted level. */
+  .boxed { bottom: calc(var(--edge) + 252px); }
+  .boxed p { font-size: 18px; }
   /* The column is the whole width here, so the shade is too (as for the pause sheet). */
   .busted { background: rgb(7 19 24 / 78%); }
 }

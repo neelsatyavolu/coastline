@@ -4,6 +4,7 @@
  * with the physics, and contact with the player's car.
  */
 import type { CarSpec } from '../car/catalog/types';
+import { PIT_CLEAR, PIT_KNOCK } from '../car/pit';
 import type { CarState } from '../car/physics';
 import { createContactLog, HARD_HIT, type EventBus } from '../game/events';
 import { playerOn } from '../traffic/sim/traffic';
@@ -11,7 +12,7 @@ import type { Player, Vehicle } from '../traffic/sim/state';
 import { landLimit } from '../car/barriers';
 import { barrierSea, openLanes, laneCentre } from '../world/lanes';
 import { lateralX } from '../world/road';
-import { bump } from './contact';
+import { bump, pit } from './contact';
 import { chaseStep, createUnit, type Unit } from './driver';
 import { assignPlaces } from './places';
 import type { Pursuit } from './pursuit';
@@ -93,6 +94,8 @@ export function createSquad(events: EventBus): Squad {
   let reinforce = 0;
   let share = 0;
   const contacts = createContactLog(HARD_HIT.police);
+  /** When each unit was last PITted. */
+  const pitted = new Map<number, number>();
 
   return {
     get units() { return units; },
@@ -114,6 +117,19 @@ export function createSquad(events: EventBus): Squad {
       for (let i = 0; i < moved.length; i++) {
         const unit = moved[i]!;
         if (Math.abs(unit.s + pushed.z) > 9) continue;
+        if (clock - (pitted.get(unit.id) ?? -Infinity) < PIT_CLEAR) continue;
+        const spun = pit(spec, pushed, unit);
+        if (spun) {
+          touched = true;
+          pushed = spun.car;
+          moved = moved.map((u, j) => (j === i ? spun.unit : u));
+          pitted.set(unit.id, clock);
+          // The touch is the PIT, not also a crash.
+          contacts.touch(unit.id, spun.closing, clock);
+          events.emit({ type: 'pit', target: 'police', id: unit.id });
+          impact = Math.max(impact, PIT_KNOCK);
+          continue;
+        }
         const contact = bump(spec, pushed, unit);
         if (!contact) continue;
         touched = true;
@@ -175,6 +191,7 @@ export function createSquad(events: EventBus): Squad {
     clear() {
       units = [];
       contacts.clear();
+      pitted.clear();
     },
   };
 }

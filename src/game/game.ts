@@ -98,6 +98,7 @@ export function createGame(
     return high;
   };
   const vehicles = () => stage.features.flatMap((feature) => feature.vehicles?.() ?? []);
+  const closedAt = () => stage.features.map((feature) => feature.closes?.() ?? null).find((s) => s !== null) ?? null;
   /** Height of the ground or sea under a point as drawn, for the photo camera. */
   const groundUnder = (x: number, z: number): number => {
     const { s, u } = toRoadCoords(x, z - originS);
@@ -290,6 +291,8 @@ export function createGame(
       for (const feature of stage.features) feature.interact?.();
     } else if (action === 'warp') {
       for (const feature of stage.features) feature.warp?.();
+    } else if (action === 'pit') {
+      for (const feature of stage.features) feature.pit?.();
     } else if (action === 'fullscreen') {
       const request = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
       request.catch((error) => console.warn('Full screen is unavailable here.', error));
@@ -385,7 +388,7 @@ export function createGame(
       feature.update?.({
         time, dt: step, carS: s, originS, camera: rig.camera, mirror: rear, car, speed, view: rig.view,
         quality: preferences.quality, traffic: preferences.traffic, audio, renderHeight, happened, selfDriving,
-        carId: spec.id, units: preferences.units, damage: marks(), vehicles,
+        carId: spec.id, units: preferences.units, damage: marks(), vehicles, closedAt,
       });
     }
     for (const feature of stage.features) {

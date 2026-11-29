@@ -128,7 +128,8 @@ export function createSimulation(
         const probe = lane ? across(current, lane.ahead) : current;
         const input = auto
           ? autopilot(settings.spec, current, Math.min(31, ...features.map((f) => f.autopilotLimit?.(probe) ?? 31)), lane?.now)
-          : { ...controls, shiftUp: queuedUp, shiftDown: queuedDown };
+          : features.reduce((now, f) => f.steer?.(current, now, settings.spec, STEP) ?? now,
+            { ...controls, shiftUp: queuedUp, shiftDown: queuedDown });
         queuedUp = queuedDown = false;
         const result = stepCar(current, input, auto ? { ...settings, assist: 'full', transmission: 'auto' } : settings, STEP);
         current = result.car;

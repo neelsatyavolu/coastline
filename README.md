@@ -76,6 +76,7 @@ drive itself.
 | C, or 1 to 7 | Camera: chase, wide chase, cockpit, bonnet, front splitter, wheel, cinematic |
 | R | Put the car back on the road, and repair it unless the police are after you |
 | Enter | Race a rival you have stopped beside |
+| V | PIT assist: spin the car you are lined up on |
 | P | Let the car drive itself (steer or use a pedal to take over) |
 | M | Mute |
 | H | Hide the dials |
@@ -104,12 +105,29 @@ scratch the car but never change how it drives. To keep the car whole, press Esc
 and set Damage to Off.
 
 **Police.** Hit other cars hard, or drive at people on foot (they always jump
-clear), three times within a minute and a chase starts. Two more such hits, or
-one hard hit on a police car, raise the level, up to 5: one pursuit car per
-level, roadblocks from level 3, spike strips from 4 and a helicopter at 5. Stay
-350 m clear for 16 to 32 seconds, depending on the level, to escape. Stop with
-police alongside for 3 seconds and you are busted. Crashes while the car drives
-itself do not count.
+clear), three times within a minute and a chase starts. Two more such hits, one
+hard hit on a police car, or a minute on the run raises the level, up to 5. Stay
+350 m clear for 16 to 32 seconds, depending on the level, to escape. Crashes
+while the car drives itself do not count.
+
+| Level | Police cars | How many | Top speed | Also |
+|---|---|---|---|---|
+| 1 | Cruisers | 3 | 200 km/h | |
+| 2 | Cruisers and SUVs | 4 | 240 km/h | they nudge you |
+| 3 | Lotus Emira interceptors | 4 | 290 km/h | roadblocks |
+| 4 | McLaren 765LT interceptors | 5 | 330 km/h | spike strips |
+| 5 | Koenigsegg Jesko interceptors | 6 | 450 km/h | helicopter |
+
+To bust you the police have to box you in: shut the way ahead, behind and on both
+sides (a barrier counts as a side) and hold you under 4 m/s for 3 seconds. A
+marker shows which sides are shut. Ram or reverse out. While they close in,
+traffic you cannot see is cleared from that stretch.
+
+**PIT.** Put a front corner into the rear quarter of a car going your way, both
+above 40 km/h, and it spins. When you are lined up, a marker says `V: PIT`; press
+V and the car steers in for you (brake or steer away to cancel). Each PIT counts
+as one hit towards your wanted level. Trucks, buses, parked roadblock cars and
+the race rival cannot be spun. There is no gamepad button for the assist.
 
 The garage, on the start screen and in the pause sheet, chooses the car and its
 paint (with each car's power, weight, top speed, 0-100 km/h time and model

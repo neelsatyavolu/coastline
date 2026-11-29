@@ -2,6 +2,7 @@
 import { clamp } from '../../core/math';
 import type { CarState } from '../../car/physics';
 import { bodyAhead, type CarSpec } from '../../car/catalog/types';
+import { SPUN, pitContact, pitOutcome, type PitTarget } from '../../car/pit';
 import { roadHeading } from '../../world/road';
 import { specOf } from '../specs';
 import { headingOf, worldX, type Vehicle } from './state';
@@ -115,6 +116,32 @@ export const vehicleBox = (car: Vehicle): Box => {
   const spec = specOf(car.kind);
   return { x: worldX(car), z: -car.s, heading: headingOf(car), halfLength: spec.length / 2, halfWidth: spec.width / 2 };
 };
+
+/** Heavier than this, a vehicle will not be spun, kg. */
+export const PIT_MASS = 3000;
+
+/** A PIT on this vehicle, if that is what this touch is: it spins out and the player drives on. */
+export function pit(own: CarSpec, player: CarState, vehicle: Vehicle): Contact | null {
+  if (vehicle.stun > 0 || specOf(vehicle.kind).mass > PIT_MASS) return null;
+  const box = vehicleBox(vehicle);
+  const road = roadHeading(vehicle.s);
+  const along = vehicle.v * vehicle.dir;
+  const target: PitTarget = {
+    ...box, id: vehicle.id,
+    vx: Math.sin(road) * along + Math.cos(road) * vehicle.vu, vz: -Math.cos(road) * along + Math.sin(road) * vehicle.vu,
+  };
+  const hit = overlap(playerBox(own, player), target);
+  const side = hit && pitContact(own, player, target, hit);
+  if (!hit || !side) return null;
+  return {
+    closing: SPUN.push,
+    player: pitOutcome(player, target, side, hit),
+    vehicle: {
+      ...vehicle, v: vehicle.v * SPUN.kept, vu: -side * vehicle.dir * SPUN.push,
+      yawRate: side * SPUN.yawRate, stun: SPUN.traffic,
+    },
+  };
+}
 
 /** Pushes both apart and exchanges momentum, or returns null if not touching. */
 export function collide(own: CarSpec, player: CarState, vehicle: Vehicle): Contact | null {
