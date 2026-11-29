@@ -23,7 +23,9 @@ const FIRST_DIVIDER = 3.65;
 export interface MapMarker {
   readonly s: number;
   readonly u: number;
-  readonly kind: 'traffic' | 'police' | 'rival';
+  readonly kind: 'traffic' | 'police' | 'rival' | 'friend';
+  /** A friend's own colour. */
+  readonly colour?: string;
   /** The way it is driving: 1 towards increasing distance. */
   readonly dir?: 1 | -1;
 }
@@ -53,6 +55,7 @@ export interface MapMark {
   readonly kind: MapMarker['kind'];
   /** Driving against the player. */
   readonly oncoming: boolean;
+  readonly colour?: string;
 }
 
 export interface StripLayout {
@@ -86,7 +89,7 @@ export function stripLayout(
   const marks = markers.flatMap((marker): MapMark[] => {
     const ahead = (marker.s - player.s) * way;
     if (!(ahead >= -MAP_BEHIND && ahead <= MAP_AHEAD) || !Number.isFinite(marker.u)) return [];
-    return [{ x: x(marker.u * way), y: y(ahead), kind: marker.kind, oncoming: (marker.dir ?? way) !== way }];
+    return [{ x: x(marker.u * way), y: y(ahead), kind: marker.kind, oncoming: (marker.dir ?? way) !== way, ...(marker.colour && { colour: marker.colour }) }];
   }).sort((a, b) => Number(a.kind === 'police') - Number(b.kind === 'police'));
 
   return { rows, marks, player: { x: x(player.u * way), y: y(0) } };
@@ -154,8 +157,8 @@ export function createMinimap(parent: HTMLElement): Minimap {
       const singled = mark.kind !== 'traffic';
       const [w, h] = singled ? [7, 10] : [5, 8];
       pen.globalAlpha = !singled && mark.oncoming ? 0.75 : 1;
-      pen.fillStyle = mark.kind === 'police' ? colour.police
-        : mark.kind === 'rival' ? colour.line : mark.oncoming ? colour.haze : colour.fog;
+      pen.fillStyle = mark.colour ?? (mark.kind === 'police' ? colour.police
+        : mark.kind === 'rival' ? colour.line : mark.oncoming ? colour.haze : colour.fog);
       pen.fillRect(mark.x - w / 2, mark.y - h / 2, w, h);
       if (!singled) continue;
       pen.lineWidth = 1;

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { allow, freeSlot, newBudget, parseClient, parseServer, SEATS, validRoom, type Pose } from '../src/net/protocol';
 
 const pose: Pose = {
-  x: 2, z: -40, heading: 0.1, vf: 30, vr: 0, yawRate: 0, steer: 0, brake: 0, spin: 0, gear: 3, rpm: 5000, solid: true,
+  x: 2, z: -40, heading: 0.1, vf: 30, vr: 0, yawRate: 0, steer: 0, brake: 0, spin: 0, gear: 3, rpm: 5000, solid: true, driven: true,
 };
 
 describe('multiplayer messages', () => {

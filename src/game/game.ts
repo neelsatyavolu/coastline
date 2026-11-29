@@ -285,6 +285,8 @@ export function createGame(
       hud.visible = !hud.visible;
     } else if (action === 'race') {
       for (const feature of stage.features) feature.interact?.();
+    } else if (action === 'warp') {
+      for (const feature of stage.features) feature.warp?.();
     } else if (action === 'fullscreen') {
       const request = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
       request.catch((error) => console.warn('Full screen is unavailable here.', error));
@@ -381,6 +383,12 @@ export function createGame(
         quality: preferences.quality, traffic: preferences.traffic, audio, renderHeight, happened, selfDriving,
         carId: spec.id, units: preferences.units, vehicles,
       });
+    }
+    for (const feature of stage.features) {
+      const speed = feature.jolt?.() ?? 0;
+      if (speed <= 0) continue;
+      rig.impact(speed);
+      hud.jolt(speed);
     }
     // A feature may put the car back on the road (the police, after being busted).
     for (const feature of stage.features) {

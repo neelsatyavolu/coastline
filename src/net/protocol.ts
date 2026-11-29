@@ -27,6 +27,8 @@ export interface Pose {
   readonly rpm: number;
   /** False on the title screen, paused or self-driving: others pass through it. */
   readonly solid: boolean;
+  /** Has taken to the road: a car still on its title screen is not shown. */
+  readonly driven: boolean;
 }
 
 export interface Hello { readonly t: 'hello'; readonly car: string; readonly paint: number }
@@ -68,14 +70,14 @@ const LIMITS = {
 } as const;
 
 const poseOf = (value: unknown): Pose | null => {
-  if (!isData(value) || typeof value.solid !== 'boolean') return null;
+  if (!isData(value) || typeof value.solid !== 'boolean' || typeof value.driven !== 'boolean') return null;
   const out: Record<string, number> = {};
   for (const [name, [min, max]] of Object.entries(LIMITS)) {
     const field = value[name];
     if (!within(field, min, max)) return null;
     out[name] = field;
   }
-  return { ...(out as unknown as Omit<Pose, 'solid'>), solid: value.solid };
+  return { ...(out as unknown as Omit<Pose, 'solid' | 'driven'>), solid: value.solid, driven: value.driven };
 };
 
 const messageOf = (data: Data): ClientMessage | null => {

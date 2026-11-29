@@ -5,6 +5,8 @@ import { createGame, type Game } from './game/game';
 import { loadProgress, saveProgress } from './game/progress';
 import { createStage } from './game/scene';
 import { initialChoice, withChoice } from './garage/choice';
+import { setUpInvites } from './net/panel';
+import { roomFromQuery } from './net/room';
 import { PROFILES } from './render/quality';
 import { element } from './ui/hud';
 import { createMenu } from './ui/menu';
@@ -29,12 +31,20 @@ async function boot(): Promise<void> {
   const params = new URLSearchParams(location.search);
   const startMuted = params.has('mute');
   const allowMutedFetch = import.meta.env.DEV && params.has('samples');
+  // `?room=` is a drive shared with friends.
+  const room = roomFromQuery(location.search);
+  let conditions = preferences.conditions;
   let game: Game | null = null;
+  // Before the menu is made: its summary reads whether this is a shared drive.
+  setUpInvites(room, () => conditions);
   const menu = createMenu(preferences, choice, {
     start: (watch) => game?.menu.start(watch),
     resume: () => game?.menu.resume(),
     pause: () => game?.menu.pause(),
-    change: (next) => game?.menu.change(next),
+    change: (next) => {
+      conditions = next.conditions;
+      game?.menu.change(next);
+    },
     choose: (next) => game?.menu.choose(next),
     ui: (cue) => game?.menu.ui(cue),
   });
@@ -63,7 +73,7 @@ async function boot(): Promise<void> {
     const entry = carById(choice.car);
     const stage = await createStage(
       renderer, () => farAhead, (f) => menu.progress(f * 0.6, 'Loading the coast'),
-      entry, entry.look.paints[choice.paint]!.colour,
+      entry, entry.look.paints[choice.paint]!.colour, room,
     );
     // The chosen car would not load and the GT3 came instead: show and keep that.
     const onRoad = stage.entry.spec.id === choice.car ? choice : { car: stage.entry.spec.id, paint: 0 };

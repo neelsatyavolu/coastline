@@ -150,6 +150,8 @@ body:has(#pause:not([hidden])) :is(#hud, .rear-mirror) { visibility: hidden; }
 .garage.busy .figures { opacity: 0.6; }
 [aria-disabled='true'] { opacity: 0.55; cursor: progress; }
 .go { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 32px; }
+/* The quieter ways to start, stacked beside the Drive sign. */
+.go-more { display: grid; justify-items: start; }
 .short-keys { color: var(--haze); font-size: 16px; font-weight: 500; line-height: 1.9; }
 .short-keys kbd { color: var(--fog); }
 .help { width: 100%; }
@@ -185,6 +187,27 @@ body:has(#pause:not([hidden])) :is(#hud, .rear-mirror) { visibility: hidden; }
 .garage-link-title { font-size: 22px; font-weight: 600; }
 .garage-link-summary { color: var(--haze); font-size: 16px; font-weight: 500; }
 #pause-garage .go { margin-top: 8px; }
+
+/* A drive shared with friends: the sky is the link creator's, and there is no traffic. */
+body:not(.in-room) .room-only { display: none !important; }
+body.in-room :is(.alone-only, fieldset[data-setting='conditions'], fieldset[data-setting='traffic']) { display: none; }
+.invite { display: grid; gap: 8px; width: 100%; }
+.invite-row { display: flex; gap: 8px; }
+.invite-link {
+  flex: 1; min-width: 0; padding: 4px 12px; background: rgb(7 19 24 / 55%);
+  border: 2px solid rgb(241 244 240 / 28%); border-radius: 6px; font-size: 16px; font-weight: 500; color: var(--haze);
+}
+.invite-copy {
+  flex: none; padding: 4px 16px; cursor: pointer; font-weight: 600;
+  background: var(--sign); border: 2px solid var(--fog); border-radius: 6px;
+}
+.invite p { color: var(--haze); font-size: 15px; font-weight: 500; }
+.invite a { margin-left: 8px; }
+/* Under the Menu button and the camera's name, clear of the middle of the road. */
+.friends-line {
+  position: absolute; top: calc(var(--edge) + 84px); right: var(--edge); max-width: min(240px, 40vw);
+  text-align: right; font-size: 15px; font-weight: 500;
+}
 
 /* Dials */
 #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 10px rgb(7 19 24 / 75%), 0 0 2px rgb(7 19 24 / 60%); }

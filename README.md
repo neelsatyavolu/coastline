@@ -20,6 +20,21 @@ npm install
 npm run dev          # http://localhost:5273
 ```
 
+## Play with friends
+
+**Play with friends** on the start screen makes a link and copies it. Up to four
+players share one road, each in their own car, and the cars are solid. `T` jumps
+to a friend. A shared drive has no traffic, police, races or speed traps, because
+each browser would simulate its own.
+
+The relay is a Durable Object (`worker/index.ts`). To try it locally, run it
+beside the dev server, then check it from a third terminal:
+
+```sh
+npm run relay                      # port 8787; `npm run dev` forwards /room to it
+node scripts/dev/room-check.mjs    # relay checks
+```
+
 Production build:
 
 ```sh
@@ -27,8 +42,8 @@ npm run build        # type check, then bundle into dist/
 npm run preview      # http://localhost:5274
 ```
 
-Deploy to <https://coastline.n3el.dev> (Cloudflare static assets, needs a
-`wrangler login`). It uploads whatever is in the working folder:
+Deploy to <https://coastline.n3el.dev> (Cloudflare static assets and the relay
+Worker, needs a `wrangler login`). It uploads whatever is in the working folder:
 
 ```sh
 npm run deploy

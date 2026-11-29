@@ -43,12 +43,16 @@ const moving = <T extends Moving>(car: T, vx: number, vz: number, yawRate: numbe
   return { ...car, vf: vx * sin - vz * cos, vr: vx * cos + vz * sin, yawRate: clamp(yawRate, -MAX_YAW, MAX_YAW) };
 };
 
+/** Metres moved per m/s of a reported hit, so the struck side can be told. */
+const NUDGE = 0.001;
+
 /** Applies a hit the other player saw. */
 export function shove<T extends Moving>(car: T, { dvx, dvz, dyaw }: Push): T {
   const size = Math.hypot(dvx, dvz);
   const scale = size > MAX_SHOVE ? MAX_SHOVE / size : 1;
   const [vx, vz] = velocity(car);
-  return moving(car, vx + dvx * scale, vz + dvz * scale, car.yawRate + dyaw);
+  const struck = moving(car, vx + dvx * scale, vz + dvz * scale, car.yawRate + dyaw);
+  return { ...struck, x: car.x + dvx * scale * NUDGE, z: car.z + dvz * scale * NUDGE };
 }
 
 /** Pushes the two apart and exchanges momentum, or returns null if not touching. */

@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 const base = process.argv[2] ?? 'ws://127.0.0.1:8787';
 const room = `check${Date.now().toString(36)}`.slice(0, 16);
 
-const join = (origin = 'http://localhost:5273') => new Promise((resolve, reject) => {
-  const socket = new WebSocket(`${base}/room/${room}`, { headers: { Origin: origin } });
+const join = (origin = 'http://localhost:5273', id = '') => new Promise((resolve, reject) => {
+  const socket = new WebSocket(`${base}/room/${room}${id && `?player=${id}`}`, { headers: { Origin: origin } });
   const inbox = [];
   const waiting = [];
   const player = {
@@ -27,7 +27,7 @@ const join = (origin = 'http://localhost:5273') => new Promise((resolve, reject)
   socket.addEventListener('error', () => reject(new Error('Could not connect')));
 });
 
-const pose = { x: 1, z: 2, heading: 0, vf: 3, vr: 0, yawRate: 0, steer: 0, brake: 0, spin: 0, gear: 1, rpm: 900, solid: true };
+const pose = { x: 1, z: 2, heading: 0, vf: 3, vr: 0, yawRate: 0, steer: 0, brake: 0, spin: 0, gear: 1, rpm: 900, solid: true, driven: true };
 
 const a = await join();
 assert.deepEqual(await a.next(), { t: 'welcome', you: 1, peers: [] });
@@ -64,6 +64,19 @@ d.socket.close(1000);
 assert.deepEqual(await a.next(), { t: 'leave', from: 4 });
 
 await assert.rejects(join('https://elsewhere.example'), 'another site is refused');
+
+// A page that reconnects takes its own seat back, and the others hear one leave.
+const first = await join(undefined, 'samepage');
+await first.next();
+for (const p of [a, b, c]) await p.next();
+const again = await join(undefined, 'samepage');
+assert.equal((await again.next()).you, 4, 'the old seat is freed for the same page');
+assert.deepEqual(await a.next(), { t: 'leave', from: 4 });
+assert.deepEqual(await a.next(), { t: 'join', from: 4 });
+await first.closed;
+again.say({ t: 'pose', pose, rtt: 0 });
+assert.equal((await a.next()).t, 'pose', 'the old socket closing says nothing more');
+again.socket.close(1000);
 
 for (const p of [a, b, c]) p.socket.close(1000);
 console.log('Relay checks passed.');

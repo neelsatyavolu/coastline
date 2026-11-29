@@ -13,6 +13,7 @@ import { createSpeedTrapFeature } from '../challenges/trapFeature';
 import { createRaceFeature } from '../challenges/raceFeature';
 import { createPoliceFeature } from '../police/feature';
 import { createPeopleFeature } from '../police/peopleFeature';
+import { createFriendsFeature } from '../net/feature';
 import type { FeatureFactory } from './feature';
 
 export const FEATURES: readonly FeatureFactory[] = [
@@ -36,3 +37,13 @@ export const FEATURES: readonly FeatureFactory[] = [
   createPeopleFeature,
   createScoringFeature,
 ];
+
+/** What each browser would simulate for itself, so friends would see different cars. */
+const ALONE_ONLY: readonly FeatureFactory[] = [
+  createTrafficFeature, createSpeedTrapFeature, createRaceFeature, createPoliceFeature,
+];
+
+/** The features for this visit: all of them alone, or the scenery and friends in a shared drive. */
+export const featuresFor = (room: string | null): readonly FeatureFactory[] => (room === null
+  ? FEATURES
+  : [...FEATURES.filter((f) => !ALONE_ONLY.includes(f)), createFriendsFeature(room)]);

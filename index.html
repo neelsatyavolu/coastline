@@ -35,12 +35,19 @@
     <main id="start" class="sheet">
       <div class="column">
         <h1>Coastline</h1>
-        <p class="lede">An endless drive down the Pacific coast. Choose the car, the hour and the weather.</p>
+        <p class="lede" id="lede">An endless drive down the Pacific coast. Choose the car, the hour and the weather.</p>
         <div id="loading">
           <div class="road-bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><i id="progress"></i></div>
           <p id="loading-text">Loading the coast</p>
         </div>
         <div id="ready" hidden>
+          <div class="invite room-only" hidden>
+            <div class="invite-row">
+              <input class="invite-link" type="text" readonly aria-label="Link for friends" />
+              <button class="invite-copy" type="button">Copy link</button>
+            </div>
+            <p><span class="invite-note" role="status">Send this link to up to three friends.</span> <a href="./">Leave the drive</a></p>
+          </div>
           <div class="garage-slot" id="start-garage">
             <form id="garage" class="garage" aria-label="Garage">
               <fieldset class="car-pick">
@@ -86,7 +93,10 @@
           </div>
           <div class="go">
             <button id="drive" class="sign" type="button">Drive</button>
-            <button id="watch" class="plain" type="button">Watch it drive itself</button>
+            <div class="go-more alone-only">
+              <button id="watch" class="plain" type="button">Watch it drive itself</button>
+              <button id="friends" class="plain" type="button">Play with friends</button>
+            </div>
           </div>
           <p class="touch-note">Driving needs a keyboard or a gamepad. On this device you can watch.</p>
           <p class="short-keys"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or the arrows drive, <kbd>Space</kbd> drifts, <kbd>C</kbd> changes camera, <kbd>Esc</kbd> pulls over.</p>
@@ -101,7 +111,8 @@
               <div><dt><kbd>R</kbd></dt><dd>Back on road, repair</dd></div>
               <div><dt><kbd>O</kbd></dt><dd>Photo mode</dd></div>
               <div><dt><kbd>Esc</kbd></dt><dd>Pull over: settings, radio and the garage</dd></div>
-              <div><dt><kbd>Enter</kbd></dt><dd>Race a rival you stop beside</dd></div>
+              <div class="alone-only"><dt><kbd>Enter</kbd></dt><dd>Race a rival you stop beside</dd></div>
+              <div class="room-only"><dt><kbd>T</kbd></dt><dd>Jump to a friend</dd></div>
               <div><dt>Mouse drag, wheel</dt><dd>Look around, zoom</dd></div>
             </dl>
             <p class="help-note"><strong>Sharp bends.</strong> A yellow plate at the top left names the bend, its safe speed and how far off it is. It turns red when you can no longer brake in time.</p>
@@ -118,6 +129,13 @@
       <div class="column" id="pause-main">
         <h2 id="pause-title">Pulled over</h2>
         <button id="resume" class="sign" type="button">Keep driving</button>
+        <div class="invite room-only" hidden>
+          <div class="invite-row">
+            <input class="invite-link" type="text" readonly aria-label="Link for friends" />
+            <button class="invite-copy" type="button">Copy link</button>
+          </div>
+          <p><span class="invite-note" role="status">Send this link to up to three friends.</span> <a href="./">Leave the drive</a></p>
+        </div>
         <button id="open-garage" class="garage-link" type="button">
           <span class="garage-link-title">Garage</span>
           <span id="garage-summary" class="garage-link-summary"></span>
@@ -160,7 +178,8 @@
           <div><dt><kbd>M</kbd></dt><dd>Mute</dd></div>
           <div><dt><kbd>H</kbd></dt><dd>Hide the dials</dd></div>
           <div><dt><kbd>F</kbd></dt><dd>Full screen</dd></div>
-          <div><dt><kbd>Enter</kbd></dt><dd>Start a race</dd></div>
+          <div class="alone-only"><dt><kbd>Enter</kbd></dt><dd>Start a race</dd></div>
+          <div class="room-only"><dt><kbd>T</kbd></dt><dd>Jump to a friend</dd></div>
         </dl>
         <p class="pad-note">A yellow plate at the top left warns of a sharp bend and turns red when it is too late to brake. The strip at the bottom left is the road ahead.</p>
         <p class="pad-note">Gamepad: left stick and triggers drive, A handbrake, bumpers shift, Y camera, X reset, B race, Start menu. In menus the d-pad moves, A chooses, B goes back.</p>

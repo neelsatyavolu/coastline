@@ -110,6 +110,10 @@ export interface Feature {
   takeOver?(): void;
   /** The player pressed Enter while driving. */
   interact?(): void;
+  /** The player pressed T while driving: jump to a friend. */
+  warp?(): void;
+  /** Once, the speed of a hit that should shake the camera, else 0. */
+  jolt?(): number;
   /** Other vehicles on the road, as drawn this frame, for features that must steer round them. */
   vehicles?(): readonly Vehicle[];
   /** Height above the road a camera at this world point needs to stay out of things. */

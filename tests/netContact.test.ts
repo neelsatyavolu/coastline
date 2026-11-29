@@ -40,6 +40,8 @@ describe('two players touching', () => {
     const car = shove(at(0, 10), { dvx: 3, dvz: 0, dyaw: 0.4 });
     expect(car.vr).toBeCloseTo(3, 5);
     expect(car.vf).toBeCloseTo(10, 5);
+    // Moved a hair along the push, which says which side was struck.
+    expect(car.x).toBeGreaterThan(0);
     const wild = shove(at(0, 0), { dvx: 0, dvz: -500, dyaw: 50 });
     expect(wild.vf).toBeCloseTo(MAX_SHOVE, 5);
     expect(Math.abs(wild.yawRate)).toBeLessThanOrEqual(2.6);

@@ -61,7 +61,8 @@ export function createMenu(initial: Preferences, choice: GarageChoice, on: MenuE
   const summary = (): void => {
     const car = carById(garage.choice.car).spec.name;
     element('garage-summary').textContent =
-      `${car}, ${CONDITION_NAMES[preferences.conditions]}, ${TRAFFIC_NAMES[preferences.traffic]}`;
+      `${car}, ${CONDITION_NAMES[preferences.conditions]}, ${
+        document.body.classList.contains('in-room') ? 'shared drive' : TRAFFIC_NAMES[preferences.traffic]}`;
   };
   const garage = createGarageScreen(garageForm, choice, initial.units, loadProgress().points, {
     choose(next) {

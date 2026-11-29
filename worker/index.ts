@@ -20,6 +20,10 @@ interface Seat {
   readonly hello: Hello | null;
   /** When it sat down, milliseconds. */
   readonly since: number;
+  /** The page holding it, the same across reconnects. */
+  readonly player: string;
+  /** The seat has been given up and the others told; the socket may still be closing. */
+  readonly gone?: boolean;
 }
 
 /** A socket silent this long (players ping every few seconds) has lost its seat. */
@@ -37,8 +41,14 @@ export class Room extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
 
-  override async fetch(): Promise<Response> {
+  override async fetch(request: Request): Promise<Response> {
     const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket];
+    // Cut short: it is kept with the socket, which holds little.
+    const player = (new URL(request.url).searchParams.get('player') ?? '').slice(0, 16);
+    // A page that lost its connection comes back before its old socket is noticed.
+    for (const old of this.seated()) {
+      if (player && seatOf(old).player === player) this.evict(old, 'Reconnected');
+    }
     const seated = this.seated();
     const slot = freeSlot(seated.map((socket) => seatOf(socket).slot));
     if (slot === null) {
@@ -47,7 +57,7 @@ export class Room extends DurableObject<Env> {
       return new Response(null, { status: 101, webSocket: client });
     }
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ slot, hello: null, since: Date.now() } satisfies Seat);
+    server.serializeAttachment({ slot, hello: null, since: Date.now(), player } satisfies Seat);
     this.send(server, { t: 'welcome', you: slot, peers: seated.map((s) => ({ slot: seatOf(s).slot, hello: seatOf(s).hello })) });
     for (const other of seated) this.send(other, { t: 'join', from: slot });
     return new Response(null, { status: 101, webSocket: client });
@@ -61,6 +71,7 @@ export class Room extends DurableObject<Env> {
     const message = parseClient(data);
     if (!message) return;
     const seat = seatOf(socket);
+    if (seat.gone) return;
     if (message.t === 'hello') socket.serializeAttachment({ ...seat, hello: message } satisfies Seat);
     for (const other of this.seated()) {
       if (other === socket || (message.t === 'hit' && seatOf(other).slot !== message.to)) continue;
@@ -80,20 +91,27 @@ export class Room extends DurableObject<Env> {
   /** The open sockets that still hold a seat; lost ones are closed on the way. */
   private seated(): WebSocket[] {
     return this.ctx.getWebSockets().filter((socket) => {
-      if (socket.readyState !== WebSocket.READY_STATE_OPEN) return false;
+      if (socket.readyState !== WebSocket.READY_STATE_OPEN || seatOf(socket).gone) return false;
       const heard = this.ctx.getWebSocketAutoResponseTimestamp(socket)?.getTime() ?? seatOf(socket).since;
       if (Date.now() - heard < LOST_AFTER) return true;
-      this.left(socket);
-      socket.close(1001, 'Silent too long');
+      this.evict(socket, 'Silent too long');
       return false;
     });
   }
 
+  private evict(socket: WebSocket, reason: string): void {
+    this.left(socket);
+    socket.close(1001, reason);
+  }
+
+  /** Gives up a socket's seat, once: someone new may hold it by the time the socket closes. */
   private left(socket: WebSocket): void {
-    const { slot } = seatOf(socket);
+    const seat = seatOf(socket);
+    if (seat.gone) return;
+    socket.serializeAttachment({ ...seat, gone: true } satisfies Seat);
     for (const other of this.ctx.getWebSockets()) {
-      if (other !== socket && other.readyState === WebSocket.READY_STATE_OPEN && seatOf(other).slot !== slot) {
-        this.send(other, { t: 'leave', from: slot });
+      if (other !== socket && other.readyState === WebSocket.READY_STATE_OPEN && !seatOf(other).gone) {
+        this.send(other, { t: 'leave', from: seat.slot });
       }
     }
   }
