@@ -1,9 +1,13 @@
 {
-  // Static files only: Cloudflare serves the Vite build, with no Worker script.
+  // The Vite build, plus a small Worker that relays shared drives under /room/.
   "name": "coastline",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-11-01",
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "coastline.n3el.dev", "custom_domain": true }],
-  "assets": { "directory": "./dist" }
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/room/*"] },
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "observability": { "enabled": true }
 }
