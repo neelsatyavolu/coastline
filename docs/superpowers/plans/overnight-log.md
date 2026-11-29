@@ -5,7 +5,9 @@ local branch `overnight`; there is no git remote. At the owner's request the sit
 was deployed at 10:55 from commit `3d7f138`, which has the **old sound**
 (Cloudflare version `7c946772`). The new sound was merged afterwards and
 deployed at 11:26 from commit `6a43481` (version `feb43221`). Earlier versions:
-`7c946772` (new game, old sound), `fe1545ee` (single-car build).
+`7c946772` (new game, old sound), `fe1545ee` (single-car build). The Damage
+on/off setting was deployed later the same day from commit `0744c7e` (version
+`08192729`).
 
 ## Skipped to finish sooner (owner asked on 2026-11-28)
 
