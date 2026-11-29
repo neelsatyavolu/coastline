@@ -14,7 +14,7 @@ import { pit as policePit } from '../src/police/contact';
 import { createUnit } from '../src/police/driver';
 import { createSquad } from '../src/police/units';
 import { PIT_MASS, pit as trafficPit } from '../src/traffic/sim/collision';
-import { CLOSED_REACH, createTraffic } from '../src/traffic/sim/traffic';
+import { CLOSED_HOLD, CLOSED_REACH, createTraffic } from '../src/traffic/sim/traffic';
 import { createRandom, createVehicle } from '../src/traffic/sim/spawn';
 import type { Vehicle } from '../src/traffic/sim/state';
 import { VEHICLES } from '../src/traffic/specs';
@@ -48,7 +48,12 @@ const behind = (back: number, side: number, speed = 27): CarState => {
   return { ...spawn(S), x: t.x - forward.x * back + right.x * side, z: t.z - forward.z * back + right.z * side, heading: H, vf: speed };
 };
 
-const moved = (t: PitTarget, dt: number): PitTarget => ({ ...t, x: t.x + t.vx * dt, z: t.z + t.vz * dt });
+/** The target `dt` later, holding its lane as traffic does. */
+const moved = (t: PitTarget, dt: number): PitTarget => {
+  const s = -t.z + 25 * dt;
+  const heading = roadHeading(s);
+  return { ...t, x: lateralX(s, 1.9), z: -s, heading, vx: Math.sin(heading) * 25, vz: -Math.cos(heading) * 25 };
+};
 
 describe('offerPit', () => {
   it('offers the side the player is on', () => {
@@ -90,6 +95,12 @@ describe('pitContact', () => {
     expect(contactOf(GT3.spec, { ...behind(0, 1.85), vr: -2 }, target())).toBeNull();
   });
 
+  it('does not count a car that cuts across into a player driving straight', () => {
+    const t = target();
+    const cutting = { ...t, vx: t.vx + right.x * 2, vz: t.vz + right.z * 2 };
+    expect(contactOf(GT3.spec, touching(0), cutting)).toBeNull();
+  });
+
   it('leaves the player driving on and clear of the target', () => {
     const car = touching(2.5);
     const t = target();
@@ -108,10 +119,22 @@ describe('with the assist on', () => {
   it('counts a straight touch on the back half of that car only', () => {
     const car = { ...behind(4.6, 0.9, 27) };
     expect(contactOf(GT3.spec, car, target())).toBeNull();
-    setAssisted(7);
+    setAssisted({ id: 7, side: 1 });
     expect(contactOf(GT3.spec, car, target())).toBe(1);
     expect(contactOf(GT3.spec, car, { ...target(), id: 8 })).toBeNull();
     expect(contactOf(GT3.spec, behind(0, 1.85), target())).toBeNull();
+  });
+
+  it('takes the offered side when the car has swerved straight in front', () => {
+    setAssisted({ id: 7, side: -1 });
+    expect(contactOf(GT3.spec, behind(4.6, 0.1, 27), target())).toBe(-1);
+  });
+
+  it('still needs both cars at speed and going the same way', () => {
+    setAssisted({ id: 7, side: 1 });
+    expect(contactOf(GT3.spec, behind(4.6, 0.9, 9), target(8))).toBeNull();
+    const oncoming = { ...target(), heading: H + Math.PI, vx: -forward.x * 25, vz: -forward.z * 25 };
+    expect(contactOf(GT3.spec, behind(4.6, 0.9, 27), oncoming)).toBeNull();
   });
 });
 
@@ -211,6 +234,31 @@ describe('closed road', () => {
     traffic.step(spawn(S), 0.5, GT3.spec);
     return traffic.vehicles.filter((v) => Math.abs(v.s - spot) < CLOSED_REACH - 25).length;
   };
+
+  it('holds approaching traffic short of the closed spot', () => {
+    const traffic = createTraffic(() => false);
+    const coming = { ...createVehicle(1, -1, S + 110, createRandom(1), [], 0), u: -1.9, v: 25, cruise: 25 };
+    traffic.place([coming]);
+    traffic.closed = S;
+    for (let i = 0; i < 12 / DT; i++) traffic.step(spawn(S - 400), DT, GT3.spec);
+    expect(traffic.vehicles[0]!.s).toBeGreaterThan(S + CLOSED_HOLD);
+    expect(traffic.vehicles[0]!.v).toBeLessThan(1);
+  });
+
+  it('backs stopped traffic out of the closed spot, in a queue, without overlapping', () => {
+    const traffic = createTraffic(() => false);
+    const queued = [0, 9, 18].map((ahead, i) => ({ ...createVehicle(i + 1, -1, S + ahead, createRandom(i + 1), [], 0), u: -1.9, v: 0 }));
+    traffic.place(queued);
+    traffic.closed = S;
+    let tightest = Infinity;
+    for (let i = 0; i < 30 / DT; i++) {
+      traffic.step(spawn(S - 400), DT, GT3.spec);
+      const [a, b, c] = traffic.vehicles.map((v) => v.s).sort((x, y) => x - y);
+      tightest = Math.min(tightest, b! - a!, c! - b!);
+    }
+    for (const car of traffic.vehicles) expect(car.s).toBeGreaterThanOrEqual(S + CLOSED_HOLD);
+    expect(tightest).toBeGreaterThan(4.5);
+  });
 
   it('clears unseen traffic near the closed spot and leaves what can be seen', () => {
     expect(near(true)).toBe(0);

@@ -72,7 +72,8 @@ body:has(#pause:not([hidden])) .busted { visibility: hidden; }
   .wanted { top: auto; bottom: calc(var(--edge) + 164px); }
   .wanted-line { font-size: 18px; }
   /* The dials take the bottom corners: the box sits above them and the wanted level. */
-  .boxed { bottom: calc(var(--edge) + 252px); }
+  /* Right of the road strip, which stands on the left. */
+  .boxed { left: calc(50% + 32px); bottom: calc(var(--edge) + 252px); }
   .boxed p { font-size: 18px; }
   /* The column is the whole width here, so the shade is too (as for the pause sheet). */
   .busted { background: rgb(7 19 24 / 78%); }

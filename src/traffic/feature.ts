@@ -7,6 +7,7 @@ import { loadTrafficAssets } from './render/assets';
 import { createFleet } from './render/fleet';
 import { blend } from './render/pose';
 import { createTrafficSound } from './sound';
+import { pitTargets } from '../pit/targets';
 import { createEncounters } from './sim/encounters';
 import { createTraffic, playerOn, type Body } from './sim/traffic';
 import { createVehicle, createRandom } from './sim/spawn';
@@ -99,6 +100,7 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
     takeOver: () => encounters.forgetPasses(),
     headroom: (x, z) => headroom(shown, x, z),
     vehicles: () => shown,
+    spinnable: () => pitTargets(shown),
     mapMarkers: () => shown.map(({ s, u, dir }) => ({ s, u, dir, kind: 'traffic' })),
   };
 

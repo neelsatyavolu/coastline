@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { landLimit } from '../src/car/barriers';
 import { boxedIn, closedSides } from '../src/police/box';
 import { UNIT_SIZE, createUnit, type Unit } from '../src/police/driver';
-import type { Player } from '../src/traffic/sim/state';
+import { createRandom, createVehicle } from '../src/traffic/sim/spawn';
+import type { Player, Vehicle } from '../src/traffic/sim/state';
 import { barrierSea } from '../src/world/lanes';
 
 const S = 6000;
@@ -44,6 +45,21 @@ describe('closedSides', () => {
   it('ignores cars that have given up', () => {
     const gone = { ...front, role: 'leave' as const };
     expect(closedSides(player(), [gone]).front).toBe(false);
+  });
+
+  it('names the sides as seen from a car facing down the road', () => {
+    expect(closedSides(player(), [front], -1)).toMatchObject({ back: true, front: false });
+    expect(closedSides(player(), [right], -1)).toMatchObject({ left: true, right: false });
+    expect(boxedIn(closedSides(player(), [front, back, left, right], -1))).toBe(true);
+  });
+
+  it('counts a stopped vehicle beside the player as that side, never as front or back', () => {
+    const beside = (ds: number, du: number, v = 0): Vehicle =>
+      ({ ...createVehicle(3, -1, S + ds, createRandom(3), [], 0), u: middle + du, v });
+    expect(closedSides(player(), [], 1, [beside(-3, -3.8)])).toMatchObject({ left: true, front: false, back: false });
+    expect(closedSides(player(), [], 1, [beside(-3, -3.8, 6)]).left).toBe(false);
+    expect(closedSides(player(), [], 1, [beside(-3, -5.4)]).left).toBe(false);
+    expect(closedSides(player(), [], 1, [beside(7, 0), beside(-7, 0)])).toMatchObject({ front: false, back: false });
   });
 
   it('measures from the car sizes', () => {

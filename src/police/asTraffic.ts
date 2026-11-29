@@ -43,7 +43,7 @@ export function asTraffic(unit: Unit, gapU: number | null = null): Vehicle {
   return {
     id: unit.id, kind: POLICE_AS, paint: 0, plate: 0, dir, s: unit.s, u: square ?? unit.u,
     v: Math.max(0, unit.v * Math.abs(Math.cos(unit.yaw))), vu: 0, yaw, yawRate: 0,
-    cruise: Math.max(0.01, unit.v), bias: 0, accel: 0, stun: 0,
+    cruise: Math.max(0.01, unit.v), bias: 0, accel: 0, stun: unit.stun,
     // A parked roadblock car never counts as a car joining someone's lane.
     held: parked ? PATIENCE : 0, wheel: 0, lane: nearestLane(unit.u, dir), since: 0,
   };

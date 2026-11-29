@@ -1,4 +1,4 @@
-/** The vehicles on the road that can be PITted, as the PIT rule sees them. */
+/** The traffic that can be PITted, as the PIT rule sees it. */
 import type { PitTarget } from '../car/pit';
 import { PIT_MASS } from '../traffic/sim/collision';
 import { headingOf, worldX, type Vehicle } from '../traffic/sim/state';

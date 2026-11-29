@@ -8,6 +8,7 @@ import type { Audio } from '../audio/audio';
 import type { View } from '../camera/rig';
 import type { CarEntry, CarId, CarSpec } from '../car/catalog/types';
 import type { CarState, Controls } from '../car/physics';
+import type { PitTarget } from '../car/pit';
 import type { Damage } from '../car/damage/state';
 import type { Loader } from '../core/assets';
 import type { Quality } from '../render/quality';
@@ -117,6 +118,8 @@ export interface Feature {
   interact?(): void;
   /** The player pressed T while driving: jump to a friend. */
   warp?(): void;
+  /** This feature's cars that can be PITted now. */
+  spinnable?(): readonly PitTarget[];
   /** The player pressed V while driving: PIT the car lined up. */
   pit?(): void;
   /** The pedals and wheel to use for this physics step, given the player's; never called while the car drives itself. */

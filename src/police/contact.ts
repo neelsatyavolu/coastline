@@ -19,7 +19,7 @@ export interface Bump {
   readonly closing: number;
 }
 
-const asTarget = (unit: Unit): PitTarget => {
+export const asTarget = (unit: Unit): PitTarget => {
   const heading = worldHeading(unit);
   return { ...unitBox(unit), id: unit.id, vx: Math.sin(heading) * unit.v, vz: -Math.cos(heading) * unit.v };
 };

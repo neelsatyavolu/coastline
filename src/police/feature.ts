@@ -24,8 +24,9 @@ import { asTraffic } from './asTraffic';
 import { boxedIn, closedSides, OPEN, type Sides } from './box';
 import { lineThrough, SPIKE_LEAD } from './roadblock';
 import type { Player, Vehicle } from '../traffic/sim/state';
-import { lateralX, roadY } from '../world/road';
+import { lateralX, roadHeading, roadY } from '../world/road';
 import { inTunnel } from '../world/tunnels';
+import { asTarget } from './contact';
 import { UNIT_SIZE, unitBox, type Unit } from './driver';
 import { HELI_SIGHT } from './helicopter';
 import { createHeliRender } from './heliRender';
@@ -43,8 +44,11 @@ export type { PoliceSound } from './sound';
 /** The box shows once the police are this near and the player this slow, metres and m/s. */
 const BOX_SHOWN = { range: 15, speed: 15 };
 
-/** The road is kept clear while a unit is this near and the player this slow, metres and m/s. */
-const CLOSED = { range: 90, speed: 15 };
+/**
+ * The road is closed while a unit is this near and the player this slow, metres
+ * and m/s: early enough that traffic already there has driven off when they arrive.
+ */
+const CLOSED = { range: 300, speed: 15 };
 
 /** Seconds the busted sheet shows before the car is back on the road. */
 export const BUSTED_TIME = 4.5;
@@ -251,7 +255,8 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
       }
       // Self-driving crashes are not the player's; with no chase on, nothing runs.
       const heard = frame.selfDriving ? frame.happened.filter((e) => e.type !== 'crash' && e.type !== 'pit') : frame.happened;
-      sides = squad.units.length > 0 ? closedSides(quarry, squad.units) : OPEN;
+      const facing = Math.cos(frame.car.heading - roadHeading(quarry.s)) >= 0 ? 1 : -1;
+      sides = squad.units.length > 0 ? closedSides(quarry, squad.units, facing, vehicles()) : OPEN;
       if (!(frame.selfDriving && pursuit.level === 0)) {
         const units = nearestUnit(squad.units, quarry);
         const nearest = response.heli?.sees ? Math.min(units ?? Infinity, HELI_SIGHT) : units;
@@ -331,6 +336,7 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
       return touched ? { car: out, impact } : null;
     },
     closes: () => (pursuit.level > 0 ? closedAt : null),
+    spinnable: () => squad.units.filter((u) => u.role !== 'parked' && u.stun === 0).map(asTarget),
     relocate() {
       const s = relocateTo;
       relocateTo = null;

@@ -119,7 +119,8 @@ while the car drives itself do not count.
 | 5 | Koenigsegg Jesko interceptors | 6 | 450 km/h | helicopter |
 
 To bust you the police have to box you in: shut the way ahead, behind and on both
-sides (a barrier counts as a side) and hold you under 4 m/s for 3 seconds. A
+sides (a barrier or a stopped vehicle counts as a side) and hold you under 4 m/s
+for 3 seconds. A
 marker shows which sides are shut. Ram or reverse out. While they close in,
 traffic you cannot see is cleared from that stretch.
 

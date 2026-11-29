@@ -130,6 +130,12 @@ const reach = (yaw: number, size: UnitSize): { along: number; across: number } =
 export const reachOf = (unit: Pick<Unit, 'kind' | 'yaw'>): { along: number; across: number } =>
   reach(unit.yaw, UNIT_SIZE[unit.kind]);
 
+/**
+ * The way the places round the player are counted: its way of travel, and up the
+ * road when it is all but still, so that every unit means the same by "ahead".
+ */
+export const wayOf = (quarry: Player): 1 | -1 => (quarry.vs < -1.5 ? -1 : 1);
+
 /** Where a place round the player is: distance down the road, and across it before keeping on the road. */
 export function placeFor(slot: number, quarry: Player, way: 1 | -1): { s: number; u: number } {
   const place = (Math.abs(quarry.vs) < SLOW ? BOX : SLOTS)[slot % SLOTS.length]!;
@@ -175,7 +181,7 @@ export function keepInside(unit: Unit): Unit {
 /** The way the unit should travel and where along the road it wants to be. */
 function plan(unit: Unit, quarry: Player): { way: 1 | -1; target: number; along: number; far: boolean; side: number; boxed: boolean } {
   const facing: 1 | -1 = Math.cos(unit.yaw) >= 0 ? 1 : -1;
-  const qWay: 1 | -1 = Math.abs(quarry.vs) > 1.5 ? (quarry.vs > 0 ? 1 : -1) : facing;
+  const qWay = wayOf(quarry);
   const behind = (quarry.s - unit.s) * qWay > 0;
   // Coming the other way it carries on past, then turns; ahead and turned, it holds the place ahead.
   const way: 1 | -1 = behind ? qWay : facing;
@@ -210,11 +216,10 @@ export function chaseStep(
   const qSpeed = Math.abs(quarry.vs);
   const { way, along, far, side, boxed } = plan(unit, quarry);
   if (boxed && unit.role === 'chase' && Math.abs(quarry.s - unit.s) < ENCLOSE_RANGE && Math.abs(unit.v) < ENCLOSE_SPEED) {
-    const qWay: 1 | -1 = Math.abs(quarry.vs) > 1.5 ? (quarry.vs > 0 ? 1 : -1) : Math.cos(unit.yaw) >= 0 ? 1 : -1;
     const place = BOX[unit.slot % BOX.length]!;
     const offset = { along: place.along, across: place.side * roomySide(quarry) * BESIDE };
     // Rolling with the player: the place moves on while it still creeps.
-    const moved = encloseStep(unit, quarry, qWay, offset, can, size.halfWidth, dt);
+    const moved = encloseStep(unit, quarry, wayOf(quarry), offset, can, size.halfWidth, dt);
     return clearOf(keepInside(moved), list);
   }
   const facing = Math.cos(unit.yaw) >= 0 ? 1 : -1;
@@ -272,10 +277,7 @@ export function chaseStep(
   return clearOf(next, list);
 }
 
-const behind = (unit: Unit, quarry: Player): boolean => {
-  const qWay = Math.abs(quarry.vs) > 1.5 ? Math.sign(quarry.vs) : Math.cos(unit.yaw) >= 0 ? 1 : -1;
-  return (quarry.s - unit.s) * qWay > 0;
-};
+const behind = (unit: Unit, quarry: Player): boolean => (quarry.s - unit.s) * wayOf(quarry) > 0;
 
 function playerObstacle(quarry: Player): Obstacle {
   const box = { x: lateralX(quarry.s, quarry.u), z: -quarry.s, heading: roadHeading(quarry.s), halfLength: PLAYER_HALF_LENGTH, halfWidth: PLAYER_HALF_WIDTH };

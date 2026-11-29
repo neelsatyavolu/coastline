@@ -4,7 +4,7 @@
  * got ahead stays there instead of circling back.
  */
 import type { Player } from '../traffic/sim/state';
-import { placeFor, type Unit } from './driver';
+import { placeFor, wayOf, type Unit } from './driver';
 
 /** Units further off than this keep their places until they arrive, metres. */
 const NEARBY = 90;
@@ -18,7 +18,7 @@ const ESSENTIAL = 4;
 export function assignPlaces(units: readonly Unit[], quarry: Player): readonly Unit[] {
   const near = units.filter((u) => u.role === 'chase' && Math.abs(u.s - quarry.s) <= NEARBY);
   if (near.length === 0) return units;
-  const way: 1 | -1 = Math.abs(quarry.vs) > 1.5 ? (quarry.vs > 0 ? 1 : -1) : Math.cos(near[0]!.yaw) >= 0 ? 1 : -1;
+  const way = wayOf(quarry);
   // Places held by units still on their way are theirs.
   const reserved = new Set(units.filter((u) => u.role === 'chase' && !near.includes(u)).map((u) => u.slot));
   const slots: number[] = [];

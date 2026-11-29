@@ -1,10 +1,11 @@
 /**
  * Which ways out of where the player is are shut. Front and back take a police
- * car; a side takes a police car or a barrier. All four shut is boxed in.
- * Left and right are the player's looking up the road.
+ * car; a side takes a police car, a barrier or a stopped vehicle. All four shut
+ * is boxed in.
+ * The sides are named as the player's car faces: `facing` is 1 up the road, -1 down it.
  */
 import { landLimit } from '../car/barriers';
-import type { Player } from '../traffic/sim/state';
+import { halfLength, halfWidth, type Player, type Vehicle } from '../traffic/sim/state';
 import { barrierSea } from '../world/lanes';
 import { reachOf, type Unit } from './driver';
 
@@ -22,10 +23,13 @@ const END_ROOM = 3.5;
 /** The same beside the car, to another car and to a barrier. */
 const SIDE_ROOM = 1.8;
 const WALL_ROOM = 1.6;
+/** Room beside a stopped vehicle that is still no way out, and how slow counts as stopped, m/s. */
+const PARKED_ROOM = 2;
+const STOPPED = 1;
 
-export function closedSides(player: Player, units: readonly Unit[]): Sides {
-  // Facing either way along the road, "front" is the way the car's nose would take it.
-  const way = player.vs < -0.5 ? -1 : 1;
+export function closedSides(
+  player: Player, units: readonly Unit[], facing: 1 | -1 = 1, around: readonly Vehicle[] = [],
+): Sides {
   let front = false;
   let back = false;
   let left = player.u - player.halfWidth - landLimit(player.s) <= WALL_ROOM;
@@ -33,7 +37,7 @@ export function closedSides(player: Player, units: readonly Unit[]): Sides {
   for (const unit of units) {
     if (unit.role === 'leave') continue;
     const size = reachOf(unit);
-    const ds = (unit.s - player.s) * way;
+    const ds = unit.s - player.s;
     const du = unit.u - player.u;
     const along = Math.abs(ds) - player.halfLength - size.along;
     const across = Math.abs(du) - player.halfWidth - size.across;
@@ -45,7 +49,17 @@ export function closedSides(player: Player, units: readonly Unit[]): Sides {
       else left = true;
     }
   }
-  return { front, back, left, right };
+  for (const car of around) {
+    if (car.v > STOPPED) continue;
+    const du = car.u - player.u;
+    const along = Math.abs(car.s - player.s) - player.halfLength - halfLength(car);
+    const across = Math.abs(du) - player.halfWidth - halfWidth(car);
+    if (along < -1 && across >= 0 && across <= PARKED_ROOM) {
+      if (du > 0) right = true;
+      else left = true;
+    }
+  }
+  return facing > 0 ? { front, back, left, right } : { front: back, back: front, left: right, right: left };
 }
 
 export const boxedIn = (sides: Sides): boolean => sides.front && sides.back && sides.left && sides.right;

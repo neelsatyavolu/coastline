@@ -5,6 +5,7 @@
  * the target's: +1 its right, -1 its left. Pure.
  */
 import { clamp, wrapAngle } from '../core/math';
+import { roadHeading } from '../world/road';
 import type { Box, Overlap } from '../traffic/sim/collision';
 import { bodyAhead, type CarSpec } from './catalog/types';
 import type { CarState, Controls } from './physics';
@@ -24,7 +25,7 @@ export interface PitOffer {
 /** Both cars must be going at least this fast: 40 km/h. */
 export const PIT_SPEED = 40 / 3.6;
 /** Longest the assist steers, seconds. */
-export const ASSIST_TIME = 2.4;
+export const ASSIST_TIME = 3.2;
 /** Headings further apart than this are not going the same way, radians. */
 const SAME_WAY = 0.4;
 /** Slowest sideways closing that spins a car, m/s. */
@@ -76,29 +77,35 @@ const goingTogether = (car: CarState, target: PitTarget): boolean =>
     && Math.abs(wrapAngle(car.heading - target.heading)) <= SAME_WAY;
 
 /** The car the assist is steering into, if any: its touch needs less to count. */
-let assisted: number | null = null;
-export const setAssisted = (id: number | null): void => { assisted = id; };
+let assisted: PitOffer | null = null;
+export const setAssisted = (offer: PitOffer | null): void => { assisted = offer; };
 
 /** Which side was PITted, if this contact is a PIT. */
 export function pitContact(spec: CarSpec, car: CarState, target: PitTarget, hit: Overlap): 1 | -1 | null {
-  if (target.id === assisted) return assistedContact(spec, car, target, hit);
   if (!goingTogether(car, target)) return null;
+  if (target.id === assisted?.id) return assistedContact(spec, car, target, hit, assisted.side);
   const at = seen(target, hit.x - target.x, hit.z - target.z);
   const { middle, nose } = placed(spec, car, target);
   // The rear quarter, struck by the front of a car that is off to that side.
   if (at.along > -target.halfLength * 0.25 || nose.along > target.halfLength * 0.3) return null;
   if (Math.abs(middle.across) < target.halfWidth * 0.6) return null;
   const side = middle.across > 0 ? 1 : -1;
+  // The player's own move across the road: a car that cuts into you is not your PIT.
   const own = velocity(car);
-  const closing = -side * seen(target, own.x - target.vx, own.z - target.vz).across;
-  return closing >= SIDEWAYS ? side : null;
+  const road = roadHeading(-target.z);
+  const across = own.x * Math.cos(road) + own.z * Math.sin(road);
+  return -side * across >= SIDEWAYS ? side : null;
 }
 
-/** With the assist on, any touch on the back half from either side of the middle is a PIT. */
-function assistedContact(spec: CarSpec, car: CarState, target: PitTarget, hit: Overlap): 1 | -1 | null {
+/**
+ * With the assist on, any touch on the back half is a PIT, from the side the
+ * player is on, or the side offered if the car has swerved straight in front.
+ */
+function assistedContact(spec: CarSpec, car: CarState, target: PitTarget, hit: Overlap, offered: 1 | -1): 1 | -1 | null {
   const at = seen(target, hit.x - target.x, hit.z - target.z);
   const { middle } = placed(spec, car, target);
-  if (at.along > target.halfLength * 0.25 || middle.along > 0 || Math.abs(middle.across) < 0.25) return null;
+  if (at.along > target.halfLength * 0.25 || middle.along > 0) return null;
+  if (Math.abs(middle.across) < 0.25) return offered;
   return middle.across > 0 ? 1 : -1;
 }
 

@@ -17,6 +17,45 @@ const SPAWN_EVERY = 0.3;
 const TELEPORT = 25;
 /** Either side of a closed spot, vehicles nobody can see leave the road, metres. */
 export const CLOSED_REACH = 90;
+/** Traffic coming up to a closed spot waits this far short of it, metres. */
+export const CLOSED_HOLD = 45;
+/** How fast a stopped car backs out of a closed spot, m/s, and how far past the spot it may be and still do so. */
+const BACKING = 3;
+const PASSED = 4;
+const BACK_GAP = 1.5;
+
+/** Whether `behind` is stopped close behind `front`, in its way if it reverses. */
+const queued = (front: Vehicle, behind: Vehicle): boolean => {
+  const apart = (front.s - behind.s) * front.dir;
+  return behind.dir === front.dir && apart > 0 && apart < halfLength(front) + halfLength(behind) + BACK_GAP
+    && Math.abs(behind.u - front.u) < halfWidth(front) + halfWidth(behind);
+};
+
+/**
+ * A car stopped inside a closed spot, or queued behind one that is backing out,
+ * reverses towards the holding line while there is room behind it; null if this
+ * car has no need to.
+ */
+function backedOut(car: Vehicle, spot: number, cars: readonly Vehicle[], dt: number): Vehicle | null {
+  const needs = (c: Vehicle): boolean => {
+    const short = (spot - c.s) * c.dir;
+    return c.stun === 0 && c.v <= 1 && short >= -PASSED
+      && (short <= CLOSED_HOLD + PASSED || cars.some((front) => queued(front, c) && needs(front)));
+  };
+  if (!needs(car)) return null;
+  const step = cars.some((other) => queued(car, other)) ? 0 : BACKING * dt;
+  return { ...car, s: car.s - car.dir * step, v: 0, vu: 0, accel: 0, wheel: car.wheel - step };
+}
+
+/** Something standing in each lane either side of a closed spot, which drivers stop behind. */
+const barriersAt = (spot: number): Vehicle[] => ([1, -1] as const).flatMap((dir) => ([0, 1] as const).map((lane) => {
+  const s = spot - dir * CLOSED_HOLD;
+  return {
+    // Ids below the rival's, so nothing mistakes them for a car.
+    id: -100 - lane - (dir > 0 ? 0 : 2), kind: 0, paint: 0, plate: 0, dir, s, u: laneU(lane, dir),
+    v: 0, vu: 0, yaw: 0, yawRate: 0, cruise: 0.01, bias: 0, accel: 0, stun: 0, held: 0, wheel: 0, lane, since: 0,
+  };
+}));
 
 export interface Hit {
   readonly car: CarState;
@@ -126,10 +165,11 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
       if (level === 'off' && !frozen) return null;
 
       const before = vehicles;
-      const seen = others.length > 0 ? before.concat(others) : before;
+      const blocked = closed === null ? others : others.concat(barriersAt(closed));
+      const seen = blocked.length > 0 ? before.concat(blocked) : before;
       let cars = still
         ? before.map((c) => (c.stun > 0 ? drive(c, seen, player, dt) : c))
-        : separate(before.map((c) => drive(c, seen, player, dt)));
+        : separate(before.map((c) => (closed === null ? null : backedOut(c, closed, before, dt)) ?? drive(c, seen, player, dt)));
       let pushed = car;
       let impact = 0;
       const contacts: Touch[] = [];

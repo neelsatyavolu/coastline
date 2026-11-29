@@ -9,7 +9,7 @@ import type { Controls } from '../car/physics';
 import type { Feature, FeatureFactory, FrameContext } from '../game/feature';
 import { element } from '../ui/hud';
 import { roadY } from '../world/road';
-import { pitTargets } from './targets';
+import { findPolice } from '../police/feature';
 import { ASSIST_TIME, assistControls, offerPit, setAssisted, type PitOffer, type PitTarget } from '../car/pit';
 import './marker.css';
 
@@ -21,7 +21,8 @@ const AWAY = 0.5;
 
 export const cancels = (controls: Controls, side: 1 | -1): boolean => controls.brake > 0 || controls.steer * side >= AWAY;
 
-export const createPitFeature: FeatureFactory = async () => {
+export const createPitFeature: FeatureFactory = async ({ features = [] }) => {
+  const police = findPolice(features);
   const marker = document.createElement('div');
   marker.className = 'pit-marker';
   marker.hidden = true;
@@ -32,7 +33,7 @@ export const createPitFeature: FeatureFactory = async () => {
   let run: Run | null = null;
   const steerInto = (next: Run | null): void => {
     run = next;
-    setAssisted(next?.id ?? null);
+    setAssisted(next);
   };
 
   const mark = (frame: FrameContext): void => {
@@ -60,9 +61,12 @@ export const createPitFeature: FeatureFactory = async () => {
 
   const feature: Feature = {
     update(frame) {
-      targets = pitTargets(frame.vehicles());
-      if (frame.selfDriving || frame.happened.some((e) => e.type === 'pit' && e.id === run?.id)) steerInto(null);
-      offer = frame.selfDriving ? null : offerPit(carById(frame.carId).spec, frame.car, targets);
+      targets = features.flatMap((f) => f.spinnable?.() ?? []);
+      // Pulled over, or the car driving itself: there is no PIT to be had.
+      const off = frame.selfDriving || police?.pursuit.state === 'busted';
+      if (off || frame.happened.some((e) => e.type === 'pit' && e.id === run?.id)) steerInto(null);
+      // Nothing is offered on a still frame, so V pressed while paused starts nothing.
+      offer = off || frame.dt === 0 ? null : offerPit(carById(frame.carId).spec, frame.car, targets);
       mark(frame);
     },
     pit() {
