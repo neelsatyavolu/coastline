@@ -10,6 +10,9 @@
 //
 //   source       file in assets-raw/cars (default `<id>.glb`)
 //   forward, up  source axes, e.g. '+z' and '+y'
+//   yaw, roll    degrees about +y, then about +z, applied first, for a source that
+//                sits askew or leans
+//   flipNormals  turns round normals that point into the source's surfaces
 //   length       real length in metres (default 2 * spec.halfLength); or `scale`
 //   centre       [a, b]: source point on the two horizontal axes that becomes the
 //                middle (default: middle of the bounds). Frame M below.

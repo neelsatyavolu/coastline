@@ -11,7 +11,8 @@ export type CarId =
   | 'nevera'
   | 'one1'
   | 'jesko'
-  | 'gt3rs';
+  | 'gt3rs'
+  | 'f296';
 
 export type ConditionsId = 'golden' | 'dusk' | 'night' | 'rain' | 'fog';
 

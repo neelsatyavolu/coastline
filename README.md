@@ -159,7 +159,7 @@ from Sketchfab (links below) and save it as `assets-raw/cars/<id>.glb`.
 
 ### Player cars
 
-All eleven are from Sketchfab. Each was regrouped into moving parts, simplified and
+All twelve are from Sketchfab. Each was regrouped into moving parts, simplified and
 recompressed by `scripts/assets/optimize-car.mjs` (`public/assets/models/cars/<id>.glb`),
 and some were repainted or given a live dash display.
 
@@ -176,6 +176,7 @@ and some were repainted or given a live dash display.
 | Koenigsegg One:1 | ["Koenigsegg One Pro"](https://sketchfab.com/3d-models/koenigsegg-one-pro-26d50f742f3241f5a36081d93205c764) | Allay Design | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Koenigsegg Jesko | ["2020 Koenigsegg Jesko"](https://sketchfab.com/3d-models/2020-koenigsegg-jesko-c657f51fb0db43e38fea172dfa385287) | Ddiaz Design | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Porsche 911 GT3 RS | ["Porsche GT3 RS"](https://sketchfab.com/3d-models/porsche-gt3-rs-e738eae819c34d19a31dd066c45e0f3d) | Black Snow | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Ferrari 296 GT3 | ["Ferrari 296 GT3"](https://sketchfab.com/3d-models/ferrari-296-gt3-e6760847bb2d4b579d43cf916f348526) | MattDoesBlender | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
 Because several of these licences are non-commercial (NC) and some are share-alike
 (SA), the project must stay **non-commercial**, the credits must stay with it, and the

@@ -103,9 +103,23 @@ export function boundsOf(primitives) {
  * Scales and centres every part into frame M. `length` (metres) sets the scale
  * from the extent along the forward axis unless `scale` is given; `centre` is the
  * source point [a, b] on the two horizontal axes (in x, y, z order) that becomes
- * the origin, by default the middle of the bounds.
+ * the origin, by default the middle of the bounds. `yaw` (degrees about +y) first
+ * turns a source that sits askew onto its axes, and `roll` (degrees about +z) then
+ * levels one that leans.
  */
-export function toFrameM(parts, { forward, up, scale, length, centre }) {
+export function toFrameM(parts, { forward, up, scale, length, centre, yaw = 0, roll = 0, flipNormals = false }) {
+  if (flipNormals) for (const { primitive } of parts) {
+    const normal = primitive.getAttribute('NORMAL');
+    if (normal) normal.setArray(normal.getArray().map((v) => -v));
+  }
+  if (yaw) {
+    const [c, n] = [Math.cos((yaw * Math.PI) / 180), Math.sin((yaw * Math.PI) / 180)];
+    for (const part of parts) transformPrimitive(part.primitive, [c, 0, -n, 0, 0, 1, 0, 0, n, 0, c, 0, 0, 0, 0, 1]);
+  }
+  if (roll) {
+    const [c, n] = [Math.cos((roll * Math.PI) / 180), Math.sin((roll * Math.PI) / 180)];
+    for (const part of parts) transformPrimitive(part.primitive, [c, n, 0, 0, -n, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  }
   const box = boundsOf(parts.map((p) => p.primitive));
   const f = AXES[forward[1]];
   const u = AXES[up[1]];

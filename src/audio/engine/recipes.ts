@@ -1,10 +1,10 @@
-/** Verified acoustic recipes for all 11 Coastline cars, linked directly to src/car/catalog. */
+/** Verified acoustic recipes for all 12 Coastline cars, linked directly to src/car/catalog. */
 
 import { carById } from '../../car/catalog';
 import type { CarId, CarSpec } from '../../car/catalog/types';
 
 export type PowertrainKind = 'ice' | 'hybrid' | 'ev';
-export type CrankKind = 'cross-plane' | 'flat-plane' | 'v12-60' | 'v6-60' | 'flat-6' | 'electric';
+export type CrankKind = 'cross-plane' | 'flat-plane' | 'v12-60' | 'v6-60' | 'v6-120' | 'flat-6' | 'electric';
 export type BovKind = 'none' | 'muffled' | 'whoosh' | 'wastegate' | 'flutter' | 'antilag';
 
 export interface FormantSpec {
@@ -141,6 +141,7 @@ const V8_CROSS_GAINS = [1.14, 0.82, 1.18, 0.86, 0.94, 1.15, 0.80, 1.06] as const
 const V8_FLAT_GAINS = [1.04, 0.96, 1.05, 0.95, 1.02, 0.98, 1.03, 0.97] as const;
 const V12_GAINS = [1.02, 0.98, 1.03, 0.97, 1.01, 0.99, 1.02, 0.98, 1.01, 0.99, 1.02, 0.98] as const;
 const V6_GAINS = [1.08, 0.90, 1.10, 0.92, 1.04, 0.95] as const;
+const V6_120_GAINS = [1.01, 0.99, 1.02, 0.98, 1.01, 0.99] as const;
 const FLAT6_GAINS = [1.03, 0.97, 1.04, 0.96, 1.02, 0.98] as const;
 
 const f = (freqHz: number, q: number, gainDb: number): FormantSpec => ({ freqHz, q, gainDb });
@@ -360,6 +361,24 @@ export const ENGINE_RECIPES: Readonly<Record<CarId, EngineRecipe>> = {
     wotLpHz: 6800, offLpHz: 390, gasNoiseGain: 0.21, overrunHollowGain: 0.44,
     shiftCutMs: 22, shiftBark: 1.05, shiftClack: 0.72, overrunRate: 13, overrunGain: 0.68, overrunToneHz: 340,
     masterGain: 0.185, offLoadMakeup: 1.95, idleMakeup: 4.20, intakeHowl: 0.68,
+  },
+
+  // 12. Ferrari 296 GT3: 3.0 L TT 120° hot-V V6 (8,000 rpm) — "Piccolo V12" short race exhaust, straight-cut sequential whine & hard shifts
+  f296: {
+    ...catalogFields('f296'),
+    powertrain: 'ice', cylinders: 6, crank: 'v6-120', bankPattern: V6_BANKS, cylGains: V6_120_GAINS,
+    pipeHz: [128, 134], pipeFeedback: 0.49, pipeLpHz: 3100, bankSpread: 0.12,
+    pulseGain: 1.32, pulseDecayMs: 1.75, exhaustGrit: 0.72, harmonicMix: 0.29, idleLope: 0.055, revSlew: 1.55,
+    harmonics: [0.0, 0.02, 0.44, 0.68, 0.42, 0.22],
+    satDriveOn: 2.95, satDriveOff: 0.72, satAsym: 0.22,
+    formants: [f(135, 1.7, 3.8), f(450, 2.0, 6.2), f(1280, 2.3, 6.8), f(2950, 1.9, 3.6)],
+    intakeBaseHz: 280, intakeSlopePerRpm: 0.16, intakeQ: 1.9, intakeGain: 0.36,
+    headerFireMult: 2.0, headerQ: 2.5, headerGain: 0.46,
+    wotLpHz: 4800, offLpHz: 360, gasNoiseGain: 0.23, overrunHollowGain: 0.46,
+    turbo: { minHz: 3400, maxHz: 9200, gain: 0.054, spoolUpSec: 0.16, spoolDownSec: 0.24, rushGain: 0.22, bovKind: 'wastegate', bovGain: 0.85 },
+    gearWhine: { hzPerMps: 35, gain: 0.068, h2Gain: 0.018 },
+    shiftCutMs: 36, shiftBark: 1.25, shiftClack: 1.05, overrunRate: 15, overrunGain: 0.92, overrunToneHz: 310,
+    masterGain: 0.200, offLoadMakeup: 1.75, idleMakeup: 1.0,
   },
 };
 

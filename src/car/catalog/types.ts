@@ -1,7 +1,7 @@
 /** What a car is, as data: the figures the physics reads and the model that is drawn. */
 export type CarId =
   | 'gt3' | 'vanquish' | 'emira' | 'taycan' | 'p1' | '765lt' | 'w1' | 'nevera' | 'one1' | 'jesko'
-  | 'gt3rs';
+  | 'gt3rs' | 'f296';
 
 /** SI units: kg, m, N, seconds; engine speeds in rpm. */
 export interface CarSpec {
