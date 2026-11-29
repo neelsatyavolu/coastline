@@ -13,7 +13,7 @@ import { WHEELS } from './modelContract';
 import { speedOf, type CarState } from './physics';
 
 /** How much the cabin fill lifts the sky light inside, in the cockpit view. */
-const CABIN_FILL = 2;
+const CABIN_FILL = 3.5;
 
 export interface CarModel {
   readonly root: THREE.Group;

@@ -71,7 +71,7 @@ export const ONE1: CarEntry = {
     ],
     dash: 'race',
     mounts: {
-      cockpit: { eye: [-0.33, 0.92, 0.12], aim: [-0.31, 0.58, -3.4], fov: 70 },
+      cockpit: { eye: [-0.33, 0.92, -0.17], aim: [-0.31, 0.41, -3.4], fov: 62 },
       hood: { eye: [0, 1.08, -1.2], aim: [0, 0.78, -7], fov: 66 },
       bumper: { eye: [0, 0.42, -2.6], aim: [0, 0.42, -8], fov: 70 },
       wheel: { eye: [1.66, 0.6, 2.2], aim: [0.88, 0.4, -2], fov: 62 },

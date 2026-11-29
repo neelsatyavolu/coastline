@@ -68,7 +68,7 @@ export const W1: CarEntry = {
     ],
     dash: 'gt',
     mounts: {
-      cockpit: { eye: [-0.3, 0.91, 0.0], aim: [-0.28, 0.62, -3], fov: 70 },
+      cockpit: { eye: [-0.3, 0.91, -0.09], aim: [-0.28, 0.45, -3], fov: 62 },
       hood: { eye: [0, 0.99, -1.3], aim: [0, 0.71, -7], fov: 66 },
       bumper: { eye: [0, 0.4, -2.55], aim: [0, 0.4, -8], fov: 70 },
       wheel: { eye: [1.66, 0.6, 2.36], aim: [0.82, 0.4, -2], fov: 62 },

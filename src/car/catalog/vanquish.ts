@@ -67,7 +67,7 @@ export const VANQUISH: CarEntry = {
     ],
     dash: 'gt',
     mounts: {
-      cockpit: { eye: [-0.37, 1.115, 0.4], aim: [-0.35, 0.76, -3], fov: 70 },
+      cockpit: { eye: [-0.37, 1.115, 0.37], aim: [-0.35, 0.59, -3], fov: 62 },
       hood: { eye: [0, 1.16, -0.95], aim: [0, 0.86, -7], fov: 66 },
       bumper: { eye: [0, 0.46, -2.58], aim: [0, 0.46, -8], fov: 70 },
       wheel: { eye: [1.6, 0.64, 2.4], aim: [0.83, 0.44, -2], fov: 62 },

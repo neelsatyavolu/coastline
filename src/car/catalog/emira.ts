@@ -70,7 +70,7 @@ export const EMIRA: CarEntry = {
     ],
     dash: 'gt',
     mounts: {
-      cockpit: { eye: [-0.33, 1.055, -0.11], aim: [-0.31, 0.75, -3.5], fov: 70 },
+      cockpit: { eye: [-0.33, 1.055, -0.02], aim: [-0.31, 0.58, -3.5], fov: 62 },
       hood: { eye: [0, 1.1, -1.05], aim: [0, 0.76, -7], fov: 66 },
       bumper: { eye: [0, 0.44, -2.46], aim: [0, 0.44, -8], fov: 70 },
       wheel: { eye: [1.56, 0.62, 2.22], aim: [0.82, 0.42, -2], fov: 62 },

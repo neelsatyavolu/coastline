@@ -72,7 +72,7 @@ export const TAYCAN: CarEntry = {
     ],
     dash: 'electric',
     mounts: {
-      cockpit: { eye: [-0.47, 1.19, -0.05], aim: [-0.45, 0.86, -3.5], fov: 70 },
+      cockpit: { eye: [-0.47, 1.19, -0.1], aim: [-0.45, 0.69, -3.5], fov: 62 },
       hood: { eye: [0, 1.17, -1.15], aim: [0, 0.86, -7], fov: 66 },
       bumper: { eye: [0, 0.46, -2.66], aim: [0, 0.46, -8], fov: 70 },
       wheel: { eye: [1.62, 0.66, 2.45], aim: [0.86, 0.46, -2], fov: 62 },

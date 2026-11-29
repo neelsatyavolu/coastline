@@ -70,7 +70,7 @@ export const JESKO: CarEntry = {
     ],
     dash: 'race',
     mounts: {
-      cockpit: { eye: [-0.32, 0.95, 0.1], aim: [-0.3, 0.6, -3.4], fov: 70 },
+      cockpit: { eye: [-0.32, 0.95, -0.14], aim: [-0.3, 0.43, -3.4], fov: 62 },
       hood: { eye: [0, 1.12, -1.2], aim: [0, 0.8, -7], fov: 66 },
       bumper: { eye: [0, 0.42, -2.62], aim: [0, 0.42, -8], fov: 70 },
       wheel: { eye: [1.64, 0.62, 2.25], aim: [0.86, 0.42, -2], fov: 62 },

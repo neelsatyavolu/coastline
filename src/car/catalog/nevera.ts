@@ -72,7 +72,7 @@ export const NEVERA: CarEntry = {
     ],
     dash: 'electric',
     mounts: {
-      cockpit: { eye: [-0.38, 1.02, 0.2], aim: [-0.35, 0.62, -3.3], fov: 70 },
+      cockpit: { eye: [-0.38, 1.02, 0.07], aim: [-0.35, 0.45, -3.3], fov: 62 },
       hood: { eye: [0, 1.1, -1.25], aim: [0, 0.8, -7], fov: 66 },
       bumper: { eye: [0, 0.45, -2.62], aim: [0, 0.45, -8], fov: 70 },
       wheel: { eye: [1.62, 0.62, 2.25], aim: [0.85, 0.42, -2], fov: 62 },

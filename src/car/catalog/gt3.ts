@@ -72,7 +72,7 @@ export const GT3: CarEntry = {
     ],
     dash: 'race',
     mounts: {
-      cockpit: { eye: [-0.36, 1.02, 0.5], aim: [-0.33, 0.6, -3], fov: 70 },
+      cockpit: { eye: [-0.36, 1.02, 0.51], aim: [-0.33, 0.43, -3], fov: 62 },
       // Ahead of the open bonnet vent, which is only a dark hole from above.
       hood: { eye: [0, 1.15, -1.34], aim: [0, 0.82, -7], fov: 66 },
       bumper: { eye: [0, 0.46, -2.5], aim: [0, 0.46, -8], fov: 70 },
