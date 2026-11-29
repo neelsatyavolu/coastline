@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { carById } from '../src/car/catalog';
 import { spawn } from '../src/car/physics';
-import { bump, shove, MAX_SHOVE } from '../src/net/contact';
+import { bump, changeIn, shove, MAX_SHOVE } from '../src/net/contact';
 import { joinSpot, JOIN_ROOM } from '../src/net/join';
 
 const spec = carById('gt3').spec;
@@ -21,6 +21,8 @@ describe('two players touching', () => {
     const theirs = bump(spec, front, spec, rear)!;
     expect(mine.closing).toBeCloseTo(20, 1);
     expect(mine.car.vf).toBeLessThan(25);
+    // Hard hits crumple more than they bounce.
+    expect(theirs.car.vf - mine.car.vf).toBeLessThan(20 * 0.15);
     expect(theirs.car.vf).toBeGreaterThan(15);
     expect(30 - mine.car.vf).toBeCloseTo(theirs.car.vf - 10, 1);
     // Both give ground, in opposite directions.
@@ -34,6 +36,11 @@ describe('two players touching', () => {
     expect(hit.other.z).toBeLessThan(0);
     // The change in the other car's speed along the world axes.
     expect(hit.push.dvz).toBeLessThan(-5);
+  });
+
+  it('measures what a hit did to a car, so a better answer can replace it', () => {
+    const before = at(0, 30);
+    expect(changeIn(before, { ...before, vf: 20, yawRate: 0.5 })).toEqual({ dvx: 0, dvz: 10, dyaw: 0.5 });
   });
 
   it('applies a shove the other player saw, within limits', () => {

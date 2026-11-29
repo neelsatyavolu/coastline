@@ -190,7 +190,7 @@ body:has(#pause:not([hidden])) :is(#hud, .rear-mirror) { visibility: hidden; }
 
 /* A drive shared with friends: the sky is the link creator's, and there is no traffic. */
 body:not(.in-room) .room-only { display: none !important; }
-body.in-room :is(.alone-only, fieldset[data-setting='conditions'], fieldset[data-setting='traffic']) { display: none; }
+body.in-room :is(.alone-only, fieldset[data-setting='conditions'], fieldset[data-setting='traffic'], fieldset[data-setting='damage']) { display: none; }
 .invite { display: grid; gap: 8px; width: 100%; }
 .invite-row { display: flex; gap: 8px; }
 .invite-link {
@@ -204,10 +204,16 @@ body.in-room :is(.alone-only, fieldset[data-setting='conditions'], fieldset[data
 .invite p { color: var(--haze); font-size: 15px; font-weight: 500; }
 .invite a { margin-left: 8px; }
 /* Under the Menu button and the camera's name, clear of the middle of the road. */
-.friends-line {
-  position: absolute; top: calc(var(--edge) + 84px); right: var(--edge); max-width: min(240px, 40vw);
-  text-align: right; font-size: 15px; font-weight: 500;
+.friends {
+  position: absolute; top: calc(var(--edge) + 84px); right: var(--edge); width: min(240px, 40vw);
+  display: grid; gap: 8px; text-align: right; font-size: 15px; font-weight: 500;
 }
+.scores { display: grid; gap: 4px; list-style: none; }
+.scores li { display: grid; grid-template-columns: auto 80px 2ch; justify-content: end; align-items: center; gap: 8px; }
+.scores .who { padding-right: 8px; border-right: 4px solid; line-height: 1.2; }
+.scores .health { height: 8px; background: rgb(241 244 240 / 28%); }
+.scores .health i { display: block; height: 100%; }
+.scores .wrecks { font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* Dials */
 #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 10px rgb(7 19 24 / 75%), 0 0 2px rgb(7 19 24 / 60%); }

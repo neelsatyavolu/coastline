@@ -4,7 +4,7 @@
  */
 export const SEATS = 4;
 /** Longest message a player may send, characters. */
-export const MAX_MESSAGE = 600;
+export const MAX_MESSAGE = 900;
 /** Close code: all four seats are taken. */
 export const ROOM_FULL = 4001;
 
@@ -13,6 +13,8 @@ const RATE = 60;
 
 /** A car as another player needs it to draw and hit it. */
 export interface Pose {
+  /** The sender's clock when it left, milliseconds since its page opened. */
+  readonly at: number;
   readonly x: number;
   readonly z: number;
   readonly heading: number;
@@ -29,13 +31,28 @@ export interface Pose {
   readonly solid: boolean;
   /** Has taken to the road: a car still on its title screen is not shown. */
   readonly driven: boolean;
+  /** 100 whole, 0 wrecked. */
+  readonly health: number;
+  /** Cars this player has wrecked. */
+  readonly score: number;
+  /** How battered each side looks, 0 to 1. */
+  readonly dentFront: number;
+  readonly dentRear: number;
+  readonly dentLeft: number;
+  readonly dentRight: number;
 }
 
 export interface Hello { readonly t: 'hello'; readonly car: string; readonly paint: number }
 export interface PoseMessage { readonly t: 'pose'; readonly pose: Pose; readonly rtt: number }
 /** The change in the other car's speed (world axes) from a hit the sender saw. */
-export interface Hit { readonly t: 'hit'; readonly to: number; readonly dvx: number; readonly dvz: number; readonly dyaw: number }
-export type ClientMessage = Hello | PoseMessage | Hit;
+export interface Hit {
+  readonly t: 'hit'; readonly to: number; readonly dvx: number; readonly dvz: number; readonly dyaw: number;
+  /** Closing speed of the hit, which both cars' damage is worked out from. */
+  readonly closing: number;
+}
+/** The sender is wrecked, and `by` did it. */
+export interface Wreck { readonly t: 'wreck'; readonly by: number }
+export type ClientMessage = Hello | PoseMessage | Hit | Wreck;
 
 export interface Peer { readonly slot: number; readonly hello: Hello | null }
 export type ServerMessage =
@@ -65,6 +82,8 @@ const slotOf = (value: unknown): number | null =>
   Number.isInteger(value) && within(value, 1, SEATS) ? (value as number) : null;
 
 const LIMITS = {
+  at: [0, 1e12], health: [0, 100], score: [0, 9999],
+  dentFront: [0, 1], dentRear: [0, 1], dentLeft: [0, 1], dentRight: [0, 1],
   x: [-1e7, 1e7], z: [-1e7, 1e7], heading: [-1e6, 1e6], vf: [-200, 200], vr: [-200, 200], yawRate: [-20, 20],
   steer: [-2, 2], brake: [0, 1], spin: [-500, 500], gear: [-1, 12], rpm: [0, 25000],
 } as const;
@@ -92,9 +111,13 @@ const messageOf = (data: Data): ClientMessage | null => {
   }
   if (data.t === 'hit') {
     const to = slotOf(data.to);
-    const { dvx, dvz, dyaw } = data;
+    const { dvx, dvz, dyaw, closing } = data;
     if (to === null || !within(dvx, -200, 200) || !within(dvz, -200, 200) || !within(dyaw, -20, 20)) return null;
-    return { t: 'hit', to, dvx, dvz, dyaw };
+    return within(closing, 0, 300) ? { t: 'hit', to, dvx, dvz, dyaw, closing } : null;
+  }
+  if (data.t === 'wreck') {
+    const by = slotOf(data.by);
+    return by === null ? null : { t: 'wreck', by };
   }
   return null;
 };

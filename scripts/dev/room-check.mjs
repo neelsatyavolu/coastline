@@ -27,7 +27,7 @@ const join = (origin = 'http://localhost:5273', id = '') => new Promise((resolve
   socket.addEventListener('error', () => reject(new Error('Could not connect')));
 });
 
-const pose = { x: 1, z: 2, heading: 0, vf: 3, vr: 0, yawRate: 0, steer: 0, brake: 0, spin: 0, gear: 1, rpm: 900, solid: true, driven: true };
+const pose = { at: 5, health: 90, score: 0, dentFront: 0, dentRear: 0.2, dentLeft: 0, dentRight: 0, x: 1, z: 2, heading: 0, vf: 3, vr: 0, yawRate: 0, steer: 0, brake: 0, spin: 0, gear: 1, rpm: 900, solid: true, driven: true };
 
 const a = await join();
 assert.deepEqual(await a.next(), { t: 'welcome', you: 1, peers: [] });
@@ -48,7 +48,7 @@ const c = await join();
 await c.next();
 await a.next();
 await b.next();
-a.say({ t: 'hit', to: 3, dvx: 1, dvz: 0, dyaw: 0 });
+a.say({ t: 'hit', to: 3, dvx: 1, dvz: 0, dyaw: 0, closing: 5 });
 a.say({ t: 'pose', pose, rtt: 0 });
 assert.equal((await c.next()).t, 'hit');
 assert.equal((await b.next()).t, 'pose', 'a hit goes only to the player hit');

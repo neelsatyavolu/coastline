@@ -74,7 +74,10 @@ export function createGame(
   let auto = true;
   const wheel = createWheelWatch();
   const damage = createDamageKeeper();
-  damage.setEnabled(preferences.damage === 'on');
+  /** Rules of a shared drive, where damage counts. */
+  const shared = stage.features.find((feature) => feature.sharedDamage)?.sharedDamage;
+  damage.setEnabled(shared !== undefined || preferences.damage === 'on');
+  const marks = () => stage.features.reduce((now, feature) => feature.shows?.(now) ?? now, damage.damage);
   let wear = createWear(stage.car, stage.entry);
   stage.scene.add(wear.group);
   let muted = startMuted;
@@ -271,7 +274,7 @@ export function createGame(
     } else if (action === 'reset') {
       simulation.reset();
       rig.snap();
-      const repair = damage.repair();
+      const repair = shared ? 'none' : damage.repair();
       if (repair !== 'none') hud.announce(repair === 'repaired' ? 'Repaired' : 'No repairs during a chase');
     } else if (action === 'autopilot') {
       auto = !auto;
@@ -315,7 +318,8 @@ export function createGame(
       : { shifts: [], impact: 0 };
     // Held back while paused, so nothing is scored or chased on a still frame.
     const happened = running ? stage.events.drain() : [];
-    damage.step(events.bumps ?? [], happened, step, selfDriving);
+    const bumps = events.bumps ?? [];
+    damage.step(shared ? bumps.map((b) => ({ ...b, speed: b.speed * shared.dentScale })) : bumps, happened, step, selfDriving);
     const car = simulation.view;
     const telemetry = simulation.telemetry;
     const speed = speedOf(car);
@@ -351,7 +355,7 @@ export function createGame(
     const garage = phase === 'driving' ? null : menu.garageView();
     const cockpit = photo.active ? photo.inCabin : rig.view === 'cockpit' && !garage;
     stage.car.setCockpitView(cockpit);
-    wear.update({ damage: damage.damage, car, originS, dt: step, cockpit, renderHeight });
+    wear.update({ damage: marks(), car, originS, dt: step, cockpit, renderHeight });
     if (events.recovered) {
       rig.snap();
       hud.announce('Back on the road');
@@ -381,7 +385,7 @@ export function createGame(
       feature.update?.({
         time, dt: step, carS: s, originS, camera: rig.camera, mirror: rear, car, speed, view: rig.view,
         quality: preferences.quality, traffic: preferences.traffic, audio, renderHeight, happened, selfDriving,
-        carId: spec.id, units: preferences.units, vehicles,
+        carId: spec.id, units: preferences.units, damage: marks(), vehicles,
       });
     }
     for (const feature of stage.features) {
@@ -390,6 +394,8 @@ export function createGame(
       rig.impact(speed);
       hud.jolt(speed);
     }
+    // A new car after a wreck.
+    for (const feature of stage.features) if (feature.mends?.()) damage.reset();
     // A feature may put the car back on the road (the police, after being busted).
     for (const feature of stage.features) {
       const back = feature.relocate?.();
@@ -614,7 +620,7 @@ export function createGame(
         if (next.conditions !== preferences.conditions) applyConditions(stage, next.conditions);
         muted = staysMuted(muted, preferences.volume, next.volume);
         preferences = next;
-        damage.setEnabled(next.damage === 'on');
+        damage.setEnabled(shared !== undefined || next.damage === 'on');
         savePreferences(next);
         applyVolume();
         if (quality) applyQuality();

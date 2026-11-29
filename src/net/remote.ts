@@ -1,8 +1,9 @@
 /**
- * Where another player's car is now: the last pose heard, carried forward by its
- * speed and the delay on the way, with corrections eased in rather than jumped.
+ * Where another player's car is at any moment: the last pose heard, carried
+ * forward by its speed from when it was sent, with corrections eased in. Send
+ * times come from the sender's own clock, so uneven delivery does not show.
  */
-import { wrapAngle } from '../core/math';
+import { clamp, wrapAngle } from '../core/math';
 import type { Pose } from './protocol';
 
 /** Longest a pose is carried forward, seconds. */
@@ -11,9 +12,16 @@ const REACH = 0.3;
 export const GHOST_AFTER = 1;
 export const GONE_AFTER = 10;
 /** How fast a correction is eased in, 1/s. */
-const EASE = 12;
+const EASE = 10;
 /** Corrections beyond this are a teleport, metres. */
 const SNAP = 8;
+/** How much the fastest delivery seen is allowed to age with each pose, s. */
+const DRIFT = 0.0005;
+/** Largest change of speed believed from two poses, m/s². */
+const MOST_ACCEL = 15;
+/** Longest a knock overrides what is heard, and slack on top of the round trip, s. */
+const LONGEST_HOLD = 0.4;
+const HOLD_SLACK = 0.05;
 
 export interface Knock {
   readonly x: number;
@@ -24,72 +32,97 @@ export interface Knock {
 }
 
 export interface Remote {
-  /** The car now, or null before anything is heard. */
-  readonly pose: Pose | null;
-  readonly visible: boolean;
-  readonly solid: boolean;
-  /** A new pose, sent `delay` seconds ago. */
-  push(pose: Pose, delay: number): void;
-  step(dt: number): void;
-  /** Moves it and changes its speed at once, after a hit, until it is next heard. */
-  knock(change: Knock): void;
+  /** The latest pose heard, as sent. */
+  readonly last: Pose | null;
+  /** The car at this time, in seconds on this browser's clock; null before anything is heard. */
+  at(now: number): Pose | null;
+  visible(now: number): boolean;
+  solid(now: number): boolean;
+  /** A pose arriving now, from a sender whose messages take `delay` seconds. */
+  push(pose: Pose, now: number, delay: number): void;
+  /** Moves it and changes its speed at once, after a hit, until its driver has felt it. */
+  knock(change: Knock, now: number): void;
 }
 
-const forward = (pose: Pose, seconds: number): Pose => {
-  const heading = pose.heading + (pose.yawRate * seconds) / 2;
+/** The pose being carried forward: from `start`, local seconds, speeding up by `accel`. */
+interface Base { readonly pose: Pose; readonly start: number; readonly accel: number }
+
+interface Offset { readonly x: number; readonly z: number; readonly heading: number; readonly since: number }
+
+const NONE: Offset = { x: 0, z: 0, heading: 0, since: 0 };
+
+const carried = ({ pose, start, accel }: Base, now: number): Pose => {
+  const age = clamp(now - start, 0, REACH);
+  // Braking stops a car; it does not send it backwards.
+  const bounded = pose.vf * (pose.vf + accel * age) < 0 ? -pose.vf / age : accel;
+  const vf = pose.vf + (bounded * age) / 2;
+  const heading = pose.heading + (pose.yawRate * age) / 2;
   const sin = Math.sin(heading);
   const cos = Math.cos(heading);
   return {
     ...pose,
-    x: pose.x + (sin * pose.vf + cos * pose.vr) * seconds,
-    z: pose.z + (-cos * pose.vf + sin * pose.vr) * seconds,
-    heading: pose.heading + pose.yawRate * seconds,
+    x: pose.x + (sin * vf + cos * pose.vr) * age,
+    z: pose.z + (-cos * vf + sin * pose.vr) * age,
+    heading: pose.heading + pose.yawRate * age,
+    vf: pose.vf + bounded * age,
   };
 };
 
-const NONE = { x: 0, z: 0, heading: 0 };
-
 export function createRemote(): Remote {
-  let heard: Pose | null = null;
-  /** Seconds `heard` has been carried forward. */
-  let age = 0;
-  let silent = 0;
+  let last: Pose | null = null;
+  let base: Base | null = null;
   let off = NONE;
+  let arrived = -Infinity;
+  /** What to add to the sender's clock to get this one, as of the fastest delivery. */
+  let clock: number | null = null;
+  let way = 0;
+  let held: { readonly from: number; readonly until: number } | null = null;
 
-  const target = (): Pose | null => heard && forward(heard, Math.min(age, REACH));
-  const shown = (): Pose | null => {
-    const at = target();
-    return at && { ...at, x: at.x + off.x, z: at.z + off.z, heading: at.heading + off.heading };
+  const at = (now: number): Pose | null => {
+    if (!base) return null;
+    const pose = carried(base, now);
+    const keep = Math.exp(-EASE * Math.max(0, now - off.since));
+    return { ...pose, x: pose.x + off.x * keep, z: pose.z + off.z * keep, heading: pose.heading + off.heading * keep };
   };
 
   return {
-    get pose() { return shown(); },
-    get visible() { return heard !== null && silent < GONE_AFTER; },
-    get solid() { return heard !== null && heard.solid && silent < GHOST_AFTER; },
-    push(pose, delay) {
-      const was = shown();
-      heard = pose;
-      age = Math.max(0, delay);
-      silent = 0;
-      const at = target()!;
-      const x = was ? was.x - at.x : 0;
-      const z = was ? was.z - at.z : 0;
-      off = was && Math.hypot(x, z) < SNAP ? { x, z, heading: wrapAngle(was.heading - at.heading) } : NONE;
+    get last() { return last; },
+    at,
+    visible: (now) => now - arrived < GONE_AFTER,
+    solid: (now) => last !== null && last.solid && now - arrived < GHOST_AFTER,
+    push(pose, now, delay) {
+      const sent = pose.at / 1000;
+      const sample = now - sent;
+      // A jump of a second or more is a new page or a woken machine: start over.
+      clock = clock === null || Math.abs(sample - clock) > 1 ? sample : Math.min(sample, clock + DRIFT);
+      way = last ? way + (delay - way) * 0.1 : delay;
+      const gap = last ? sent - last.at / 1000 : 0;
+      const accel = last && gap > 0.005 && gap < REACH ? clamp((pose.vf - last.vf) / gap, -MOST_ACCEL, MOST_ACCEL) : 0;
+      last = pose;
+      arrived = now;
+      // Sent before its driver could have heard of a knock: it would undo it.
+      if (held && now < held.until && sent + clock - way < held.from) return;
+      const was = at(now);
+      held = null;
+      base = { pose, start: sent + clock - way, accel };
+      const next = carried(base, now);
+      const x = was ? was.x - next.x : 0;
+      const z = was ? was.z - next.z : 0;
+      off = was && Math.hypot(x, z) < SNAP ? { x, z, heading: wrapAngle(was.heading - next.heading), since: now } : NONE;
     },
-    step(dt) {
-      age += dt;
-      silent += dt;
-      const keep = Math.exp(-EASE * dt);
-      off = { x: off.x * keep, z: off.z * keep, heading: off.heading * keep };
-    },
-    knock(change) {
-      const at = target();
-      if (!at) return;
-      heard = {
-        ...at, x: at.x + change.x, z: at.z + change.z,
-        vf: at.vf + change.vf, vr: at.vr + change.vr, yawRate: at.yawRate + change.yawRate,
+    knock(change, now) {
+      const pose = at(now);
+      if (!pose) return;
+      base = {
+        pose: {
+          ...pose, x: pose.x + change.x, z: pose.z + change.z,
+          vf: pose.vf + change.vf, vr: pose.vr + change.vr, yawRate: pose.yawRate + change.yawRate,
+        },
+        start: now,
+        accel: 0,
       };
-      age = 0;
+      off = NONE;
+      held = { from: now + way, until: now + Math.min(LONGEST_HOLD, 2 * way + HOLD_SLACK) };
     },
   };
 }

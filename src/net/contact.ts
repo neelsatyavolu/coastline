@@ -7,8 +7,8 @@ import type { CarState } from '../car/physics';
 import { clamp } from '../core/math';
 import { overlap, playerBox } from '../traffic/sim/collision';
 
-/** Bouncier than traffic: ramming a friend should send them somewhere. */
-const RESTITUTION = 0.35;
+/** Bounce: some at a nudge, very little once metal gives, as with real cars. */
+const restitution = (closing: number): number => Math.max(0.08, 0.3 - closing * 0.012);
 const FRICTION = 0.3;
 const MAX_YAW = 2.6;
 /** Most a single hit reported by the other player may change this car's speed, m/s. */
@@ -42,6 +42,13 @@ const moving = <T extends Moving>(car: T, vx: number, vz: number, yawRate: numbe
   const cos = Math.cos(car.heading);
   return { ...car, vf: vx * sin - vz * cos, vr: vx * cos + vz * sin, yawRate: clamp(yawRate, -MAX_YAW, MAX_YAW) };
 };
+
+/** What turned `before` into `after`. */
+export function changeIn(before: Moving, after: Moving): Push {
+  const [ax, az] = velocity(before);
+  const [bx, bz] = velocity(after);
+  return { dvx: bx - ax, dvz: bz - az, dyaw: after.yawRate - before.yawRate };
+}
 
 /** Metres moved per m/s of a reported hit, so the struck side can be told. */
 const NUDGE = 0.001;
@@ -94,7 +101,7 @@ export function bump<T extends Moving>(own: CarSpec, car: T, theirs: CarSpec, ot
   const closing = Math.max(0, -(vx * hit.nx + vz * hit.nz));
   const [wasX, wasZ] = [bx, bz];
   if (closing > 0) {
-    const j = impulse(hit.nx, hit.nz) * (1 + (closing > 1 ? RESTITUTION : 0));
+    const j = impulse(hit.nx, hit.nz) * (1 + (closing > 1 ? restitution(closing) : 0));
     apply(hit.nx, hit.nz, j);
     apply(-hit.nz, hit.nx, clamp(impulse(-hit.nz, hit.nx), -j * FRICTION, j * FRICTION));
   }

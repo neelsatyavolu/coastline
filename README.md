@@ -23,8 +23,9 @@ npm run dev          # http://localhost:5273
 ## Play with friends
 
 **Play with friends** on the start screen makes a link and copies it. Up to four
-players share one road, each in their own car, and the cars are solid. `T` jumps
-to a friend. A shared drive has no traffic, police, races or speed traps, because
+players share one road, each in their own car, and the cars are solid. Hits take
+health and dent both cars; a car at zero is wrecked, comes back four seconds
+later, and whoever rammed it scores. `T` jumps to a friend. A shared drive has no traffic, police, races or speed traps, because
 each browser would simulate its own.
 
 The relay is a Durable Object (`worker/index.ts`). To try it locally, run it

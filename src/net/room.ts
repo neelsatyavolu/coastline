@@ -9,6 +9,9 @@ const LENGTH = 10;
 export const SEAT_COLOURS = ['#ffb22e', '#4fc3f7', '#ff7a90', '#9be564'] as const;
 export const seatColour = (slot: number): string => SEAT_COLOURS[(slot - 1) % SEAT_COLOURS.length]!;
 
+/** A health bar's colour: yellow, red when nearly wrecked. */
+export const healthColour = (health: number): string => (health > 35 ? '#ffb22e' : '#ff4a32');
+
 export function roomFromQuery(search: string): string | null {
   const room = new URLSearchParams(search).get('room');
   return validRoom(room) ? room : null;

@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { allow, freeSlot, newBudget, parseClient, parseServer, SEATS, validRoom, type Pose } from '../src/net/protocol';
+import { poseOf } from './netPose';
 
-const pose: Pose = {
-  x: 2, z: -40, heading: 0.1, vf: 30, vr: 0, yawRate: 0, steer: 0, brake: 0, spin: 0, gear: 3, rpm: 5000, solid: true, driven: true,
-};
+const pose: Pose = poseOf({ x: 2, z: -40, heading: 0.1, vf: 30 });
 
 describe('multiplayer messages', () => {
   it('reads a pose, a hello and a hit', () => {
     expect(parseClient(JSON.stringify({ t: 'pose', pose, rtt: 40 }))).toEqual({ t: 'pose', pose, rtt: 40 });
     expect(parseClient('{"t":"hello","car":"gt3","paint":2}')).toEqual({ t: 'hello', car: 'gt3', paint: 2 });
-    expect(parseClient('{"t":"hit","to":2,"dvx":1,"dvz":-2,"dyaw":0.5}'))
-      .toEqual({ t: 'hit', to: 2, dvx: 1, dvz: -2, dyaw: 0.5 });
+    expect(parseClient('{"t":"hit","to":2,"dvx":1,"dvz":-2,"dyaw":0.5,"closing":8}'))
+      .toEqual({ t: 'hit', to: 2, dvx: 1, dvz: -2, dyaw: 0.5, closing: 8 });
+    expect(parseClient('{"t":"wreck","by":3}')).toEqual({ t: 'wreck', by: 3 });
   });
 
   it('drops anything malformed, oversized or out of range', () => {
@@ -18,8 +18,10 @@ describe('multiplayer messages', () => {
       'nonsense', 'null', '[]', '{"t":"other"}', '{"t":"hello","car":"<b>","paint":0}',
       JSON.stringify({ t: 'pose', pose: { ...pose, x: 'a' }, rtt: 0 }),
       JSON.stringify({ t: 'pose', pose: { ...pose, vf: 1e9 }, rtt: 0 }),
-      JSON.stringify({ t: 'hello', car: 'gt3', paint: 0, pad: 'x'.repeat(2000) }),
-      '{"t":"hit","to":9,"dvx":0,"dvz":0,"dyaw":0}',
+      JSON.stringify({ t: 'hello', car: 'gt3', paint: 0, pad: 'x'.repeat(3000) }),
+      '{"t":"hit","to":9,"dvx":0,"dvz":0,"dyaw":0,"closing":1}',
+      '{"t":"wreck","by":7}',
+      JSON.stringify({ t: 'pose', pose: { ...pose, health: 500 }, rtt: 0 }),
     ]) expect(parseClient(bad), bad.slice(0, 60)).toBeNull();
   });
 
