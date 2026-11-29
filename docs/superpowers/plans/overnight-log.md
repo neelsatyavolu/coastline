@@ -12,6 +12,8 @@ on/off setting was deployed later the same day from commit `0744c7e` (version
 cockpit views from commit `720bbf0` (version `b6835e0d`). The Porsche 911 GT3 RS,
 Ferrari 296 GT3 and Toyota GR Supra GT300 went live from commit `0795167`
 (version `edfa4b23`); the owner states they have permission for the Supra model.
+Cabin shading and the Porsche and Supra dash screen fixes went live on 2026-11-29
+from commit `7851a31` (version `a72c77d6`).
 
 ## Skipped to finish sooner (owner asked on 2026-11-28)
 
