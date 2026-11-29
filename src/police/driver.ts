@@ -12,11 +12,13 @@ import { clamp, wrapAngle } from '../core/math';
 import { overlap, type Box } from '../traffic/sim/collision';
 import { perMetre, type Player, type Vehicle } from '../traffic/sim/state';
 import { boxObstacle, chooseLane, followLimit, vehicleObstacles, type Looker, type Obstacle } from './gaps';
+import { ENCLOSE_RANGE, ENCLOSE_SPEED, encloseStep } from './enclose';
+import { UNIT_PERFORMANCE, type UnitKind } from './tiers';
 import { cornerSpeed } from '../world/bendSpeed';
 import { barrierSea } from '../world/lanes';
 import { lateralX, roadHeading } from '../world/road';
 
-export type UnitKind = 'cruiser' | 'suv';
+export type { UnitKind } from './tiers';
 /** `chase` drives at the player, `parked` is part of a roadblock, `leave` has given up. */
 export type Role = 'chase' | 'parked' | 'leave';
 
@@ -34,7 +36,7 @@ export interface Unit {
   readonly spin: number;
   /** Seconds left of being knocked about. */
   readonly stun: number;
-  /** Which place round the player it keeps: 0 behind (the one that nudges), 1 beside, 2 ahead... */
+  /** Which place round the player it keeps: 0 behind (the one that nudges), 1 ahead, 2 and 3 beside... */
   readonly slot: number;
   /** The wanted level it was sent at. */
   readonly level: number;
@@ -56,43 +58,51 @@ export interface UnitSize {
   readonly mass: number;
 }
 
-/** Footprints from the models (car-models.md), without mirrors. */
+/** Footprints from the models (car-models.md and the catalog), without mirrors. */
 export const UNIT_SIZE: Readonly<Record<UnitKind, UnitSize>> = {
   cruiser: { halfLength: 2.69, halfWidth: 0.96, height: 1.59, mass: 1900 },
   suv: { halfLength: 2.52, halfWidth: 1.0, height: 1.71, mass: 2300 },
+  emira: { halfLength: 2.21, halfWidth: 0.95, height: 1.23, mass: 1650 },
+  '765lt': { halfLength: 2.3, halfWidth: 0.98, height: 1.2, mass: 1650 },
+  jesko: { halfLength: 2.31, halfWidth: 1.02, height: 1.21, mass: 1700 },
 };
 
-/** Fastest any unit drives, m/s. */
-export const TOP_SPEED = 95;
-/** Share of the player's speed a unit may run at while closing in. */
-export const CHASE_SHARE = 1.08;
+/** Share of the player's speed a unit may run at while closing in, at level 1 and per level above. */
+const CHASE_SHARE = 1.06;
+const SHARE_PER_LEVEL = 0.02;
 /** A unit far off drives at least this fast, so a slow player is caught. */
 const RESPONSE_SPEED = 45;
 /** Beyond this, a unit is closing in rather than keeping its place. */
 const FAR = 80;
-const ACCEL = 6.5;
-const BRAKE = 9;
-/** Braking the bend check allows for; harder than traffic, short of a panic stop. */
-const BEND_BRAKE = 7;
-const LATERAL_GRIP = 9;
+/** The bend check allows for this much less than full braking: short of a panic stop. */
+const BEND_SPARE = 2;
 /**
- * `cornerSpeed` allows 9.5 m/s² round a bend; a pursuit driver takes about 12, as
- * a sports car can, so the speed scales by the square root of 12 / 9.5.
+ * `cornerSpeed` allows 9.5 m/s² round a bend; a pursuit driver takes 3 more than
+ * the car's steering grip, so the speed scales by the square root of the ratio.
  */
-const BEND_MARGIN = 1.12;
+const BEND_GRIP = 9.5;
+const BEND_EXTRA = 3;
 const PLAYER_HALF_LENGTH = 2.32;
 const PLAYER_HALF_WIDTH = 1.02;
-/** Places round the player: metres ahead along its way, and which side (0 in line). */
+/** Places round the player: metres ahead along its way, and which side (0 in line, 1 the roomier). */
 const SLOTS: ReadonlyArray<{ readonly along: number; readonly side: number }> = [
-  { along: -13, side: 0 }, { along: -1, side: 1 }, { along: 18, side: 0 }, { along: -1, side: -1 }, { along: -26, side: 0 },
+  { along: -13, side: 0 }, { along: 16, side: 0 }, { along: -0.5, side: 1 }, { along: -0.5, side: -1 },
+  { along: -26, side: 0 }, { along: 30, side: 0 },
 ];
 /** Tighter places once the player has all but stopped. */
 const BOX: ReadonlyArray<{ readonly along: number; readonly side: number }> = [
-  { along: -7.5, side: 0 }, { along: 0, side: 1 }, { along: 7.5, side: 0 }, { along: 0, side: -1 }, { along: -14, side: 0 },
+  { along: -6.8, side: 0 }, { along: 6.8, side: 0 }, { along: 0, side: 1 }, { along: 0, side: -1 },
+  { along: -14, side: 0 }, { along: 14, side: 0 },
 ];
+/** The places ahead of the player: whoever holds one brakes it down. */
+const AHEAD = new Set([1, 5]);
+/** Below this the player is as good as stopped, m/s. */
+const SLOW = 6;
 const BESIDE = 2.75;
 const NUDGE_TIME = 2.6;
 const NUDGE_REST = 9;
+/** Each level above 2 rests this much less between nudges, seconds. */
+const KEENER = 1.5;
 const NUDGE_READY = 2;
 /** Fastest a nudging unit closes sideways, m/s: well under a hard hit. */
 const NUDGE_RATE = 1.6;
@@ -115,6 +125,16 @@ const reach = (yaw: number, size: UnitSize): { along: number; across: number } =
   along: size.halfLength * Math.abs(Math.cos(yaw)) + size.halfWidth * Math.abs(Math.sin(yaw)),
   across: size.halfWidth * Math.abs(Math.cos(yaw)) + size.halfLength * Math.abs(Math.sin(yaw)),
 });
+
+/** How far a unit, however it is turned, reaches along and across the road. */
+export const reachOf = (unit: Pick<Unit, 'kind' | 'yaw'>): { along: number; across: number } =>
+  reach(unit.yaw, UNIT_SIZE[unit.kind]);
+
+/** Where a place round the player is: distance down the road, and across it before keeping on the road. */
+export function placeFor(slot: number, quarry: Player, way: 1 | -1): { s: number; u: number } {
+  const place = (Math.abs(quarry.vs) < SLOW ? BOX : SLOTS)[slot % SLOTS.length]!;
+  return { s: quarry.s + way * place.along, u: quarry.u + place.side * roomySide(quarry) * BESIDE };
+}
 
 function obstacles(unit: Unit, around: readonly Vehicle[], others: readonly Unit[], blocks: readonly Box[]): Obstacle[] {
   const out = vehicleObstacles(around, unit.s);
@@ -159,7 +179,7 @@ function plan(unit: Unit, quarry: Player): { way: 1 | -1; target: number; along:
   const behind = (quarry.s - unit.s) * qWay > 0;
   // Coming the other way it carries on past, then turns; ahead and turned, it holds the place ahead.
   const way: 1 | -1 = behind ? qWay : facing;
-  const boxed = Math.abs(quarry.vs) < 6;
+  const boxed = Math.abs(quarry.vs) < SLOW;
   const slot = (boxed ? BOX : SLOTS)[unit.slot % SLOTS.length]!;
   const target = quarry.s + qWay * slot.along;
   const along = (target - unit.s) * way;
@@ -185,9 +205,18 @@ export function chaseStep(
   if (unit.role === 'parked') return unit.stun > 0 || unit.v !== 0 || unit.side !== 0 ? tumble({ ...unit, stun: Math.max(unit.stun, dt) }, dt) : unit;
   if (unit.stun > 0) return tumble(unit, dt);
   const size = UNIT_SIZE[unit.kind];
+  const can = UNIT_PERFORMANCE[unit.kind];
   const list = obstacles(unit, around, others, blocks);
   const qSpeed = Math.abs(quarry.vs);
   const { way, along, far, side, boxed } = plan(unit, quarry);
+  if (boxed && unit.role === 'chase' && Math.abs(quarry.s - unit.s) < ENCLOSE_RANGE && Math.abs(unit.v) < ENCLOSE_SPEED) {
+    const qWay: 1 | -1 = Math.abs(quarry.vs) > 1.5 ? (quarry.vs > 0 ? 1 : -1) : Math.cos(unit.yaw) >= 0 ? 1 : -1;
+    const place = BOX[unit.slot % BOX.length]!;
+    const offset = { along: place.along, across: place.side * roomySide(quarry) * BESIDE };
+    // Rolling with the player: the place moves on while it still creeps.
+    const moved = encloseStep(unit, quarry, qWay, offset, can, size.halfWidth, dt);
+    return clearOf(keepInside(moved), list);
+  }
   const facing = Math.cos(unit.yaw) >= 0 ? 1 : -1;
   const turning = facing !== way;
 
@@ -195,7 +224,7 @@ export function chaseStep(
   const canNudge = unit.slot === 0 && unit.level >= 2 && unit.role === 'chase' && !far && !boxed && qSpeed > 12;
   const settled = canNudge && Math.abs(along) < 6 ? unit.settled + dt : 0;
   let nudge = unit.nudge > 0 ? unit.nudge - dt : Math.min(0, unit.nudge + dt);
-  if (unit.nudge > 0 && nudge <= 0) nudge = -NUDGE_REST;
+  if (unit.nudge > 0 && nudge <= 0) nudge = -(NUDGE_REST - Math.max(0, unit.level - 2) * KEENER);
   if (nudge === 0 && settled > NUDGE_READY) nudge = NUDGE_TIME;
   const nudging = nudge > 0 && canNudge;
 
@@ -218,15 +247,16 @@ export function chaseStep(
   const lane = choice.u;
 
   // How fast.
-  const chase = Math.min(TOP_SPEED, Math.max(qSpeed * CHASE_SHARE, Math.abs(quarry.s - unit.s) > FAR ? RESPONSE_SPEED : qSpeed + 6));
+  const share = CHASE_SHARE + Math.max(0, unit.level - 1) * SHARE_PER_LEVEL;
+  const chase = Math.min(can.topSpeed, Math.max(qSpeed * share, Math.abs(quarry.s - unit.s) > FAR ? RESPONSE_SPEED : qSpeed + 6));
   let speed = far ? (facing !== way || !behind(unit, quarry) ? 28 : chase) : clamp(qSpeed + alongTarget * 0.45, 0, chase);
-  if (!far && !nudging && unit.slot === 2 && alongTarget < 4) speed = Math.max(0, Math.min(speed, qSpeed - 1.5));
+  // In place ahead: brake the player down, harder at higher levels.
+  if (!far && !nudging && AHEAD.has(unit.slot) && alongTarget < 4) speed = Math.max(0, Math.min(speed, qSpeed - 1.5 - unit.level * 0.5));
   if (unit.role === 'leave') speed = 24;
   if (turning) speed = 6;
-  speed = Math.min(speed, cornerSpeed(unit.s, facing, BEND_BRAKE) * BEND_MARGIN, followLimit(me, facing, everyone), choice.yield);
-  // Reverse a little when parked just past its place round a stopped player.
-  if (boxed && !far && alongTarget < -2 && Math.abs(along) < 25) speed = -3;
-  const accel = speed > unit.v ? ACCEL : BRAKE;
+  const bend = cornerSpeed(unit.s, facing, can.brake - BEND_SPARE) * Math.sqrt((can.grip + BEND_EXTRA) / BEND_GRIP);
+  speed = Math.min(speed, bend, followLimit(me, facing, everyone), choice.yield);
+  const accel = speed > unit.v ? can.accel : can.brake;
   const v = unit.v + clamp(speed - unit.v, -accel * dt, accel * dt);
 
   // Steering: aim the heading at a sideways speed that brings it into its strip.
@@ -235,7 +265,7 @@ export function chaseStep(
   const forward = Math.max(Math.abs(v), 4);
   const aim = way > 0 ? Math.atan2(vu, forward) : Math.PI - Math.atan2(vu, forward);
   const error = wrapAngle((turning ? (way > 0 ? 0 : Math.PI) : aim) - unit.yaw);
-  const maxRate = Math.min(2.2, LATERAL_GRIP / Math.max(Math.abs(v), 1)) * (Math.abs(v) < 0.5 ? 0.2 : 1);
+  const maxRate = Math.min(2.2, can.grip / Math.max(Math.abs(v), 1)) * (Math.abs(v) < 0.5 ? 0.2 : 1);
   const yawRate = clamp(error * 4, -maxRate, maxRate);
   const steer = clamp(Math.atan((yawRate * 2.9) / Math.max(Math.abs(v), 1)) * Math.sign(v || 1), -0.6, 0.6);
   const next = move({ ...unit, v, nudge, settled, steer, side: unit.side * Math.exp(-4 * dt), spin: 0 }, yawRate, dt);

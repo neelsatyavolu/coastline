@@ -21,6 +21,7 @@ import { createRandom } from '../traffic/sim/spawn';
 import { playerOn } from '../traffic/sim/traffic';
 import { browserPad } from '../core/gamepad';
 import { asTraffic } from './asTraffic';
+import { boxedIn, closedSides, OPEN, type Sides } from './box';
 import { lineThrough, SPIKE_LEAD } from './roadblock';
 import type { Player, Vehicle } from '../traffic/sim/state';
 import { lateralX, roadY } from '../world/road';
@@ -34,9 +35,13 @@ import { createResponse } from './response';
 import { createPoliceScreen } from './screen';
 import { blendUnit, heliSound, sirenFor, type PoliceSound } from './sound';
 import { createSpikeRender } from './spikeRender';
+import { fleetFor } from './tiers';
 import { createSquad, nearestUnit } from './units';
 
 export type { PoliceSound } from './sound';
+
+/** The box shows once the police are this near and the player this slow, metres and m/s. */
+const BOX_SHOWN = { range: 15, speed: 15 };
 
 /** Seconds the busted sheet shows before the car is back on the road. */
 export const BUSTED_TIME = 4.5;
@@ -83,6 +88,8 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
   let pursuit: Pursuit = NO_PURSUIT;
   let forced = import.meta.env.DEV ? parseWanted(location.search) : null;
   let quarry: Player = { s: 0, u: 0, vs: 0, halfLength: 2.3, halfWidth: 1 };
+  let sides: Sides = OPEN;
+  let closing = false;
   let before: readonly Unit[] = [];
   let steps = 0;
   let carry = 0;
@@ -112,8 +119,11 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
   };
 
   let warmed = false;
+  /** Loads the cars for this level and the next, so they are ready before they are due. */
   const prepare = (): void => {
-    render.prepare(group.parent);
+    const upTo = Math.min(5, Math.max(2, pursuit.level + 1));
+    const kinds = Array.from({ length: upTo }, (_, i) => fleetFor((i + 1) as Pursuit['level']).kinds).flat();
+    render.prepare(group.parent, kinds);
     // The helicopter, its beam and the spike strips need no download, only their shaders.
     if (warmed || !renderer || !(group.parent instanceof THREE.Scene)) return;
     warmed = true;
@@ -236,11 +246,15 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
         forced = null;
       }
       // Self-driving crashes are not the player's; with no chase on, nothing runs.
-      const heard = frame.selfDriving ? frame.happened.filter((e) => e.type !== 'crash') : frame.happened;
+      const heard = frame.selfDriving ? frame.happened.filter((e) => e.type !== 'crash' && e.type !== 'pit') : frame.happened;
+      sides = squad.units.length > 0 ? closedSides(quarry, squad.units) : OPEN;
       if (!(frame.selfDriving && pursuit.level === 0)) {
         const units = nearestUnit(squad.units, quarry);
         const nearest = response.heli?.sees ? Math.min(units ?? Infinity, HELI_SIGHT) : units;
-        const step = stepPursuit(pursuit, heard, { nearest, speed: speedOf(frame.car) }, frame.dt);
+        const speed = speedOf(frame.car);
+        closing = units !== null && units <= BOX_SHOWN.range && speed < BOX_SHOWN.speed
+          && Object.values(sides).filter(Boolean).length >= 2;
+        const step = stepPursuit(pursuit, heard, { nearest, speed, boxed: boxedIn(sides) }, frame.dt);
         pursuit = step.pursuit;
         react(step.events);
       }
@@ -254,7 +268,7 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
       }
       look(frame);
       if (frame.dt > 0) {
-        squad.manage(pursuit, quarry, hidden, vehicles(), random, frame.dt);
+        squad.manage(pursuit, quarry, hidden, vehicles(), random, frame.dt, render.has);
         const speed = speedOf(frame.car);
         const target = {
           x: frame.car.x, z: frame.car.z, vx: Math.sin(frame.car.heading) * speed, vz: -Math.cos(frame.car.heading) * speed,
@@ -280,6 +294,7 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
       screen.update({
         pursuit, flat, siren: sirenBearing(frame), sirenRed: Math.floor(time * 2.5) % 2 === 0,
         helicopter: response.heli?.sees ?? false, roadblock: response.roadblock !== null, dt: frame.dt,
+        box: closing || pursuit.pinned > 0 ? sides : null,
       });
     },
     collide(car, dt, spec) {

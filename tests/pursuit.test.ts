@@ -7,9 +7,9 @@ import {
 
 const DT = 0.1;
 /** Police close by but not on top of the player, who is moving. */
-const NEAR: Sighting = { nearest: 60, speed: 30 };
-const LOST: Sighting = { nearest: 400, speed: 30 };
-const PINNED: Sighting = { nearest: 5, speed: 0 };
+const NEAR: Sighting = { nearest: 60, speed: 30, boxed: false };
+const LOST: Sighting = { nearest: 400, speed: 30, boxed: false };
+const PINNED: Sighting = { nearest: 5, speed: 0, boxed: true };
 
 const traffic = (speed = 8): GameEvent => ({ type: 'crash', target: 'traffic', speed, id: 1 });
 const police = (speed = 10): GameEvent => ({ type: 'crash', target: 'police', speed, id: 2 });
@@ -88,7 +88,7 @@ describe('levels', () => {
     const one = hit(chase(1), traffic());
     expect(one.pursuit.level).toBe(1);
     expect(one.events).toEqual([]);
-    const later = run(one.pursuit, 90, NEAR).pursuit;
+    const later = run(one.pursuit, 40, NEAR).pursuit;
     const two = hit(later, jumped);
     expect(two.pursuit.level).toBe(2);
     expect(two.events).toEqual([{ type: 'wanted', level: 2 }]);
@@ -121,6 +121,36 @@ describe('levels', () => {
   });
 });
 
+describe('PIT', () => {
+  const pit: GameEvent = { type: 'pit', target: 'police', id: 1 };
+
+  it('counts as one strike, police or traffic', () => {
+    const car: GameEvent = { type: 'pit', target: 'traffic', id: 2 };
+    expect(hit(NO_PURSUIT, pit, car).pursuit.level).toBe(0);
+    expect(hit(NO_PURSUIT, pit, car, car).pursuit.level).toBe(1);
+    expect(hit(chase(2), pit).pursuit.level).toBe(2);
+    expect(hit(chase(2), pit, pit).pursuit.level).toBe(3);
+  });
+});
+
+describe('staying on the run', () => {
+  it('adds a level for each 60 s chased, and says so', () => {
+    const almost = run(chase(1), 59.9, NEAR);
+    expect(almost.pursuit.level).toBe(1);
+    const risen = run(almost.pursuit, 0.2, NEAR);
+    expect(risen.pursuit.level).toBe(2);
+    expect(risen.events).toEqual([{ type: 'wanted', level: 2 }]);
+    expect(run(chase(1), 245, NEAR).pursuit.level).toBe(5);
+  });
+
+  it('does not count time out of sight, and starts again after any rise', () => {
+    const half = run(chase(1), 50, NEAR).pursuit;
+    expect(run(half, 15, LOST).pursuit.since).toBeCloseTo(50, 5);
+    expect(hit(half, police()).pursuit).toMatchObject({ level: 2 });
+    expect(hit(half, police()).pursuit.since).toBeLessThan(1);
+  });
+});
+
 describe('escape', () => {
   it('takes 12 + 4 per level seconds out of sight', () => {
     for (const level of [1, 2, 3, 4, 5] as const) {
@@ -145,13 +175,13 @@ describe('escape', () => {
 
   it('starts over if the police get back within 350 m', () => {
     const cooling = run(chase(1), 15, LOST).pursuit;
-    const found = stepPursuit(cooling, [], { nearest: 350, speed: 30 }, DT).pursuit;
+    const found = stepPursuit(cooling, [], { nearest: 350, speed: 30, boxed: false }, DT).pursuit;
     expect(found).toMatchObject({ state: 'chased', unseen: 0 });
     expect(run(found, 15.9, LOST).pursuit.level).toBe(1);
   });
 
   it('counts no police at all as out of sight', () => {
-    expect(run(chase(1), 16, { nearest: null, speed: 30 }).pursuit.state).toBe('free');
+    expect(run(chase(1), 16, { nearest: null, speed: 30, boxed: false }).pursuit.state).toBe('free');
   });
 
   it('keeps the countdown through a strike while cooling', () => {
@@ -185,13 +215,18 @@ describe('busted', () => {
     expect(caught.events).toEqual([{ type: 'busted' }]);
   });
 
-  it('needs speed under 3 m/s and police within 12 m, without a break', () => {
-    expect(run(chase(1), 10, { nearest: 12.1, speed: 0 }).pursuit.state).toBe('chased');
-    expect(run(chase(1), 10, { nearest: 5, speed: 3 }).pursuit.state).toBe('chased');
-    expect(run(chase(1), 3, { nearest: 12, speed: 2.9 }).pursuit.state).toBe('busted');
-    const broken = run(run(chase(1), 2.9, PINNED).pursuit, DT, NEAR).pursuit;
-    expect(broken.pinned).toBe(0);
-    expect(run(broken, 2.9, PINNED).pursuit.state).toBe('chased');
+  it('needs to be boxed in and under 4 m/s: police close by are not enough', () => {
+    expect(run(chase(1), 10, { nearest: 3, speed: 0, boxed: false }).pursuit.state).toBe('chased');
+    expect(run(chase(1), 10, { nearest: 5, speed: 4, boxed: true }).pursuit.state).toBe('chased');
+    expect(run(chase(1), 3, { nearest: 5, speed: 3.9, boxed: true }).pursuit.state).toBe('busted');
+  });
+
+  it('drains twice as fast as it fills once a way out opens', () => {
+    const held = run(chase(1), 2, PINNED).pursuit;
+    const jostled = run(held, 0.2, NEAR).pursuit;
+    expect(jostled.pinned).toBeCloseTo(1.6, 5);
+    expect(run(jostled, 1.4, PINNED).pursuit.state).toBe('busted');
+    expect(run(held, 1.1, NEAR).pursuit.pinned).toBe(0);
   });
 
   it('cannot happen without a chase', () => {
@@ -254,7 +289,7 @@ describe('resetting the car', () => {
     const bus = createEventBus();
     const simulation = createSimulation(500, [], bus);
     simulation.reset();
-    const after = stepPursuit(chase(3), bus.drain(), { nearest: 60, speed: 0 }, DT);
+    const after = stepPursuit(chase(3), bus.drain(), { nearest: 60, speed: 0, boxed: false }, DT);
     expect(after.pursuit.level).toBe(3);
     expect(after.events).toEqual([]);
   });
@@ -264,11 +299,11 @@ describe('what the police send', () => {
   it('grows with the level', () => {
     expect([0, 1, 2, 3, 4, 5].map((level) => responseFor(level as Pursuit['level']))).toEqual([
       { cars: 0, roadblocks: false, spikes: false, helicopter: false },
-      { cars: 1, roadblocks: false, spikes: false, helicopter: false },
-      { cars: 2, roadblocks: false, spikes: false, helicopter: false },
-      { cars: 3, roadblocks: true, spikes: false, helicopter: false },
-      { cars: 4, roadblocks: true, spikes: true, helicopter: false },
-      { cars: 5, roadblocks: true, spikes: true, helicopter: true },
+      { cars: 3, roadblocks: false, spikes: false, helicopter: false },
+      { cars: 4, roadblocks: false, spikes: false, helicopter: false },
+      { cars: 4, roadblocks: true, spikes: false, helicopter: false },
+      { cars: 5, roadblocks: true, spikes: true, helicopter: false },
+      { cars: 6, roadblocks: true, spikes: true, helicopter: true },
     ]);
   });
 });

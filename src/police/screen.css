@@ -26,6 +26,25 @@
 .siren-marker.red svg { color: var(--redline); }
 .siren-marker.blue svg { color: #4f8dff; }
 
+/* Boxed in: your car seen from above, a bar lighting on each side that is shut. */
+.boxed {
+  position: absolute; left: 50%; bottom: calc(var(--edge) + 150px); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 12px; pointer-events: none; white-space: nowrap;
+  font-size: 20px; font-weight: 500; font-variant-numeric: tabular-nums; text-shadow: 0 1px 6px rgb(7 19 24 / 80%);
+}
+.boxed[hidden] { display: none; }
+.boxed-plan { position: relative; width: 44px; height: 56px; }
+.boxed-plan b { position: absolute; left: 13px; top: 12px; width: 18px; height: 32px; background: var(--fog); border-radius: 5px; }
+.boxed-plan i { position: absolute; background: rgb(241 244 240 / 28%); }
+.boxed-plan i.front, .boxed-plan i.back { left: 11px; width: 22px; height: 5px; }
+.boxed-plan i.left, .boxed-plan i.right { top: 14px; width: 5px; height: 28px; }
+.boxed-plan i.front { top: 0; }
+.boxed-plan i.back { bottom: 0; }
+.boxed-plan i.left { left: 1px; }
+.boxed-plan i.right { right: 1px; }
+.boxed-plan i.shut { background: var(--redline); }
+.boxed.held p { color: var(--redline); }
+
 /* Busted: a sheet from the left edge like the pause sheet, the scene still visible. */
 .busted {
   position: fixed; inset: 0; display: flex; z-index: 5;
@@ -38,9 +57,9 @@
 .busted p { max-width: 30ch; }
 .busted .busted-next { color: var(--haze); font-size: 16px; font-weight: 500; }
 
-#hud.quiet .wanted, #hud.quiet .siren-marker { visibility: hidden; }
+#hud.quiet .wanted, #hud.quiet .siren-marker, #hud.quiet .boxed { visibility: hidden; }
 /* The busted sheet stands alone: the dials and the strip step back as for the pause sheet. */
-#hud.police-busted :is(.postmile, .minimap, .bend-callout, .wanted, .siren-marker) { visibility: hidden; }
+#hud.police-busted :is(.postmile, .minimap, .bend-callout, .wanted, .siren-marker, .boxed) { visibility: hidden; }
 
 /* The pause sheet (and the garage in it) covers the busted sheet while it is open. */
 body:has(#pause:not([hidden])) .busted { visibility: hidden; }

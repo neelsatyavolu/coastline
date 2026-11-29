@@ -12,16 +12,18 @@ import { landLimit } from '../car/barriers';
 import { barrierSea, openLanes, laneCentre } from '../world/lanes';
 import { lateralX } from '../world/road';
 import { bump } from './contact';
-import { chaseStep, createUnit, type Unit, type UnitKind } from './driver';
+import { chaseStep, createUnit, type Unit } from './driver';
+import { assignPlaces } from './places';
 import type { Pursuit } from './pursuit';
+import { KIND_TIER, fleetFor, kindFor, type UnitKind } from './tiers';
 
 export const SPAWN_MIN = 150;
 /** Units this far away have lost the player for good and are taken off the road. */
 const DROP = 900;
 /** Roadblock cars are kept this far off, metres (the response gives up on a roadblock at 2,500 m). */
 const PARKED_DROP = 2600;
-/** Seconds between new units joining. */
-const SPAWN_EVERY = 2.5;
+/** Seconds between sharing out the places round the player again. */
+const SHARE_EVERY = 0.5;
 /** Seconds after a level rises in which units join even while the player is out of sight. */
 const REINFORCE = 8;
 
@@ -70,16 +72,17 @@ export interface Squad {
   add(unit: Unit): void;
   /** One fixed physics step: every unit drives, then contact with the player. */
   step(car: CarState, dt: number, spec: CarSpec, around: readonly Vehicle[]): Hit | null;
-  /** Once a frame: units join or leave to suit the pursuit. */
-  manage(pursuit: Pursuit, quarry: Player, hidden: Hidden, around: readonly Vehicle[], random: Random, dt: number): void;
+  /** Once a frame: units join or leave to suit the pursuit. `ready`: which kinds can be drawn. */
+  manage(
+    pursuit: Pursuit, quarry: Player, hidden: Hidden, around: readonly Vehicle[], random: Random, dt: number,
+    ready?: (kind: UnitKind) => boolean,
+  ): void;
   /** A level has just risen: send help even while the player is out of sight. */
   alert(): void;
   /** The chase is over: everyone turns their lights off and drives on. */
   standDown(): void;
   clear(): void;
 }
-
-const kindFor = (slot: number, level: number): UnitKind => (level >= 3 && slot % 2 === 1 ? 'suv' : slot === 4 ? 'suv' : 'cruiser');
 
 export function createSquad(events: EventBus): Squad {
   let units: readonly Unit[] = [];
@@ -88,6 +91,7 @@ export function createSquad(events: EventBus): Squad {
   let clock = 0;
   let wait = 0;
   let reinforce = 0;
+  let share = 0;
   const contacts = createContactLog(HARD_HIT.police);
 
   return {
@@ -123,17 +127,32 @@ export function createSquad(events: EventBus): Squad {
       units = moved;
       return touched ? { car: pushed, impact } : null;
     },
-    manage(pursuit, quarry, hidden, around, random, dt) {
+    manage(pursuit, quarry, hidden, around, random, dt, ready = () => true) {
       reinforce = Math.max(0, reinforce - dt);
       wait = Math.max(0, wait - dt);
       // A roadblock is set up 800 m ahead or more (at the next good site), so its cars wait further out.
       const far = (u: Unit): boolean => Math.abs(u.s - quarry.s) > (u.role === 'parked' ? PARKED_DROP : DROP);
       units = units.filter((u) => !far(u) && !(u.role === 'leave' && Math.abs(u.s - quarry.s) > 220 && hidden(u.s, u.u))
         && !(u.role === 'parked' && (u.s - quarry.s) * Math.sign(quarry.vs || 1) < -320 && hidden(u.s, u.u)));
-      // A rising level reaches units already out; each keeps its own place round the player.
+      // A rising level reaches units already out.
       units = units.map((u) => (u.role === 'chase' && u.level !== pursuit.level ? { ...u, level: pursuit.level } : u));
+      // A car of an older tier makes way for the new one once nobody can see it go.
+      if (pursuit.state === 'chased') {
+        units = units.filter((u) => {
+          if (u.role !== 'chase' || Math.abs(u.s - quarry.s) < SPAWN_MIN) return true;
+          const tier = KIND_TIER[kindFor(u.slot, pursuit.level, ready)];
+          const outdated = KIND_TIER[u.kind] < tier && !fleetFor(tier).kinds.includes(u.kind);
+          return !(outdated && hidden(u.s, u.u));
+        });
+      }
+      share -= dt;
+      if (share <= 0) {
+        share = SHARE_EVERY;
+        units = assignPlaces(units, quarry);
+      }
       const chasing = units.filter((u) => u.role === 'chase');
-      const wanted = pursuit.state === 'busted' ? 0 : pursuit.level;
+      const fleet = fleetFor(pursuit.level);
+      const wanted = pursuit.state === 'busted' ? 0 : fleet.cars;
       const allowed = pursuit.state === 'chased' || reinforce > 0;
       if (chasing.length >= wanted || !allowed || wait > 0) return;
       const spot = spawnSpot(quarry, random, hidden, around, units);
@@ -142,8 +161,9 @@ export function createSquad(events: EventBus): Squad {
       let slot = 0;
       while (taken.has(slot)) slot++;
       const speed = spot.oncoming ? 26 : Math.max(28, Math.abs(quarry.vs) * 0.95);
-      units = [...units, createUnit(nextId++, kindFor(slot, pursuit.level), spot.s, spot.u, spot.yaw, speed, slot, pursuit.level)];
-      wait = SPAWN_EVERY;
+      const kind = kindFor(slot, pursuit.level, ready);
+      units = [...units, createUnit(nextId++, kind, spot.s, spot.u, spot.yaw, speed, slot, pursuit.level)];
+      wait = fleet.spawnEvery;
     },
     alert() {
       reinforce = REINFORCE;

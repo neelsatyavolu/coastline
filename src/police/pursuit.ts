@@ -6,15 +6,19 @@
  * - A strike is a traffic crash at HARD_HIT.traffic or more, or a person forced
  *   to jump (a `person` crash at any speed). Three within STRIKE_WINDOW seconds
  *   start level 1; during a chase each two more add a level, however far apart.
- * - A police crash at HARD_HIT.police or more adds a level on its own.
+ * - A police crash at HARD_HIT.police or more adds a level on its own. A PIT of
+ *   anyone is one strike.
  * - Escape: no police within SIGHT_RANGE for `escapeTime(level)` seconds.
  *   Strikes do not restart that countdown.
- * - Busted: under PINNED_SPEED with police within PINNED_RANGE for PINNED_TIME
- *   seconds. A busted pursuit stays as it is until replaced with NO_PURSUIT.
+ * - Every RISE_EVERY seconds of being chased also adds a level.
+ * - Busted: boxed in (see box.ts) and under PINNED_SPEED for PINNED_TIME
+ *   seconds; time out of the box drains twice as fast as it filled. A busted
+ *   pursuit stays as it is until replaced with NO_PURSUIT.
  *
  * Moving or resetting the car changes nothing here.
  */
 import { HARD_HIT, type GameEvent } from '../game/events';
+import { fleetFor } from './tiers';
 
 export interface Pursuit {
   readonly level: 0 | 1 | 2 | 3 | 4 | 5;
@@ -24,6 +28,8 @@ export interface Pursuit {
   readonly unseen: number;
   /** Seconds the player has been held. */
   readonly pinned: number;
+  /** Seconds chased since the level last rose. */
+  readonly since: number;
   /** Length of the chase so far. */
   readonly seconds: number;
   readonly state: 'free' | 'chased' | 'cooling' | 'busted';
@@ -34,6 +40,8 @@ export interface Sighting {
   readonly nearest: number | null;
   /** The player's speed, m/s, never negative. */
   readonly speed: number;
+  /** Every way out is shut. */
+  readonly boxed: boolean;
 }
 
 export interface PursuitStep {
@@ -49,13 +57,15 @@ export interface Response {
   readonly helicopter: boolean;
 }
 
-export const NO_PURSUIT: Pursuit = { level: 0, strikes: [], unseen: 0, pinned: 0, seconds: 0, state: 'free' };
+export const NO_PURSUIT: Pursuit = { level: 0, strikes: [], unseen: 0, pinned: 0, since: 0, seconds: 0, state: 'free' };
 
 export const STRIKE_WINDOW = 60;
 export const SIGHT_RANGE = 350;
-export const PINNED_RANGE = 12;
-export const PINNED_SPEED = 3;
+export const PINNED_SPEED = 4;
 export const PINNED_TIME = 3;
+/** How many times faster than it filled the hold on the player drains. */
+export const BREAK_FREE = 2;
+export const RISE_EVERY = 60;
 /** The most one step can advance, so a stall or a hidden tab decides nothing. */
 export const MAX_STEP = 0.1;
 const TOP_LEVEL = 5;
@@ -69,7 +79,7 @@ export const escapeTime = (level: Pursuit['level']): number => 12 + 4 * level;
 
 /** What is out against the player at this level. */
 export const responseFor = (level: Pursuit['level']): Response => ({
-  cars: level,
+  cars: fleetFor(level).cars,
   roadblocks: level >= 3,
   spikes: level >= 4,
   helicopter: level >= 5,
@@ -85,26 +95,31 @@ const age = (p: Pursuit, dt: number): Pursuit => {
 const raise = (p: Pursuit, strikes: readonly number[]): Pursuit =>
   p.level === 0
     ? { ...NO_PURSUIT, level: 1, state: 'chased' }
-    : { ...p, level: Math.min(TOP_LEVEL, p.level + 1) as Pursuit['level'], strikes };
+    : { ...p, level: Math.min(TOP_LEVEL, p.level + 1) as Pursuit['level'], strikes, since: 0 };
 
-const hear = (p: Pursuit, event: GameEvent): Pursuit => {
-  if (event.type !== 'crash') return p;
-  if (event.target === 'police') return event.speed >= HARD_HIT.police ? raise(p, p.strikes) : p;
-  const strike = event.target === 'person' || (event.target === 'traffic' && event.speed >= HARD_HIT.traffic);
-  if (!strike) return p;
+const struck = (p: Pursuit): Pursuit => {
   const strikes = [...p.strikes, 0];
   const needed = p.level === 0 ? STRIKES_TO_START : STRIKES_TO_RISE;
   return strikes.length < needed ? { ...p, strikes } : raise(p, []);
 };
 
+const hear = (p: Pursuit, event: GameEvent): Pursuit => {
+  if (event.type === 'pit') return struck(p);
+  if (event.type !== 'crash') return p;
+  if (event.target === 'police') return event.speed >= HARD_HIT.police ? raise(p, p.strikes) : p;
+  const strike = event.target === 'person' || (event.target === 'traffic' && event.speed >= HARD_HIT.traffic);
+  return strike ? struck(p) : p;
+};
+
 /** Runs the escape and busted clocks of a chase under way. */
-const chase = (p: Pursuit, { nearest, speed }: Sighting, dt: number): PursuitStep => {
+const chase = (p: Pursuit, { nearest, speed, boxed }: Sighting, dt: number): PursuitStep => {
   const far = nearest === null || nearest > SIGHT_RANGE;
-  const held = nearest !== null && nearest <= PINNED_RANGE && speed < PINNED_SPEED;
+  const held = boxed && speed < PINNED_SPEED;
   const next: Pursuit = {
     ...p,
     unseen: far ? p.unseen + dt : 0,
-    pinned: held ? p.pinned + dt : 0,
+    pinned: held ? p.pinned + dt : Math.max(0, p.pinned - dt * BREAK_FREE),
+    since: far ? p.since : p.since + dt,
     seconds: p.seconds + dt,
     state: far ? 'cooling' : 'chased',
   };
@@ -124,7 +139,9 @@ export function stepPursuit(p: Pursuit, happened: readonly GameEvent[], seen: Si
   const step = Math.min(dt, MAX_STEP);
   const heard = happened.reduce(hear, age(p, step));
   if (heard.level === 0) return { pursuit: heard, events: [] };
-  const wanted: GameEvent[] = heard.level > p.level ? [{ type: 'wanted', level: heard.level }] : [];
-  const { pursuit, events } = chase(heard, seen, step);
+  const due = heard.level < TOP_LEVEL && heard.since >= RISE_EVERY - SLACK;
+  const risen = due ? raise(heard, heard.strikes) : heard;
+  const wanted: GameEvent[] = risen.level > p.level ? [{ type: 'wanted', level: risen.level }] : [];
+  const { pursuit, events } = chase(risen, seen, step);
   return { pursuit, events: [...wanted, ...events] };
 }

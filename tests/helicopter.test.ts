@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HELI_SIGHT, HELI_SPEED, LOCK_RANGE, SEARCH_TIME, launchHeli, stepHeli, type Heli, type Target } from '../src/police/helicopter';
-import { PINNED_RANGE } from '../src/police/pursuit';
+import { SIGHT_RANGE } from '../src/police/pursuit';
 
 const DT = 1 / 60;
 /** A target driving straight up -z at `speed`, hidden between `from` and `to` seconds. */
@@ -16,8 +16,8 @@ const run = (speed: number, seconds: number, cover: [number, number] = [-1, -1])
 };
 
 describe('helicopter', () => {
-  it('reports the player beyond the pinned range, so it can never bust alone', () => {
-    expect(HELI_SIGHT).toBeGreaterThan(PINNED_RANGE);
+  it('reports the player as in sight', () => {
+    expect(HELI_SIGHT).toBeLessThan(SIGHT_RANGE);
   });
 
   it('arrives and holds its light on a car at 50 m/s', () => {

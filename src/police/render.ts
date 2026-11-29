@@ -1,10 +1,15 @@
 /**
- * Draws the police: the two car models, their red and blue light bars, a wash
- * of the same colours on the road round each car, and their lamps after dark.
- * The models load in the background soon after the coast appears (see the
- * feature), and are drawn only once their shaders and textures are ready.
+ * Draws the police: their cars (two police models, and three catalog cars
+ * dressed as interceptors), the red and blue light bars, a wash of the same
+ * colours on the road round each car, and their lamps after dark. Models load
+ * in the background as the wanted level nears them (see the feature), and are
+ * drawn only once their shaders and textures are ready.
  */
 import * as THREE from 'three';
+import { EMIRA } from '../car/catalog/emira';
+import { JESKO } from '../car/catalog/jesko';
+import { LT765 } from '../car/catalog/765lt';
+import type { CarEntry } from '../car/catalog/types';
 import type { Loader } from '../core/assets';
 import { clamp } from '../core/math';
 import { surfaceHeight } from '../world/terrain';
@@ -14,10 +19,14 @@ import { lens } from '../world/conditions/lens';
 import { warmUp } from '../render/warm';
 import { glowMaterial } from './glow';
 import { UNIT_SIZE, worldHeading, type Unit, type UnitKind } from './driver';
+import { dressInterceptor } from './interceptor';
 
-const MODELS: Readonly<Record<UnitKind, string>> = {
+const MODELS: Readonly<Record<UnitKind, string | CarEntry>> = {
   cruiser: 'models/cars/police_cruiser.glb',
   suv: 'models/cars/police_suv.glb',
+  emira: EMIRA,
+  '765lt': LT765,
+  jesko: JESKO,
 };
 const WHEEL_KEYS = ['FL', 'FR', 'RL', 'RR'] as const;
 const WASH_CAPACITY = 24;
@@ -58,9 +67,10 @@ export interface Shown {
 
 export interface PoliceRender {
   readonly group: THREE.Group;
-  /** Starts loading the models and compiling their shaders for `scene`; harmless to call again. */
-  prepare(scene: THREE.Object3D | null): void;
-  readonly ready: boolean;
+  /** Starts loading these kinds and compiling their shaders for `scene`; harmless to call again. */
+  prepare(scene: THREE.Object3D | null, kinds: readonly UnitKind[]): void;
+  /** Whether this kind can be drawn yet. */
+  readonly has: (kind: UnitKind) => boolean;
   /** `near` is the player's distance down the road: cars within BUNCH of it show no beams. */
   update(shown: readonly Shown[], originS: number, time: number, dt: number, near?: number): void;
   dispose(): void;
@@ -139,9 +149,9 @@ export function createPoliceRender(loader: Loader, renderer?: THREE.WebGLRendere
   group.name = 'police cars';
   const templates = new Map<UnitKind, Template>();
   const pool = new Map<number, Drawn>();
-  const spare: Record<UnitKind, Drawn[]> = { cruiser: [], suv: [] };
+  const spare = new Map<UnitKind, Drawn[]>();
   const kindOf = new Map<number, UnitKind>();
-  let loading: Promise<void> | null = null;
+  const asked = new Set<UnitKind>();
 
   const wash = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
@@ -176,7 +186,7 @@ export function createPoliceRender(loader: Loader, renderer?: THREE.WebGLRendere
     if (known && kindOf.get(unit.id) === unit.kind) return known;
     const template = templates.get(unit.kind);
     if (!template) return null;
-    const drawn = spare[unit.kind].pop() ?? instance(template);
+    const drawn = spare.get(unit.kind)?.pop() ?? instance(template);
     group.add(drawn.root);
     pool.set(unit.id, drawn);
     kindOf.set(unit.id, unit.kind);
@@ -188,33 +198,41 @@ export function createPoliceRender(loader: Loader, renderer?: THREE.WebGLRendere
     const kind = kindOf.get(id);
     if (!drawn || !kind) return;
     group.remove(drawn.root);
-    spare[kind].push(drawn);
+    spare.set(kind, [...(spare.get(kind) ?? []), drawn]);
     pool.delete(id);
     kindOf.delete(id);
   };
 
   /** Compiles the cars' shaders and uploads their textures before the first one is seen, so the chase does not start with a stall. */
-  const warm = async (scene: THREE.Object3D | null, loaded: ReadonlyMap<UnitKind, Template>): Promise<void> => {
+  const warm = async (scene: THREE.Object3D | null, template: Template): Promise<void> => {
     if (!renderer || !(scene instanceof THREE.Scene)) return;
     const copies = new THREE.Group();
     copies.position.set(0, -500, 0);
-    for (const template of loaded.values()) copies.add(instance(template).root);
+    copies.add(instance(template).root);
     await warmUp(renderer, copies, scene).catch((error: unknown) => console.warn('Police shaders compile on first sight instead.', error));
+  };
+
+  const load = async (kind: UnitKind): Promise<Template> => {
+    const model = MODELS[kind];
+    if (typeof model === 'string') return prepareTemplate(await loader.model(model));
+    const dressed = dressInterceptor(await loader.model(model.look.model), model);
+    return { scene: dressed, layout: layoutLamps(boxIn(dressed, dressed)) };
   };
 
   const render: PoliceRender = {
     group,
-    get ready() { return templates.size === 2; },
-    prepare(scene) {
-      // The cars are drawn only once warmed, or the first to show would stall the frame.
-      const loaded = new Map<UnitKind, Template>();
-      loading ??= Promise.all((Object.keys(MODELS) as UnitKind[]).map(async (kind) => {
-        loaded.set(kind, prepareTemplate(await loader.model(MODELS[kind])));
-      })).then(() => warm(scene, loaded)).then(() => {
-        for (const [kind, template] of loaded) templates.set(kind, template);
-      }, (error) => {
-        console.error('The police cars could not be loaded.', error);
-      });
+    has: (kind) => templates.has(kind),
+    prepare(scene, kinds) {
+      for (const kind of kinds) {
+        if (asked.has(kind)) continue;
+        asked.add(kind);
+        // Drawn only once warmed, or the first to show would stall the frame. A kind
+        // that fails to load is never sent: the tier below comes instead.
+        load(kind).then(async (template) => {
+          await warm(scene, template);
+          templates.set(kind, template);
+        }).catch((error: unknown) => console.error(`The police ${kind} could not be loaded.`, error));
+      }
     },
     update(shown, originS, time, dt, near = Infinity) {
       const live = new Set(shown.map((s) => s.unit.id));

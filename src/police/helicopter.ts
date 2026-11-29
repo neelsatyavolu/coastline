@@ -6,14 +6,12 @@
  * before it can lock on again.
  *
  * While it sees the player it reports them at HELI_SIGHT metres: within sight
- * range, so the escape clock stops, but beyond the pinned range, so the
- * helicopter alone can never bust anyone.
+ * range, so the escape clock stops. It shuts no side, so it never busts anyone.
  */
-import { PINNED_RANGE } from './pursuit';
 
 export const HELI_SPEED = 72;
 const HELI_ACCEL = 11;
-export const HELI_SIGHT = PINNED_RANGE + 1;
+export const HELI_SIGHT = 13;
 /** Height above the road it holds, metres. */
 export const ALTITUDE = 34;
 /** Furthest along the ground it can keep its light on the player. */

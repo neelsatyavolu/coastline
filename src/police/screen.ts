@@ -4,7 +4,8 @@
  * a marker pointing at the nearest siren when it is off screen, and the busted
  * sheet that counts down to putting the car back at the roadside.
  */
-import { escapeTime, type Pursuit } from './pursuit';
+import type { Sides } from './box';
+import { PINNED_TIME, escapeTime, type Pursuit } from './pursuit';
 import './screen.css';
 
 export interface ScreenFrame {
@@ -16,6 +17,8 @@ export interface ScreenFrame {
   readonly sirenRed: boolean;
   readonly helicopter: boolean;
   readonly roadblock: boolean;
+  /** Which ways out are shut while the police are closing in, else null. */
+  readonly box: Sides | null;
   /** Seconds of play since the last frame: 0 while paused or in photo mode, so messages wait. */
   readonly dt: number;
 }
@@ -52,11 +55,18 @@ export function createPoliceScreen(hud: HTMLElement, body: HTMLElement = documen
   note.className = 'wanted-note';
   panel.append(level, line, note);
 
+  // Your car with a bar on each side, lit as that way out is shut.
+  const box = document.createElement('div');
+  box.className = 'boxed';
+  box.hidden = true;
+  box.innerHTML = '<div class="boxed-plan" aria-hidden="true"><i class="front"></i><i class="back"></i><i class="left"></i><i class="right"></i><b></b></div><p role="status"></p>';
+  const boxLine = box.querySelector('p')!;
+
   const marker = document.createElement('div');
   marker.className = 'siren-marker';
   marker.innerHTML = CHEVRON;
   marker.hidden = true;
-  hud.append(panel, marker);
+  hud.append(panel, marker, box);
 
   const sheet = document.createElement('section');
   sheet.className = 'busted gone';
@@ -100,6 +110,15 @@ export function createPoliceScreen(hud: HTMLElement, body: HTMLElement = documen
         note.textContent = notes.join(' · ');
         note.classList.toggle('warn', frame.flat > 0 || frame.roadblock);
       }
+      const sides = active ? frame.box : null;
+      box.hidden = sides === null;
+      if (sides) {
+        for (const side of ['front', 'back', 'left', 'right'] as const) box.querySelector(`.${side}`)!.classList.toggle('shut', sides[side]);
+        const holding = pursuit.pinned > 0;
+        const text = holding ? `Boxed in: break out in ${clock(PINNED_TIME - pursuit.pinned)}` : 'They’re boxing you in';
+        if (boxLine.textContent !== text) boxLine.textContent = text;
+        box.classList.toggle('held', holding);
+      }
       marker.hidden = !active || frame.siren === null;
       if (frame.siren !== null) {
         // On an ellipse inside the view's edges.
@@ -132,6 +151,7 @@ export function createPoliceScreen(hud: HTMLElement, body: HTMLElement = documen
     dispose() {
       panel.remove();
       marker.remove();
+      box.remove();
       sheet.remove();
       hud.classList.remove('police-busted');
     },

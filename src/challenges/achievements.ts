@@ -31,7 +31,7 @@ export function tally(stats: Stats, happened: readonly GameEvent[], { speed, dt,
   const high = (key: string, value: number): void => { if (value > (next[key] ?? 0)) next[key] = value; };
 
   for (const event of happened) {
-    if (event.type === 'crash') next['clean.run'] = 0;
+    if (event.type === 'crash' || event.type === 'pit') next['clean.run'] = 0;
     else if (event.type === 'nearMiss') {
       add('near.count', 1);
       if (event.gap < THREAD_GAP) add('near.thread', 1);

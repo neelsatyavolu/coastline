@@ -10,6 +10,7 @@
  *   its HARD_HIT speed is reported once more if it reaches it. `speed` is that
  *   step's closing speed.
  * - nearMiss: see `traffic/sim/encounters.ts`.
+ * - pit: the player spun a car out with its rear quarter (see `car/pit.ts`).
  * - drift: see `drift.ts`. Sent when the drift ends; `angle` is in radians.
  * - bendAhead: see `bendWatch.ts`. `distance` is metres to the first turn.
  * - speedTrap, race: see `challenges/speedTrap.ts` and `challenges/race.ts`.
@@ -17,6 +18,7 @@
  */
 export type GameEvent =
   | { type: 'crash'; target: 'traffic' | 'police' | 'barrier' | 'person'; speed: number; id?: number }
+  | { type: 'pit'; target: 'traffic' | 'police'; id: number }
   | { type: 'nearMiss'; speed: number; gap: number }
   | { type: 'drift'; seconds: number; angle: number }
   | { type: 'bendAhead'; grade: 'tight' | 'severe'; direction: -1 | 1; distance: number }

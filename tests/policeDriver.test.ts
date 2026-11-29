@@ -4,6 +4,7 @@ import { spawn } from '../src/car/physics';
 import { createEventBus } from '../src/game/events';
 import { chaseStep, createUnit, unitBox, type Unit } from '../src/police/driver';
 import { createSquad, spawnSpot } from '../src/police/units';
+import { UNIT_PERFORMANCE } from '../src/police/tiers';
 import { overlap, vehicleBox } from '../src/traffic/sim/collision';
 import { createRandom, createVehicle } from '../src/traffic/sim/spawn';
 import type { Player, Vehicle } from '../src/traffic/sim/state';
@@ -47,7 +48,7 @@ describe('chaseStep', () => {
     expect(best).toBeLessThan(20);
   });
 
-  it('never runs faster than 95 m/s, even after a player doing 120', () => {
+  it('never runs faster than its kind can, even after a player doing 120', () => {
     const s0 = clearStretch(1700);
     let unit = createUnit(1, 'suv', s0, 1.9, 0, 60, 0, 1);
     let top = 0;
@@ -55,8 +56,8 @@ describe('chaseStep', () => {
       unit = chaseStep(unit, player(s0 + 300 + 120 * i * DT, 1.9, 120), [], DT);
       top = Math.max(top, unit.v);
     }
-    expect(top).toBeLessThanOrEqual(95.0001);
-    expect(top).toBeGreaterThan(70);
+    expect(top).toBeLessThanOrEqual(UNIT_PERFORMANCE.suv.topSpeed + 0.0001);
+    expect(top).toBeGreaterThan(55);
   });
 
   it('steers round a stopped truck without overlapping it', () => {
@@ -149,7 +150,8 @@ describe('squad contact', () => {
     const bus = createEventBus();
     const squad = createSquad(bus);
     const s0 = clearStretch(300);
-    squad.place([createUnit(5, 'cruiser', s0 + 4.9, 1.9, 0, 0, 0, 1)]);
+    // The place ahead, so it stays in the shove's way.
+    squad.place([createUnit(5, 'cruiser', s0 + 4.9, 1.9, 0, 0, 1, 1)]);
     let car = { ...spawn(s0), vf: 4 };
     for (let i = 0; i < 30; i++) car = squad.step(car, DT, GT3.spec, [])?.car ?? car;
     const crashes = bus.drain().filter((e) => e.type === 'crash');
