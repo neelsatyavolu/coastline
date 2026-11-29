@@ -43,6 +43,8 @@ export default {
     // The cage tube over the windscreen, which crosses the driver's view.
     { group: 'overhead', material: /^09_-_Default$/, islandIn: { min: [-0.61, 1.04, -0.12], max: [0.61, 1.1, 0.05] } },
     { group: 'steering', material: /^(11_-_Default|INT_DETAILS)/, islandIn: WHEEL_BOX },
+    // A narrow second layer over the top of the dash display, which would repeat it there.
+    { group: 'hidden', material: /^INT_LCD/, islandIn: { min: [-0.5, 0.785, 0.15], max: [-0.3, 0.83, 0.3] } },
     // The dash display, and the white monitor in the middle of the dashboard.
     { group: 'screen', material: /^INT_LCD/ },
     { group: 'screen', material: /^material_0$/, rename: 'Monitor', where: (t) => Math.abs(t.c[0]) < 0.4 },
@@ -65,5 +67,6 @@ export default {
   ],
   textures: { size: 1024, sizes: [{ match: /^01_-_Default$|^11_-_Default$/, size: 2048 }], quality: 85 },
   screenUv: 'planar-each',
+  occlusion: { materials: /_-_Default|^INT_/, clear: /^(windows_int|06_-_Default|TailLamp|Monitor)/ },
   steeringRake: 18,
 };

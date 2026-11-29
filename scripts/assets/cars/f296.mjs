@@ -47,5 +47,6 @@ export default {
   ],
   textures: { size: 1024, sizes: [{ match: /^mat_(235|224|227|232|236)$|grey/, size: 512 }], quality: 82 },
   screenUv: 'planar-each',
+  occlusion: { materials: /^mat_|grey|Plastic/, clear: /^Window$|^AR3DMat/ },
   steeringRake: 15,
 };

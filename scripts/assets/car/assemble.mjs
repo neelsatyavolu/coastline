@@ -8,6 +8,7 @@ import { smallestAxis } from '../../../src/car/modelGeometry.ts';
 import { boundsOf, detach, rotate } from './source.mjs';
 import { islandsOf, matchesPart, trianglesOf } from './select.mjs';
 import { creaseNormals } from './normals.mjs';
+import { bakeOcclusion } from './occlusion.mjs';
 
 const translation = ([x, y, z]) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1];
 const multiply = (a, b) => {
@@ -97,8 +98,11 @@ function planarUv(doc, primitives) {
   }
 }
 
-/** As `planarUv`, but each connected piece is a display of its own showing the whole dash. */
-function planarUvEach(doc, primitives) {
+/**
+ * As `planarUv`, but each connected piece is a display of its own showing the whole dash,
+ * or only the part of it that the first of `crops` around the piece's middle asks for.
+ */
+function planarUvEach(doc, primitives, crops = []) {
   const e = [0, 0, 0];
   for (const p of primitives) {
     const position = p.getAttribute('POSITION');
@@ -111,8 +115,15 @@ function planarUvEach(doc, primitives) {
     }
     const uv = new Float32Array(position.getCount() * 2);
     for (const piece of pieces.values()) {
-      const map = planarFrame([...piece].map((i) => position.getElement(i, e).slice()));
-      for (const i of piece) uv.set(map(position.getElement(i, e)), i * 2);
+      const points = [...piece].map((i) => position.getElement(i, e).slice());
+      const map = planarFrame(points);
+      const middle = [0, 1, 2].map((a) => points.reduce((sum, p) => sum + p[a], 0) / points.length);
+      const crop = crops.find(({ box }) => middle.every((v, a) => v >= box.min[a] && v <= box.max[a]));
+      const { u: [u0, u1], v: [v0, v1] } = crop ?? { u: [0, 1], v: [0, 1] };
+      for (const i of piece) {
+        const [u, v] = map(position.getElement(i, e));
+        uv.set([u0 + u * (u1 - u0), v0 + v * (v1 - v0)], i * 2);
+      }
     }
     p.setAttribute('TEXCOORD_0', doc.createAccessor().setType('VEC2').setArray(uv).setBuffer(doc.getRoot().listBuffers()[0]));
   }
@@ -204,6 +215,7 @@ export function assemble(doc, scene, slices, place, config) {
     }
     groups.set('screen', [...own, quad]);
   }
+  if (config.occlusion) bakeOcclusion(doc, groups, config.occlusion);
   const car = doc.createNode('car');
   scene.addChild(car);
   const add = (name, parent, primitives, origin = [0, 0, 0]) => {
@@ -219,7 +231,7 @@ export function assemble(doc, scene, slices, place, config) {
   const facts = {};
   for (const name of ['body', 'overhead', 'screen', 'mirrors', 'lamps_head', 'lamps_brake']) {
     const primitives = groups.get(name);
-    if (name === 'screen' && primitives && config.screenUv === 'planar-each') planarUvEach(doc, primitives);
+    if (name === 'screen' && primitives && config.screenUv === 'planar-each') planarUvEach(doc, primitives, config.screenCrops);
     if (name === 'screen' && primitives && config.screenUv === 'planar') {
       // Each display shows the whole dash.
       const others = primitives.filter((p) => p !== quad);

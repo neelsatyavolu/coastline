@@ -85,5 +85,13 @@ export default {
   ],
   textures: { size: 1024, quality: 85 },
   screenUv: 'planar-each',
+  // The tachometer stands between the cluster's halves, so each shows one small figure
+  // rather than the whole dash; the sliver under the dial shows the bottom bar.
+  screenCrops: [
+    { box: { min: [-0.57, 0.84, -0.7], max: [-0.4, 0.97, -0.5] }, u: [-0.215, 0.385], v: [0.27, 0.71] },
+    { box: { min: [-0.29, 0.84, -0.7], max: [-0.12, 0.97, -0.5] }, u: [0.615, 1.215], v: [0.27, 0.71] },
+    { box: { min: [-0.39, 0.85, -0.7], max: [-0.31, 0.9, -0.5] }, u: [0.09, 0.91], v: [0.205, 0.27] },
+  ],
+  occlusion: { materials: /^(TwiXeR|amdb11_misc)/, clear: /glass|headlight|brakelight|taillight/i },
   steeringRake: 20,
 };

@@ -36,6 +36,10 @@
 //                degrees leaning back), to a model that has none or beside its own
 //   screenUv     'planar' maps the dash canvas flat across `screen`; 'planar-each' maps it
 //                onto each connected piece (a cluster and a centre display); 'source' keeps UVs
+//   screenCrops  with 'planar-each': [{ box: { min, max } (game axes), u: [a, b], v: [a, b] }],
+//                the part of the dash canvas shown on a display whose middle is in the box
+//   occlusion    { materials, clear?, distance?, voxel?, floor? }: shades gaps and corners
+//                into the vertex colours of matching materials; `clear` ones cast nothing
 //   steeringRake degrees the steering column rises towards the driver (default 15);
 //                or steeringAxis, a game-frame axis pointing at the driver
 //   overheadCover { centre: [x, y, z], radius }: disc shown when `overhead` is hidden
