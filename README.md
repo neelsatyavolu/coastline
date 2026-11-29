@@ -84,7 +84,8 @@ red once it is too late to brake for it.
 Near misses, drifts, police escapes and race wins earn points, which unlock
 paint colours, and there are achievements to collect. Speed traps stand about
 every 4 km, and a rival waits about every 6 km for a 3 km sprint. Hits dent and
-scratch the car but never change how it drives.
+scratch the car but never change how it drives. To keep the car whole, press Esc
+and set Damage to Off.
 
 **Police.** Hit other cars hard, or drive at people on foot (they always jump
 clear), three times within a minute and a chase starts. Two more such hits, or

@@ -309,3 +309,12 @@ describe('the pad in a menu', () => {
     expect(menu.poll(pad([], [0, 0.9]), 1.2)).toEqual(['down']);
   });
 });
+
+describe('the damage setting', () => {
+  it('is on unless switched off, and rejects nonsense', () => {
+    expect(DEFAULTS.damage).toBe('on');
+    expect(parsePreferences({}).damage).toBe('on');
+    expect(parsePreferences({ damage: 'off' }).damage).toBe('off');
+    expect(parsePreferences({ damage: false }).damage).toBe('on');
+  });
+});

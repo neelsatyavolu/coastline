@@ -1,7 +1,7 @@
 /**
  * How battered each side of the car is, for show only: handling never changes.
  * Pure. Nothing is added while the car drives itself, and no repair is given
- * while a chase is on.
+ * while a chase is on. Switched off, the car stays whole.
  */
 import { clamp } from '../../core/math';
 import type { GameEvent } from '../../game/events';
@@ -48,6 +48,8 @@ export interface DamageKeeper {
   step(bumps: readonly Bump[], happened: readonly GameEvent[], dt: number, selfDriving: boolean): void;
   /** Mends the car if it may be, and says which. */
   repair(): 'repaired' | 'chase' | 'none';
+  /** Switching off mends the car at once, chase or not, and keeps it whole. */
+  setEnabled(on: boolean): void;
   /** A fresh car and no chase, as at the start of a drive. */
   reset(): void;
 }
@@ -55,6 +57,7 @@ export interface DamageKeeper {
 export function createDamageKeeper(): DamageKeeper {
   let damage = NO_DAMAGE;
   let chased = false;
+  let enabled = true;
   let time = 0;
   let contacts: Partial<Record<Side, { readonly time: number; readonly speed: number }>> = {};
 
@@ -75,7 +78,7 @@ export function createDamageKeeper(): DamageKeeper {
         if (type === 'wanted') chased = true;
         else if (type === 'escaped' || type === 'busted') chased = false;
       }
-      if (!selfDriving) bumps.forEach(strike);
+      if (enabled && !selfDriving) bumps.forEach(strike);
     },
     repair() {
       if (damage === NO_DAMAGE) return 'none';
@@ -83,6 +86,12 @@ export function createDamageKeeper(): DamageKeeper {
       damage = NO_DAMAGE;
       contacts = {};
       return 'repaired';
+    },
+    setEnabled(on) {
+      enabled = on;
+      if (on) return;
+      damage = NO_DAMAGE;
+      contacts = {};
     },
     reset() {
       damage = NO_DAMAGE;

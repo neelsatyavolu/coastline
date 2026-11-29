@@ -14,10 +14,13 @@ export interface Preferences {
   readonly traffic: TrafficLevel;
   /** Time of day and weather. */
   readonly conditions: ConditionsId;
+  /** Whether knocks mark the car. */
+  readonly damage: 'on' | 'off';
 }
 
 export const DEFAULTS: Preferences = {
   assist: 'full', transmission: 'auto', units: 'mph', quality: 'auto', volume: 0.8, traffic: 'light', conditions: 'golden',
+  damage: 'on',
 };
 
 const KEY = 'coastline.preferences';
@@ -37,6 +40,7 @@ export function parsePreferences(raw: unknown): Preferences {
     volume: Number.isFinite(volume) ? clamp01(volume) : DEFAULTS.volume,
     traffic: oneOf(data.traffic, ['off', 'light', 'busy'], DEFAULTS.traffic),
     conditions: oneOf(data.conditions, CONDITIONS, DEFAULTS.conditions),
+    damage: oneOf(data.damage, ['on', 'off'], DEFAULTS.damage),
   };
 }
 

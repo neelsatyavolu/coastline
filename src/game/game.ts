@@ -74,6 +74,7 @@ export function createGame(
   let auto = true;
   const wheel = createWheelWatch();
   const damage = createDamageKeeper();
+  damage.setEnabled(preferences.damage === 'on');
   let wear = createWear(stage.car, stage.entry);
   stage.scene.add(wear.group);
   let muted = startMuted;
@@ -605,6 +606,7 @@ export function createGame(
         if (next.conditions !== preferences.conditions) applyConditions(stage, next.conditions);
         muted = staysMuted(muted, preferences.volume, next.volume);
         preferences = next;
+        damage.setEnabled(next.damage === 'on');
         savePreferences(next);
         applyVolume();
         if (quality) applyQuality();

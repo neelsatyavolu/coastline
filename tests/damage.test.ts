@@ -108,6 +108,32 @@ describe('damage keeper', () => {
     }
   });
 
+  it('takes none while damage is switched off, and clears what was there, even in a chase', () => {
+    const keeper = createDamageKeeper();
+    step(keeper, [bump(30)], 0.05, [{ type: 'wanted', level: 1 }]);
+    keeper.setEnabled(false);
+    expect(keeper.damage).toBe(NO_DAMAGE);
+    step(keeper, [bump(FULL_SPEED)]);
+    expect(keeper.damage).toBe(NO_DAMAGE);
+    expect(keeper.repair()).toBe('none');
+    // A new drive does not switch it back on.
+    keeper.reset();
+    step(keeper, [bump(FULL_SPEED)]);
+    expect(keeper.damage).toBe(NO_DAMAGE);
+  });
+
+  it('takes damage again once switched back on, and remembers a chase begun while off', () => {
+    const keeper = createDamageKeeper();
+    keeper.setEnabled(false);
+    step(keeper, [bump(30)], 0.05, [{ type: 'wanted', level: 1 }]);
+    keeper.setEnabled(true);
+    expect(keeper.damage).toBe(NO_DAMAGE);
+    // The contact seen while off does not count against the next one.
+    step(keeper, [bump(19.5)]);
+    expect(keeper.damage.front).toBeCloseTo(0.5);
+    expect(keeper.repair()).toBe('chase');
+  });
+
   it('starts afresh', () => {
     const keeper = createDamageKeeper();
     step(keeper, [bump(30)], 0.05, [{ type: 'wanted', level: 2 }]);
