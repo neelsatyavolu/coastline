@@ -185,7 +185,7 @@ Supra downloads came in folders named after vecarz.com, a site that redistribute
 of which may be taken from commercial games. Node names in the Porsche file include
 `CSR2_Badge`, which points to the game CSR Racing 2. The Supra's Sketchfab Standard licence allows use
 inside a work but not passing the model on by itself, and a web game serves the model file to
-every player: ask the author, or remove the car, before publishing it.
+every player; the project owner states that they have permission to publish this model.
 
 Because several of these licences are non-commercial (NC) and some are share-alike
 (SA), the project must stay **non-commercial**, the credits must stay with it, and the
