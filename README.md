@@ -182,7 +182,8 @@ and some were repainted or given a live dash display.
 The Porsche, Ferrari and Supra credits are what each downloaded file records about itself;
 whether the uploaders made the meshes or hold rights to them was not checked. The Ferrari and
 Supra downloads came in folders named after vecarz.com, a site that redistributes models, some
-of which may be taken from commercial games. The Supra's Sketchfab Standard licence allows use
+of which may be taken from commercial games. Node names in the Porsche file include
+`CSR2_Badge`, which points to the game CSR Racing 2. The Supra's Sketchfab Standard licence allows use
 inside a work but not passing the model on by itself, and a web game serves the model file to
 every player: ask the author, or remove the car, before publishing it.
 
