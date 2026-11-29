@@ -19,6 +19,8 @@ Play with friends went live on 2026-11-29 from commit `cd29853` (version
 can no longer be restored with `wrangler rollback`: deploy a fix instead.
 Health, wrecks, visible damage and smoother friend cars followed the same day
 from commit `4aee029` (version `723f15e2`).
+Wanted levels with faster police, boxing in and the PIT assist went live on
+2026-11-29 from commit `0823722` (version `dd15bab2`).
 
 ## Skipped to finish sooner (owner asked on 2026-11-28)
 
