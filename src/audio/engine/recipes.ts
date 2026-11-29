@@ -1,4 +1,4 @@
-/** Verified acoustic recipes for all 12 Coastline cars, linked directly to src/car/catalog. */
+/** Verified acoustic recipes for all 13 Coastline cars, linked directly to src/car/catalog. */
 
 import { carById } from '../../car/catalog';
 import type { CarId, CarSpec } from '../../car/catalog/types';
@@ -379,6 +379,23 @@ export const ENGINE_RECIPES: Readonly<Record<CarId, EngineRecipe>> = {
     gearWhine: { hzPerMps: 35, gain: 0.068, h2Gain: 0.018 },
     shiftCutMs: 36, shiftBark: 1.25, shiftClack: 1.05, overrunRate: 15, overrunGain: 0.92, overrunToneHz: 310,
     masterGain: 0.200, offLoadMakeup: 1.75, idleMakeup: 1.0,
+  },
+
+  // 13. Toyota GR Supra GT300: 5.4 L NA cross-plane 2UR-G V8 (7,500 rpm) — short side-exit race bark, NA intake snarl, Hewland sequential whine & hard paddle shifts
+  supra: {
+    ...catalogFields('supra'),
+    powertrain: 'ice', cylinders: 8, crank: 'cross-plane', bankPattern: CROSS_PLANE_BANKS, cylGains: V8_CROSS_GAINS,
+    pipeHz: [128, 144], pipeFeedback: 0.52, pipeLpHz: 3400, bankSpread: 0.30,
+    pulseGain: 1.34, pulseDecayMs: 1.65, exhaustGrit: 0.84, harmonicMix: 0.28, idleLope: 0.085, revSlew: 1.55,
+    harmonics: [0.28, 0.38, 0.54, 0.62, 0.48, 0.30],
+    satDriveOn: 3.25, satDriveOff: 0.74, satAsym: 0.25,
+    formants: [f(152, 1.7, 3.0), f(490, 2.0, 5.8), f(1380, 2.3, 7.0), f(3250, 2.0, 5.0)],
+    intakeBaseHz: 265, intakeSlopePerRpm: 0.21, intakeQ: 2.3, intakeGain: 0.46,
+    headerFireMult: 2.0, headerQ: 2.5, headerGain: 0.46,
+    wotLpHz: 5600, offLpHz: 380, gasNoiseGain: 0.24, overrunHollowGain: 0.48,
+    gearWhine: { hzPerMps: 31, gain: 0.072, h2Gain: 0.020 },
+    shiftCutMs: 38, shiftBark: 1.30, shiftClack: 1.12, overrunRate: 16, overrunGain: 1.02, overrunToneHz: 295,
+    masterGain: 0.150, offLoadMakeup: 1.80, idleMakeup: 0.95, intakeHowl: 0.42,
   },
 };
 

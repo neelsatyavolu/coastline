@@ -62,6 +62,8 @@ function fakeModel(entry: CarEntry): CarModel {
   return { root, body, look: entry.look } as unknown as CarModel;
 }
 
+const RIGHT_HAND_DRIVE = new Set(['supra']);
+
 describe.each(CARS.map((entry) => [entry.spec.id, entry] as const))('the %s cameras', (_id, entry) => {
   const { mounts } = entry.look;
   let glb: GlbSummary;
@@ -71,9 +73,9 @@ describe.each(CARS.map((entry) => [entry.spec.id, entry] as const))('the %s came
     points = await bodyPoints(entry);
   });
 
-  it('put the cockpit eye in the driver’s seat, left of the middle', () => {
+  it('put the cockpit eye in the driver’s seat, left of the middle unless the car is right-hand drive', () => {
     const [x, y] = mounts.cockpit.eye;
-    expect(x).toBeLessThan(0);
+    expect(x * (RIGHT_HAND_DRIVE.has(entry.spec.id) ? -1 : 1)).toBeLessThan(0);
     expect(y).toBeGreaterThan(0.75);
     expect(y).toBeLessThan(glb.box.max[1]);
   });

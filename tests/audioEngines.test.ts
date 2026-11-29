@@ -20,8 +20,8 @@ import type { CarId } from '../src/car/catalog/types';
 const RATE = 48_000;
 const BLOCK = 128;
 const ALL_CARS: readonly CarId[] = CARS.map((c) => c.spec.id);
-const ICE_CARS: readonly CarId[] = ['gt3', 'vanquish', 'emira', 'p1', '765lt', 'w1', 'one1', 'jesko', 'gt3rs', 'f296'];
-const CROSS_PLANE_V8: readonly CarId[] = ['gt3', 'one1'];
+const ICE_CARS: readonly CarId[] = ['gt3', 'vanquish', 'emira', 'p1', '765lt', 'w1', 'one1', 'jesko', 'gt3rs', 'f296', 'supra'];
+const CROSS_PLANE_V8: readonly CarId[] = ['gt3', 'one1', 'supra'];
 const FLAT_PLANE_V8: readonly CarId[] = ['p1', '765lt', 'w1', 'jesko'];
 const EV_CARS: readonly CarId[] = ['taycan', 'nevera'];
 
@@ -303,9 +303,9 @@ function linearR2(xs: readonly number[], ys: readonly number[]): number {
   return r * r;
 }
 
-describe('12-car engine recipes wired to src/car/catalog', () => {
-  it('defines verified recipes for all 12 catalog cars matching idle, redline, and gear counts', () => {
-    expect(ALL_CARS.length).toBe(12);
+describe('13-car engine recipes wired to src/car/catalog', () => {
+  it('defines verified recipes for all 13 catalog cars matching idle, redline, and gear counts', () => {
+    expect(ALL_CARS.length).toBe(13);
     for (const carId of ALL_CARS) {
       const spec = carById(carId).spec;
       const recipe = getEngineRecipe(carId);
@@ -333,11 +333,19 @@ describe('12-car engine recipes wired to src/car/catalog', () => {
     expect(getEngineRecipe('f296').turbo).toBeDefined();
     expect(getEngineRecipe('f296').gearWhine).toBeDefined();
     expect(getEngineRecipe('f296').hybridMotor).toBeUndefined();
+    expect(getEngineRecipe('supra').idleRpm).toBe(1_100);
+    expect(getEngineRecipe('supra').redlineRpm).toBe(7_500);
+    expect(getEngineRecipe('supra').gears.length).toBe(6);
+    expect(getEngineRecipe('supra').crank).toBe('cross-plane');
+    expect(getEngineRecipe('supra').cylinders).toBe(8);
+    expect(getEngineRecipe('supra').turbo).toBeUndefined();
+    expect(getEngineRecipe('supra').gearWhine).toBeDefined();
+    expect(getEngineRecipe('supra').hybridMotor).toBeUndefined();
   });
 });
 
-describe('12-car physical synthesis core (zero engine samples loaded)', () => {
-  it('hits exact firing-order Goertzel peaks within ±3% at 4000 RPM WOT for all 10 ICE cars', () => {
+describe('13-car physical synthesis core (zero engine samples loaded)', () => {
+  it('hits exact firing-order Goertzel peaks within ±3% at 4000 RPM WOT for all 11 ICE cars', () => {
     const expectedHz: Record<string, number> = {
       emira: 200,
       gt3rs: 200,
@@ -348,6 +356,7 @@ describe('12-car physical synthesis core (zero engine samples loaded)', () => {
       w1: 266.7,
       one1: 266.7,
       jesko: 266.7,
+      supra: 266.7,
       vanquish: 400,
     };
 
@@ -381,7 +390,7 @@ describe('12-car physical synthesis core (zero engine samples loaded)', () => {
     ).toBeGreaterThanOrEqual(6);
   });
 
-  it('has WOT spectral centroid ≥ 18% higher than off-load overrun for all 10 ICE cars', () => {
+  it('has WOT spectral centroid ≥ 18% higher than off-load overrun for all 11 ICE cars', () => {
     for (const carId of ICE_CARS) {
       const wot = renderSteady(carId, { rpm: 4800, load: 1, speed: 40, gear: 3 });
       const off = renderSteady(carId, { rpm: 4800, load: 0, speed: 40, gear: 3 });
@@ -449,6 +458,33 @@ describe('12-car physical synthesis core (zero engine samples loaded)', () => {
     expect(whinePeak.mag / Math.max(localFloor, 1e-6), 'f296 gear whine prominence').toBeGreaterThan(1.8);
   });
 
+  it('gives Toyota GR Supra GT300 a sharp short-exhaust cross-plane 5.4 L V8 voice with Hewland sequential whine, clearly distinct from AMG GT3', () => {
+    const mid = renderSteady('supra', { rpm: 4000, load: 1, speed: 40, gear: 2, seconds: 1.4 });
+    const hi = renderSteady('supra', { rpm: 7000, load: 1, speed: 65, gear: 3, seconds: 1.4 });
+
+    // 8-cyl firing frequency at 7,000 RPM: (7000 / 60) * 4 = 466.7 Hz
+    const hiPeak = peakFreqInRange(hi.steady, 390, 540, 2);
+    expect(Math.abs(hiPeak.freq - 466.67) / 466.67, `supra 7000 RPM peak=${hiPeak.freq} Hz`).toBeLessThanOrEqual(0.03);
+
+    // Distinct from 6.2 L AMG GT3: short side-exit race pipes push WOT centroid markedly higher
+    const gt3Mid = renderSteady('gt3', { rpm: 4000, load: 1, speed: 40, gear: 2, seconds: 1.4 });
+    const supraCentroid = welchSpectralCentroid(mid.steady, 50, 10_000);
+    const gt3Centroid = welchSpectralCentroid(gt3Mid.steady, 50, 10_000);
+    expect(
+      supraCentroid / Math.max(gt3Centroid, 1),
+      `supra centroid=${supraCentroid.toFixed(0)} Hz vs gt3=${gt3Centroid.toFixed(0)} Hz`,
+    ).toBeGreaterThanOrEqual(1.25);
+
+    // Hewland straight-cut sequential gearbox whine tracks vehicle speed cleanly and differs in pitch from AMG GT3
+    const gw = getEngineRecipe('supra').gearWhine!;
+    expect(gw.hzPerMps).not.toBe(getEngineRecipe('gt3').gearWhine!.hzPerMps);
+    const targetWhineHz = 40 * gw.hzPerMps;
+    const whinePeak = peakFreqInRange(mid.steady, targetWhineHz * 0.9, targetWhineHz * 1.1, 4);
+    const localFloor = 0.5 * (goertzel(mid.steady, targetWhineHz - 140, RATE) + goertzel(mid.steady, targetWhineHz + 140, RATE));
+    expect(Math.abs(whinePeak.freq - targetWhineHz) / targetWhineHz, `supra gear whine=${whinePeak.freq} Hz`).toBeLessThanOrEqual(0.03);
+    expect(whinePeak.mag / Math.max(localFloor, 1e-6), 'supra gear whine prominence').toBeGreaterThan(1.8);
+  });
+
   it('gives Taycan and Nevera no firing peak < 120 Hz and linear pitch scaling with speed (R² > 0.98)', () => {
     for (const carId of EV_CARS) {
       const spec = carById(carId).spec;
@@ -493,7 +529,7 @@ describe('12-car physical synthesis core (zero engine samples loaded)', () => {
     expect(diffDb, `vanquish vs gt3 cockpit >2.5kHz=${diffDb.toFixed(2)} dB`).toBeGreaterThanOrEqual(4);
   });
 
-  it('makes every pair of the 12 cars differ by ≥ 10% in spectral centroid or harmonic-ratio vector and keeps all samples finite in [-1, 1]', () => {
+  it('makes every pair of the 13 cars differ by ≥ 10% in spectral centroid or harmonic-ratio vector and keeps all samples finite in [-1, 1]', () => {
     interface CarSignature {
       readonly id: CarId;
       readonly centroid: number;
@@ -756,8 +792,8 @@ describe('multi-RPM recorded sample blending, loudness matching & eviction fallb
       ).toBeLessThanOrEqual(Math.max(0.05, steadyStep * 1.55));
     }
 
-    // Spread <= 3 dB across all 12 cars at WOT, and P1 vs 765LT distinct >= 4 dB third-octave RMS
-    expect(Math.max(...wotLufs) - Math.min(...wotLufs), `WOT spread across 12 cars`).toBeLessThanOrEqual(3.0);
+    // Spread <= 3 dB across all 13 cars at WOT, and P1 vs 765LT distinct >= 4 dB third-octave RMS
+    expect(Math.max(...wotLufs) - Math.min(...wotLufs), `WOT spread across 13 cars`).toBeLessThanOrEqual(3.0);
     expect(thirdOctDiff(hiBands.p1!, hiBands['765lt']!), 'p1 vs 765lt third-oct diff').toBeGreaterThanOrEqual(4.0);
 
     // Full mix cruise (-18 +-1.5), WOT (-14 +-1.5), and cockpit within 3 dB of chase
@@ -783,7 +819,7 @@ describe('multi-RPM recorded sample blending, loudness matching & eviction fallb
       return integratedLufs(out.left, out.right, RATE);
     };
 
-    for (const carId of ['gt3', '765lt', 'p1', 'vanquish', 'nevera', 'gt3rs', 'f296'] as const) {
+    for (const carId of ['gt3', '765lt', 'p1', 'vanquish', 'nevera', 'gt3rs', 'f296', 'supra'] as const) {
       const cruiseChase = renderFullMix(carId, 'cruise', 'chase');
       const cruiseCab = renderFullMix(carId, 'cruise', 'cockpit');
       const wotChase = renderFullMix(carId, 'wot', 'chase');
@@ -797,7 +833,7 @@ describe('multi-RPM recorded sample blending, loudness matching & eviction fallb
     }
 
     // Shift cut audibility (>= 5 dB dip during cut) + time-based 15-25 Hz rev limiter + no redline latch after setCar
-    for (const carId of ['gt3', '765lt', 'jesko', 'gt3rs', 'f296'] as const) {
+    for (const carId of ['gt3', '765lt', 'jesko', 'gt3rs', 'f296', 'supra'] as const) {
       const r = getEngineRecipe(carId);
       const hi = r.redlineRpm * 0.9;
       const runShift = (withEvent: boolean): Float32Array => {

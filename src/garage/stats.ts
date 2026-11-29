@@ -19,7 +19,7 @@ export interface Figures {
  * again and fails when a car's figures are retuned without updating them.
  */
 export const ZERO_TO_100: Readonly<Record<CarId, number>> = {
-  gt3: 3.31, vanquish: 3.88, emira: 4.42, taycan: 3.63, p1: 2.98, '765lt': 2.96, w1: 2.85, nevera: 1.98, one1: 2.89, jesko: 2.7, gt3rs: 3.22, f296: 3.01,
+  gt3: 3.31, vanquish: 3.88, emira: 4.42, taycan: 3.63, p1: 2.98, '765lt': 2.96, w1: 2.85, nevera: 1.98, one1: 2.89, jesko: 2.7, gt3rs: 3.22, f296: 3.01, supra: 3.42,
 };
 
 /** Highest power on the torque curve up to the redline, kW. */
@@ -79,7 +79,8 @@ export function creditOf({ credit }: CarLook): Credit {
   // "Head to Turbosquid - Allay Design (https://sketchfab.com/...)" credits Allay Design.
   const author = credit.author.replace(/\s*\(.*\)\s*$/, '').split(' - ').at(-1)!.trim();
   const code = /^CC-([A-Z-]+)-(\d\.\d)/.exec(credit.licence);
-  const licence = code ? `CC ${code[1]} ${code[2]}` : credit.licence;
+  const licence = code ? `CC ${code[1]} ${code[2]}`
+    : credit.licence.replace(/\s*\(.*\)\s*$/, '').replace(/^SKETCHFAB Standard$/, 'Sketchfab Standard licence');
   const link = /\((https?:\/\/[^)]+)\)/.exec(credit.licence)?.[1] ?? 'https://creativecommons.org/licenses/';
   return { title: credit.title, author, url: credit.url, licence, licenceUrl: link.replace(/^http:/, 'https:') };
 }

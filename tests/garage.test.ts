@@ -139,6 +139,12 @@ describe('the figures', () => {
       expect(credit.title, spec.id).toBe(look.credit.title);
       expect(credit.author, spec.id).toMatch(/^[\w ]+$/);
       expect(credit.url, spec.id).toMatch(/^https:\/\/sketchfab\.com\//);
+      // The Supra's author published it under Sketchfab's own licence, not Creative Commons.
+      if (spec.id === 'supra') {
+        expect(credit.licence, spec.id).toBe('Sketchfab Standard licence');
+        expect(credit.licenceUrl, spec.id).toBe('https://sketchfab.com/licenses');
+        continue;
+      }
       expect(credit.licence, spec.id).toMatch(/^CC BY(-NC)?(-SA)? 4\.0$/);
       expect(credit.licenceUrl, spec.id).toMatch(/^https:\/\/creativecommons\.org\/licenses\/[a-z-]+\/4\.0\/$/);
     }
