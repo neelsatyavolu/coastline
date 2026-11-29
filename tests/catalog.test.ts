@@ -78,7 +78,10 @@ describe('catalog', () => {
   });
 });
 
-/** Recorded from the hard-coded GT3 before cars became data. All stay in the first 900 m. */
+/**
+ * Recorded from the hard-coded GT3 before cars became data, the first again once the aids
+ * began holding the tail under braking. All stay in the first 900 m.
+ */
 describe('the GT3 drives as it did before', () => {
   const matches = (car: CarState, x: number, z: number, heading: number): void => {
     expect(Math.hypot(car.x - x, car.z - z)).toBeLessThan(0.01);
@@ -89,7 +92,7 @@ describe('the GT3 drives as it did before', () => {
     const car = run(spawn(0), 20, (_, t) => ({
       throttle: t < 15 ? 1 : 0, steer: t >= 5 ? 0.4 : 0, brake: t >= 15 ? 1 : 0,
     }));
-    matches(car, -10.899293270572278, -641.282189109366, -0.2754207235246091);
+    matches(car, -11.555118275517696, -644.4420262877949, -0.255811664075527);
   });
 
   it('with the help off, through a handbrake slide', () => {

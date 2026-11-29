@@ -4,7 +4,7 @@
  * wheels, with a share to the front on cars that have it. Heading 0 faces -Z and
  * increases turning right; `vr` is speed to the right.
  */
-import { approach, clamp, damp, smoothstep, wrapAngle } from '../core/math';
+import { approach, clamp, damp, lerp, smoothstep, wrapAngle } from '../core/math';
 import { LANE_CENTRE, roadGrade, roadHeading, lateralX, toRoadCoords } from '../world/road';
 import { SHOULDER, onBridge } from '../world/terrain';
 import { extraWidth, narrow } from '../world/lanes';
@@ -102,6 +102,8 @@ const tyreCurve = (spec: CarSpec, slipAngle: number): number =>
 const REGRIP_SECONDS = 0.3;
 /** How far, in radians, the aids let the car point away from where it is going. */
 const SLIP_LIMIT = { full: 0.55, sport: 0.65 } as const;
+/** The tighter limit with the brake on, so that slowing for a bend never becomes a slide. */
+const BRAKING_SLIP_LIMIT = { full: 0.14, sport: 0.2 } as const;
 /** How firmly yaw is corrected as the slip angle nears that limit, 1/s. */
 const SLIP_CATCH = 5;
 
@@ -120,6 +122,9 @@ function limitSlip(car: CarState, yawRate: number, limit: number, dt: number): n
   const needed = path + SLIP_CATCH * (slip - side * limit);
   return side * (needed - yawRate) > 0 ? damp(yawRate, needed, 30, dt) : yawRate;
 }
+
+/** Brake pedal travel by which the aids are fully guarding against a slide. */
+const GUARD_PEDAL = 0.3;
 
 /** Share of the steering that still works towards a barrier the car is against. */
 const LEAN_STEER = 0.08;
@@ -225,16 +230,22 @@ export function stepCar(
     + (handbrake ? forwardSign * rearLimit * 0.34 : 0);
   const used = clamp(Math.abs(drive - rearBrake) / rearLimit, 0, 1);
   const circle = Math.max(settings.assist === 'full' ? 0.72 : 0.46, Math.sqrt(1 - used * used * 0.85));
-  const rearGrip = rearLimit * circle * (1 - 0.54 * rearRelease) * (1 - clamp(wheelSpin / 40, 0, 0.35));
   const frontUsed = (pull - brakeForce * spec.brakeBias) / frontLimit;
   const frontCircle = Math.sqrt(1 - Math.min(0.55, frontUsed ** 2 * 0.5));
+  // Braking moves weight off the rear tyres and would swing the tail round. As far as the
+  // aids are guarding, cornering grip stays where it was, and the rear never has less of it.
+  const guard = assisted ? (1 - rearRelease) * smoothstep(0, GUARD_PEDAL, power.brake) : 0;
+  const shifted = guard * Math.min(0, transfer) * grip;
+  const rearHold = circle + guard * Math.max(0, frontCircle - circle);
+  const rearGrip = (rearLimit - shifted * 1.04) * rearHold
+    * (1 - 0.54 * rearRelease) * (1 - clamp(wheelSpin / 40, 0, 0.35));
 
   const rolling = Math.abs(car.vf);
   // Rolling backwards mirrors what the wheel angle does, but not the damping.
   const slipFront = (car.vf < -0.5 ? -steerAngle : steerAngle)
     - Math.atan2(car.vr + spec.toFront * car.yawRate, rolling + 0.8);
   const slipRear = -Math.atan2(car.vr - spec.toRear * car.yawRate, rolling + 0.8);
-  const lateralFront = tyreCurve(spec, slipFront) * grip * loadFront * frontCircle;
+  const lateralFront = tyreCurve(spec, slipFront) * (grip * loadFront + shifted) * frontCircle;
   const lateralRear = tyreCurve(spec, slipRear) * rearGrip;
 
   const resist = 0.5 * AIR * spec.dragArea * speed * car.vf
@@ -254,7 +265,9 @@ export function stepCar(
     * (settings.assist === 'full' ? 5.5 : settings.assist === 'sport' ? 1.6 : 0);
   if (stability > 0 && Math.abs(car.vf) > 4) {
     const wanted = (car.vf * Math.tan(steerPosition * steeringLimit(spec, speed))) / (spec.wheelbase * (1 + 0.0006 * speed * speed));
-    const possible = (grip * (GRAVITY + downforce / spec.mass)) / speed;
+    // Tyres that are braking have less left for turning, so ask no more of them than that.
+    const spare = 1 - guard * (1 - frontCircle);
+    const possible = (grip * (GRAVITY + downforce / spec.mass) * spare) / speed;
     torque += (clamp(wanted, -possible, possible) - car.yawRate) * stability * spec.yawInertia;
   }
 
@@ -263,7 +276,10 @@ export function stepCar(
   let vf = car.vf + (accelForward + car.yawRate * car.vr) * dt;
   let vr = car.vr + (accelRight - car.yawRate * car.vf) * dt;
   let yawRate = car.yawRate + (torque / spec.yawInertia) * dt;
-  if (settings.assist !== 'off') yawRate = limitSlip(car, yawRate, SLIP_LIMIT[settings.assist], dt);
+  if (settings.assist !== 'off') {
+    const limit = lerp(SLIP_LIMIT[settings.assist], BRAKING_SLIP_LIMIT[settings.assist], guard);
+    yawRate = limitSlip(car, yawRate, limit, dt);
+  }
   // Brakes and rolling resistance stop the car; they never push it backwards.
   if (power.brake > 0.05 && forwardSign !== 0 && Math.sign(vf) !== forwardSign) vf = 0;
   if (speed < 0.35 && power.throttle < 0.03) vf = damp(vf, 0, 8, dt);
