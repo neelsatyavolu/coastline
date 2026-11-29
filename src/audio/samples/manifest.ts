@@ -38,6 +38,7 @@ const VALID_CARS: ReadonlySet<CarId> = new Set<CarId>([
   'nevera',
   'one1',
   'jesko',
+  'gt3rs',
 ]);
 
 const SHA256_RE = /^[a-f0-9]{64}$/;

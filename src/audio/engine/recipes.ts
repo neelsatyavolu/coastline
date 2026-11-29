@@ -1,10 +1,10 @@
-/** Verified acoustic recipes for all 10 Coastline cars, linked directly to src/car/catalog. */
+/** Verified acoustic recipes for all 11 Coastline cars, linked directly to src/car/catalog. */
 
 import { carById } from '../../car/catalog';
 import type { CarId, CarSpec } from '../../car/catalog/types';
 
 export type PowertrainKind = 'ice' | 'hybrid' | 'ev';
-export type CrankKind = 'cross-plane' | 'flat-plane' | 'v12-60' | 'v6-60' | 'electric';
+export type CrankKind = 'cross-plane' | 'flat-plane' | 'v12-60' | 'v6-60' | 'flat-6' | 'electric';
 export type BovKind = 'none' | 'muffled' | 'whoosh' | 'wastegate' | 'flutter' | 'antilag';
 
 export interface FormantSpec {
@@ -127,17 +127,21 @@ export interface EngineRecipe {
   readonly offLoadMakeup: number;
   /** Additional body makeup multiplier near idle at zero load (applied on top of offLoadMakeup). */
   readonly idleMakeup: number;
+  /** Optional quadratic high-RPM intake boost toward redline (e.g. NA ITB howl near the limit). */
+  readonly intakeHowl?: number;
 }
 
 const CROSS_PLANE_BANKS = [0, 1, 1, 0, 1, 0, 0, 1] as const;
 const FLAT_PLANE_BANKS = [0, 1, 0, 1, 0, 1, 0, 1] as const;
 const V12_BANKS = [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1] as const;
 const V6_BANKS = [0, 1, 0, 1, 0, 1] as const;
+const FLAT6_BANKS = [0, 1, 0, 1, 0, 1] as const;
 
 const V8_CROSS_GAINS = [1.14, 0.82, 1.18, 0.86, 0.94, 1.15, 0.80, 1.06] as const;
 const V8_FLAT_GAINS = [1.04, 0.96, 1.05, 0.95, 1.02, 0.98, 1.03, 0.97] as const;
 const V12_GAINS = [1.02, 0.98, 1.03, 0.97, 1.01, 0.99, 1.02, 0.98, 1.01, 0.99, 1.02, 0.98] as const;
 const V6_GAINS = [1.08, 0.90, 1.10, 0.92, 1.04, 0.95] as const;
+const FLAT6_GAINS = [1.03, 0.97, 1.04, 0.96, 1.02, 0.98] as const;
 
 const f = (freqHz: number, q: number, gainDb: number): FormantSpec => ({ freqHz, q, gainDb });
 
@@ -146,6 +150,12 @@ function catalogFields(id: CarId) {
   return {
     id, spec, idleRpm: spec.idleRpm, redlineRpm: spec.redlineRpm,
     gears: spec.gears, finalDrive: spec.finalDrive, wheelRadius: spec.wheelRadius, shiftSeconds: spec.shiftSeconds,
+    turbo: undefined as TurboSpec | undefined,
+    supercharger: undefined as SuperchargerSpec | undefined,
+    gearWhine: undefined as GearWhineSpec | undefined,
+    hybridMotor: undefined as HybridMotorSpec | undefined,
+    ev: undefined as EvMotorSpec | undefined,
+    intakeHowl: 0,
   };
 }
 
@@ -334,6 +344,22 @@ export const ENGINE_RECIPES: Readonly<Record<CarId, EngineRecipe>> = {
     turbo: { minHz: 2900, maxHz: 8800, gain: 0.056, spoolUpSec: 0.15, spoolDownSec: 0.22, rushGain: 0.26, bovKind: 'antilag', bovGain: 1.10 },
     shiftCutMs: 15, shiftBark: 0.90, shiftClack: 0.92, overrunRate: 15, overrunGain: 0.90, overrunToneHz: 270,
     masterGain: 0.200, offLoadMakeup: 1.75, idleMakeup: 0.65,
+  },
+
+  // 11. Porsche 911 GT3 RS (992): 4.0 L NA flat-6 (9,000 rpm) — hard metallic motorsport wail, 6-ITB intake howl, 22 ms PDK snap
+  gt3rs: {
+    ...catalogFields('gt3rs'),
+    powertrain: 'ice', cylinders: 6, crank: 'flat-6', bankPattern: FLAT6_BANKS, cylGains: FLAT6_GAINS,
+    pipeHz: [168, 179], pipeFeedback: 0.54, pipeLpHz: 4600, bankSpread: 0.26,
+    pulseGain: 1.36, pulseDecayMs: 1.45, exhaustGrit: 0.62, harmonicMix: 0.30, idleLope: 0.04, revSlew: 1.85,
+    harmonics: [0.0, 0.08, 0.50, 0.64, 0.56, 0.42],
+    satDriveOn: 3.30, satDriveOff: 0.72, satAsym: 0.24,
+    formants: [f(195, 2.0, 2.0), f(680, 2.3, 5.2), f(1850, 2.8, 7.6), f(4350, 2.4, 6.4)],
+    intakeBaseHz: 290, intakeSlopePerRpm: 0.28, intakeQ: 2.8, intakeGain: 0.42,
+    headerFireMult: 3.0, headerQ: 2.7, headerGain: 0.48,
+    wotLpHz: 6800, offLpHz: 390, gasNoiseGain: 0.21, overrunHollowGain: 0.44,
+    shiftCutMs: 22, shiftBark: 1.05, shiftClack: 0.72, overrunRate: 13, overrunGain: 0.68, overrunToneHz: 340,
+    masterGain: 0.185, offLoadMakeup: 1.95, idleMakeup: 4.20, intakeHowl: 0.68,
   },
 };
 

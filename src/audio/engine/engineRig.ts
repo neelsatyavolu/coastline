@@ -1,4 +1,4 @@
-/** 10-car physical engine synthesiser (ICE / Hybrid / EV) with seamless multi-RPM SamplePlayer blending. */
+/** 11-car physical engine synthesiser (ICE / Hybrid / EV) with seamless multi-RPM SamplePlayer blending. */
 
 import { DelayLine, flushDenormal, isSubnormalNumber, OversampledSaturator, SmoothedBiquad } from '../dsp/primitives';
 import type { SamplePlayer } from '../samples/player';
@@ -24,7 +24,7 @@ const ST_CUT_ENV = 51;
 const ST_COUNT = 52;
 
 /**
- * Unified 10-car physical engine rig implementing SoundModule for SoundGraph.
+ * Unified 11-car physical engine rig implementing SoundModule for SoundGraph.
  * Uses firing-synced exhaust gas jet modulation + dual header waveguides + 2x-oversampled
  * asymmetric saturation + 4 fixed exhaust formants + 2 RPM-tracked resonators + multi-RPM sample blending.
  * Zero steady-state heap allocations per render quantum or dynamic setFrame call.
@@ -45,6 +45,7 @@ export class EngineRig implements SoundModule {
 
   private carId: CarId = 'gt3';
   private recipe: EngineRecipe = getEngineRecipe('gt3');
+  private intakeHowl = 0;
 
   private readonly pipe0: DelayLine;
   private readonly pipe1: DelayLine;
@@ -150,6 +151,7 @@ export class EngineRig implements SoundModule {
     this.frameReady = false;
 
     const r = this.recipe;
+    this.intakeHowl = r.intakeHowl ?? 0;
     this.st.fill(0);
     this.st[ST_RPM] = r.idleRpm;
     this.st[ST_T_RPM] = r.idleRpm;
@@ -422,6 +424,11 @@ export class EngineRig implements SoundModule {
     const cutAlpha = this.cutAlpha;
     const limHz = r.revSlew > 1.5 ? 21 : r.revSlew > 1.15 ? 19 : 17;
     const offLoadMakeup = r.offLoadMakeup, idleMakeup = r.idleMakeup, masterGain = r.masterGain;
+    const idleRpm = r.idleRpm, redlineSpan = Math.max(500, r.redlineRpm - idleRpm);
+    const idleLope = r.idleLope, pulseGain = r.pulseGain, pulseDecaySec = r.pulseDecayMs * 0.001;
+    const gasNoiseGain = r.gasNoiseGain, bankSpread = r.bankSpread, overrunHollowGain = r.overrunHollowGain;
+    const overrunRate = r.overrunRate, overrunGain = r.overrunGain, overrunToneHz = r.overrunToneHz;
+    const shiftClack = r.shiftClack, hybRpmDenom = Math.max(800, idleRpm * 1.1);
     const nyq = sr * 0.42;
 
     for (let i = 0; i < count; i++) {
@@ -432,7 +439,7 @@ export class EngineRig implements SoundModule {
       load += (targetLoad - load) * (targetLoad > load ? loadAtk : loadRel);
       speed += (targetSpeed - speed) * spdAlpha;
 
-      const rnRaw = (rpm - r.idleRpm) / Math.max(500, r.redlineRpm - r.idleRpm);
+      const rnRaw = (rpm - idleRpm) / redlineSpan;
       const rn = rnRaw < 0 ? 0 : rnRaw > 1 ? 1 : rnRaw;
       const crankHz = rpm > 360 ? rpm / 120 : 3;
       crankPhase += crankHz * (1 + lope) * invSr;
@@ -467,22 +474,22 @@ export class EngineRig implements SoundModule {
       if (slot !== lastSlot) {
         lastSlot = slot;
         if (cutSamples <= 0 && !hitLim) {
-          const idw = 1 - (rpm - r.idleRpm) / 1400;
+          const idw = 1 - (rpm - idleRpm) / 1400;
           const idleW = idw < 0 ? 0 : idw > 1 ? 1 : idw;
           // Cycle-to-cycle combustion irregularity (big cam lope at idle, subtle organic roughness at WOT)
-          lope = (uNoise - 0.5) * (r.idleLope * idleW + 0.008);
-          const pAmp = cylGains[slot]! * (0.36 + 0.64 * load) * (0.78 + 0.44 * uNoise) * r.pulseGain;
+          lope = (uNoise - 0.5) * (idleLope * idleW + 0.008);
+          const pAmp = cylGains[slot]! * (0.36 + 0.64 * load) * (0.78 + 0.44 * uNoise) * pulseGain;
           if (bankPat[slot] === 0) b0Rise += pAmp; else b1Rise += pAmp;
           if (bangPending > 0.01) {
             b0Rise += bangPending * 1.55; b1Rise += bangPending * 1.35;
             if (bangPending > popEnv) popEnv = bangPending;
-            popFreq = r.overrunToneHz * (0.85 + 0.35 * uNoise); popPhase = 0; bangPending = 0;
+            popFreq = overrunToneHz * (0.85 + 0.35 * uNoise); popPhase = 0; bangPending = 0;
           }
         }
       }
 
       // Asymmetric combustion gas pressure pulse + band-limited turbulent exhaust gas jet
-      const decaySec = Math.max(0.00065, (r.pulseDecayMs * 0.001) / (1 + rn * 1.8));
+      const decaySec = Math.max(0.00065, pulseDecaySec / (1 + rn * 1.8));
       const pDec = Math.exp(-invSr / decaySec);
       b0Decay += (b0Rise - b0Decay) * pulseRiseAlpha; b0Rise *= pDec; b0Decay *= pDec;
       b1Decay += (b1Rise - b1Decay) * pulseRiseAlpha; b1Rise *= pDec; b1Decay *= pDec;
@@ -517,25 +524,25 @@ export class EngineRig implements SoundModule {
         h2 * (0.45 + 0.55 * load) * Math.sin(fireP) +
         g2 * Math.sin(fireP * 2 + 0.4) + g3 * Math.sin(fireP * 3 + 0.9) + g4 * Math.sin(fireP * 4 + 1.3);
 
-      const gasTex = bpGas * r.gasNoiseGain * (0.22 + 0.78 * load) * (0.35 + 0.65 * rn) * 1.85;
+      const gasTex = bpGas * gasNoiseGain * (0.22 + 0.78 * load) * (0.35 + 0.65 * rn) * 1.85;
       coreBuf[i] = (b0Out + b1Out) * 0.62 + harmonicBed * hMix + gasTex;
-      bankDiffBuf[i] = (p0Lp - p1Lp) * r.bankSpread;
+      bankDiffBuf[i] = (p0Lp - p1Lp) * bankSpread;
 
       // Hollow off-throttle manifold pumping (modulated gas vacuum + choked firing wave)
       hollowP += (fHz * 0.96) * invSr; if (hollowP >= 1) hollowP -= 1;
       const hWave = Math.sin(hollowP * TWO_PI);
-      hollowBuf[i] = (hWave * (0.55 + 0.65 * bpGas) + bpGas * 0.45) * (1 - load) * (0.42 + 0.58 * rn) * r.overrunHollowGain;
+      hollowBuf[i] = (hWave * (0.55 + 0.65 * bpGas) + bpGas * 0.45) * (1 - load) * (0.42 + 0.58 * rn) * overrunHollowGain;
 
       // Crisp, resonant overrun exhaust crackles/gunshots & mechanical shift clack
       let auxMono = 0;
       if (overrunEnv > 0.01) {
         overrunEnv *= overrunDecay;
-        if (load < 0.18 && rpm > r.idleRpm + 800 && uNoise < r.overrunRate * invSr) {
+        if (load < 0.18 && rpm > idleRpm + 800 && uNoise < overrunRate * invSr) {
           const pNext = overrunEnv * (0.65 + 0.55 * uNoise);
           if (pNext > popEnv) popEnv = pNext;
-          popFreq = r.overrunToneHz * (0.75 + 0.55 * uNoise); popPhase = 0;
+          popFreq = overrunToneHz * (0.75 + 0.55 * uNoise); popPhase = 0;
           if (pNext > 0.22 && this.backfireCool <= 0) {
-            const bg = 0.16 * r.overrunGain * pNext;
+            const bg = 0.16 * overrunGain * pNext;
             this.fxOpts.gain = bg < 0.05 ? 0.05 : bg > 0.30 ? 0.30 : bg;
             this.fxOpts.rate = 0.94 + 0.06 * (this.backfireIdx % 3);
             this.triggerBackfireSample();
@@ -549,7 +556,7 @@ export class EngineRig implements SoundModule {
         popEnv *= popDecay;
       }
       if (clackEnv > 1e-4) {
-        clackPhase += (980 + 420 * r.shiftClack) * invSr;
+        clackPhase += (980 + 420 * shiftClack) * invSr;
         auxMono += (Math.sin(clackPhase * TWO_PI) * 0.45 + bpGas * 0.75) * clackEnv * 0.34;
         clackEnv *= clackDecay;
       }
@@ -611,7 +618,7 @@ export class EngineRig implements SoundModule {
       if (hyb) {
         const hHz = hyb.minHz + (hyb.maxHz - hyb.minHz) * rn;
         hybPhase += hHz * invSr; if (hybPhase >= 1) hybPhase -= 1;
-        const rGate = rpm / Math.max(800, r.idleRpm * 1.1);
+        const rGate = rpm / hybRpmDenom;
         const hybEnv = (0.08 + 0.92 * load) * (1 - hyb.lowRpmBias * 0.45 * rn) * (rGate > 1 ? 1 : rGate);
         auxMono += (Math.sin(hybPhase * TWO_PI) * (0.85 + 0.25 * bpGas) * 0.72 +
           (hHz * 2 < nyq ? Math.sin(hybPhase * TWO_PI * 2 + 0.2) * 0.20 : 0)) * hyb.gain * hybEnv;
@@ -650,7 +657,8 @@ export class EngineRig implements SoundModule {
 
     const engL = buses.engine.left, engR = buses.engine.right;
     const intakeBuf = this.intakeBuf, headerBuf = this.headerBuf;
-    const intakeMix = r.intakeGain * (0.04 + 0.96 * load);
+    const intakeHowl = this.intakeHowl * rpmNorm * rpmNorm;
+    const intakeMix = (r.intakeGain + intakeHowl) * (0.04 + 0.96 * load);
     const headerMix = r.headerGain * (0.06 + 0.94 * load) * (0.40 + 0.60 * rpmNorm);
 
     let sqSum = 0;

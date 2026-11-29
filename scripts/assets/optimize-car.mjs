@@ -107,6 +107,11 @@ for (const { from, to } of config.merge ?? []) {
   if (!target) throw new Error(`merge: the source has no material "${to}"`);
   // Only parts with the same vertex attributes join into one draw.
   const keep = parts.find((p) => p.material === to)?.primitive.listSemantics();
+  // An untextured material needs no UVs, which would only keep its parts in separate draws.
+  const plain = !target.getBaseColorTexture() && !target.getNormalTexture() && !target.getMetallicRoughnessTexture();
+  if (plain) for (const p of parts.filter((p) => p.material === to || from.test(p.material))) {
+    for (const semantic of p.primitive.listSemantics()) if (semantic.startsWith('TEXCOORD')) p.primitive.setAttribute(semantic, null);
+  }
   for (const { primitive } of parts.filter((p) => from.test(p.material))) {
     primitive.setMaterial(target);
     for (const semantic of primitive.listSemantics()) if (keep && !keep.includes(semantic)) primitive.setAttribute(semantic, null);

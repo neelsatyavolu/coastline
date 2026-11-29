@@ -20,7 +20,7 @@ import type { CarId } from '../src/car/catalog/types';
 const RATE = 48_000;
 const BLOCK = 128;
 const ALL_CARS: readonly CarId[] = CARS.map((c) => c.spec.id);
-const ICE_CARS: readonly CarId[] = ['gt3', 'vanquish', 'emira', 'p1', '765lt', 'w1', 'one1', 'jesko'];
+const ICE_CARS: readonly CarId[] = ['gt3', 'vanquish', 'emira', 'p1', '765lt', 'w1', 'one1', 'jesko', 'gt3rs'];
 const CROSS_PLANE_V8: readonly CarId[] = ['gt3', 'one1'];
 const FLAT_PLANE_V8: readonly CarId[] = ['p1', '765lt', 'w1', 'jesko'];
 const EV_CARS: readonly CarId[] = ['taycan', 'nevera'];
@@ -303,9 +303,9 @@ function linearR2(xs: readonly number[], ys: readonly number[]): number {
   return r * r;
 }
 
-describe('10-car engine recipes wired to src/car/catalog', () => {
-  it('defines verified recipes for all 10 catalog cars matching idle, redline, and gear counts', () => {
-    expect(ALL_CARS.length).toBe(10);
+describe('11-car engine recipes wired to src/car/catalog', () => {
+  it('defines verified recipes for all 11 catalog cars matching idle, redline, and gear counts', () => {
+    expect(ALL_CARS.length).toBe(11);
     for (const carId of ALL_CARS) {
       const spec = carById(carId).spec;
       const recipe = getEngineRecipe(carId);
@@ -321,13 +321,18 @@ describe('10-car engine recipes wired to src/car/catalog', () => {
     expect(getEngineRecipe('nevera').gears.length).toBe(1);
     expect(getEngineRecipe('one1').crank).toBe('cross-plane');
     expect(getEngineRecipe('jesko').crank).toBe('flat-plane');
+    expect(getEngineRecipe('gt3rs').redlineRpm).toBe(9_000);
+    expect(getEngineRecipe('gt3rs').gears.length).toBe(7);
+    expect(getEngineRecipe('gt3rs').crank).toBe('flat-6');
+    expect(getEngineRecipe('gt3rs').turbo).toBeUndefined();
   });
 });
 
-describe('10-car physical synthesis core (zero engine samples loaded)', () => {
-  it('hits exact firing-order Goertzel peaks within ±3% at 4000 RPM WOT for all 8 ICE cars', () => {
+describe('11-car physical synthesis core (zero engine samples loaded)', () => {
+  it('hits exact firing-order Goertzel peaks within ±3% at 4000 RPM WOT for all 9 ICE cars', () => {
     const expectedHz: Record<string, number> = {
       emira: 200,
+      gt3rs: 200,
       gt3: 266.7,
       p1: 266.7,
       '765lt': 266.7,
@@ -367,7 +372,7 @@ describe('10-car physical synthesis core (zero engine samples loaded)', () => {
     ).toBeGreaterThanOrEqual(6);
   });
 
-  it('has WOT spectral centroid ≥ 18% higher than off-load overrun for all 8 ICE cars', () => {
+  it('has WOT spectral centroid ≥ 18% higher than off-load overrun for all 9 ICE cars', () => {
     for (const carId of ICE_CARS) {
       const wot = renderSteady(carId, { rpm: 4800, load: 1, speed: 40, gear: 3 });
       const off = renderSteady(carId, { rpm: 4800, load: 0, speed: 40, gear: 3 });
@@ -387,6 +392,29 @@ describe('10-car physical synthesis core (zero engine samples loaded)', () => {
       0.5 * (goertzel(steady, 1420, RATE) + goertzel(steady, 1940, RATE));
     expect(Math.abs(sc.freq - 1680) / 1680, `emira SC peak=${sc.freq} Hz`).toBeLessThanOrEqual(0.03);
     expect(sc.mag / Math.max(localFloor, 1e-6), 'emira SC prominence').toBeGreaterThan(2.0);
+  });
+
+  it('gives GT3 RS a high-revving metallic NA flat-6 intake howl near 9,000 RPM without cross-plane sub-order rumble', () => {
+    const mid = renderSteady('gt3rs', { rpm: 4000, load: 1, speed: 40, gear: 2, seconds: 1.4 });
+    const hi = renderSteady('gt3rs', { rpm: 8500, load: 1, speed: 65, gear: 3, seconds: 1.4 });
+
+    // Even-firing flat-6 firing frequency at 8,500 RPM: (8500 / 60) * 3 = 425 Hz
+    const hiPeak = peakFreqInRange(hi.steady, 360, 490, 2);
+    expect(Math.abs(hiPeak.freq - 425) / 425, `gt3rs 8500 RPM peak=${hiPeak.freq} Hz`).toBeLessThanOrEqual(0.03);
+
+    // Metallic brightness & ITB intake howl rise markedly near the 9,000 RPM limit
+    const hiCentroid = welchSpectralCentroid(hi.steady, 50, 10_000);
+    expect(hiCentroid, `gt3rs 8500 RPM centroid=${hiCentroid.toFixed(0)} Hz`).toBeGreaterThan(1200);
+    const howlMid = bandEnergy(mid.steady, 2000, 4200, 24) / Math.max(rms(mid.steady), 1e-6);
+    const howlHi = bandEnergy(hi.steady, 2000, 4200, 24) / Math.max(rms(hi.steady), 1e-6);
+    const howlRiseDb = 20 * Math.log10(Math.max(howlHi, 1e-9) / Math.max(howlMid, 1e-9));
+    expect(howlRiseDb, `gt3rs 2-4.2 kHz howl rise=${howlRiseDb.toFixed(2)} dB`).toBeGreaterThanOrEqual(4.0);
+
+    // Clean even-firing flat-6: >= 6 dB less 0.5x crank sub-order (33.3 Hz) than cross-plane GT3 at 4,000 RPM
+    const gt3Mid = renderSteady('gt3', { rpm: 4000, load: 1, speed: 40, gear: 2, seconds: 1.4 });
+    const gt3rsSubDb = 20 * Math.log10(Math.max(goertzel(mid.steady, 33.33, RATE), 1e-12) / Math.max(goertzel(mid.steady, 200, RATE), 1e-12));
+    const gt3SubDb = 20 * Math.log10(Math.max(goertzel(gt3Mid.steady, 33.33, RATE), 1e-12) / Math.max(goertzel(gt3Mid.steady, 266.67, RATE), 1e-12));
+    expect(gt3SubDb - gt3rsSubDb, `gt3=${gt3SubDb.toFixed(1)} dB vs gt3rs=${gt3rsSubDb.toFixed(1)} dB`).toBeGreaterThanOrEqual(6);
   });
 
   it('gives Taycan and Nevera no firing peak < 120 Hz and linear pitch scaling with speed (R² > 0.98)', () => {
@@ -433,7 +461,7 @@ describe('10-car physical synthesis core (zero engine samples loaded)', () => {
     expect(diffDb, `vanquish vs gt3 cockpit >2.5kHz=${diffDb.toFixed(2)} dB`).toBeGreaterThanOrEqual(4);
   });
 
-  it('makes every pair of the 10 cars differ by ≥ 10% in spectral centroid or harmonic-ratio vector and keeps all samples finite in [-1, 1]', () => {
+  it('makes every pair of the 11 cars differ by ≥ 10% in spectral centroid or harmonic-ratio vector and keeps all samples finite in [-1, 1]', () => {
     interface CarSignature {
       readonly id: CarId;
       readonly centroid: number;
@@ -696,8 +724,8 @@ describe('multi-RPM recorded sample blending, loudness matching & eviction fallb
       ).toBeLessThanOrEqual(Math.max(0.05, steadyStep * 1.55));
     }
 
-    // Spread <= 3 dB across all 10 cars at WOT, and P1 vs 765LT distinct >= 4 dB third-octave RMS
-    expect(Math.max(...wotLufs) - Math.min(...wotLufs), `WOT spread across 10 cars`).toBeLessThanOrEqual(3.0);
+    // Spread <= 3 dB across all 11 cars at WOT, and P1 vs 765LT distinct >= 4 dB third-octave RMS
+    expect(Math.max(...wotLufs) - Math.min(...wotLufs), `WOT spread across 11 cars`).toBeLessThanOrEqual(3.0);
     expect(thirdOctDiff(hiBands.p1!, hiBands['765lt']!), 'p1 vs 765lt third-oct diff').toBeGreaterThanOrEqual(4.0);
 
     // Full mix cruise (-18 +-1.5), WOT (-14 +-1.5), and cockpit within 3 dB of chase
@@ -723,7 +751,7 @@ describe('multi-RPM recorded sample blending, loudness matching & eviction fallb
       return integratedLufs(out.left, out.right, RATE);
     };
 
-    for (const carId of ['gt3', '765lt', 'p1', 'vanquish', 'nevera'] as const) {
+    for (const carId of ['gt3', '765lt', 'p1', 'vanquish', 'nevera', 'gt3rs'] as const) {
       const cruiseChase = renderFullMix(carId, 'cruise', 'chase');
       const cruiseCab = renderFullMix(carId, 'cruise', 'cockpit');
       const wotChase = renderFullMix(carId, 'wot', 'chase');
@@ -737,7 +765,7 @@ describe('multi-RPM recorded sample blending, loudness matching & eviction fallb
     }
 
     // Shift cut audibility (>= 5 dB dip during cut) + time-based 15-25 Hz rev limiter + no redline latch after setCar
-    for (const carId of ['gt3', '765lt', 'jesko'] as const) {
+    for (const carId of ['gt3', '765lt', 'jesko', 'gt3rs'] as const) {
       const r = getEngineRecipe(carId);
       const hi = r.redlineRpm * 0.9;
       const runShift = (withEvent: boolean): Float32Array => {
