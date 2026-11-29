@@ -17,6 +17,8 @@ from commit `7851a31` (version `a72c77d6`).
 Play with friends went live on 2026-11-29 from commit `cd29853` (version
 `738307e4`). It added the relay Worker and its Durable Object, so older builds
 can no longer be restored with `wrangler rollback`: deploy a fix instead.
+Health, wrecks, visible damage and smoother friend cars followed the same day
+from commit `4aee029` (version `723f15e2`).
 
 ## Skipped to finish sooner (owner asked on 2026-11-28)
 
