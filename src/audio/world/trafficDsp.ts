@@ -29,7 +29,8 @@ export function trafficKindFromSpec(specId: string, engine: EngineKind): Traffic
   if (specId === 'semi' || specId === 'boxtruck' || specId === 'tanker' || specId === 'towtruck') return 'truck';
   if (specId === 'bus') return 'bus';
   if (engine === 'bike') return 'bike';
-  if (engine === 'sports' || specId === 'jesko' || specId === '765lt' || specId === 'nevera' || specId === 'gt3rs' || specId === 'f296' || specId === 'supra') return 'supercar';
+  if (engine === 'sports' || specId === 'jesko' || specId === '765lt' || specId === 'nevera' || specId === 'gt3rs' || specId === 'f296' || specId === 'supra'
+    || specId === 'czinger' || specId === 'valkyrie' || specId === '918' || specId === 'laferrari' || specId === 'huayra') return 'supercar';
   if (engine === 'eight') return 'eight';
   if (engine === 'diesel') return 'diesel';
   return 'four';

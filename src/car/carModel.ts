@@ -145,6 +145,9 @@ export async function createCarModel(
   const steering = scene.getObjectByName('steering');
   const steeringAxis = vector(steering?.userData.axis, new THREE.Vector3(0, 0.26, 0.966).normalize());
   const steeringRest = steering?.quaternion.clone() ?? new THREE.Quaternion();
+  // A display built into the wheel turns with it.
+  const screen = scene.getObjectByName('screen');
+  if (look.screenOnWheel && steering && screen) steering.attach(screen);
   const overhead = need('overhead');
   const cover = scene.getObjectByName('overhead_cover');
   if (cover) cover.visible = false;

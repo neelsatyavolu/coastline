@@ -1,7 +1,8 @@
 /** What a car is, as data: the figures the physics reads and the model that is drawn. */
 export type CarId =
   | 'gt3' | 'vanquish' | 'emira' | 'taycan' | 'p1' | '765lt' | 'w1' | 'nevera' | 'one1' | 'jesko'
-  | 'gt3rs' | 'f296' | 'supra';
+  | 'gt3rs' | 'f296' | 'supra' | 'czinger' | 'valkyrie'
+  | '918' | 'laferrari' | 'huayra';
 
 /** SI units: kg, m, N, seconds; engine speeds in rpm. */
 export interface CarSpec {
@@ -102,6 +103,8 @@ export interface CarLook {
   /** Unmatched materials are `trim`. */
   readonly materials: ReadonlyArray<MaterialRule>;
   readonly dash: DashStyle;
+  /** The dash display is built into the steering wheel and turns with it. */
+  readonly screenOnWheel?: boolean;
   readonly mounts: Readonly<Record<'cockpit' | 'hood' | 'bumper' | 'wheel', Mounted>>;
   /** Chase camera: metres behind and above the car. The wide chase scales from these. */
   readonly chase: { readonly distance: number; readonly height: number };

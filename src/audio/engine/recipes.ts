@@ -1,4 +1,4 @@
-/** Verified acoustic recipes for all 13 Coastline cars, linked directly to src/car/catalog. */
+/** Verified acoustic recipes for all 18 Coastline cars, linked directly to src/car/catalog. */
 
 import { carById } from '../../car/catalog';
 import type { CarId, CarSpec } from '../../car/catalog/types';
@@ -396,6 +396,93 @@ export const ENGINE_RECIPES: Readonly<Record<CarId, EngineRecipe>> = {
     gearWhine: { hzPerMps: 31, gain: 0.072, h2Gain: 0.020 },
     shiftCutMs: 38, shiftBark: 1.30, shiftClack: 1.12, overrunRate: 16, overrunGain: 1.02, overrunToneHz: 295,
     masterGain: 0.150, offLoadMakeup: 1.80, idleMakeup: 0.95, intakeHowl: 0.42,
+  },
+  // 14. Czinger 21C: 2.88 L twin-turbo flat-plane V8 (11,000 rpm) with two front motors — tight high-revving shriek, turbo whistle, motor whine at low speed, dog-ring sequential
+  czinger: {
+    ...catalogFields('czinger'),
+    powertrain: 'hybrid', cylinders: 8, crank: 'flat-plane', bankPattern: FLAT_PLANE_BANKS, cylGains: V8_FLAT_GAINS,
+    pipeHz: [168, 178], pipeFeedback: 0.44, pipeLpHz: 4300, bankSpread: 0.08,
+    pulseGain: 1.18, pulseDecayMs: 1.35, exhaustGrit: 0.48, harmonicMix: 0.24, idleLope: 0.02, revSlew: 2.4,
+    harmonics: [0.0, 0.0, 0.46, 0.62, 0.50, 0.36],
+    satDriveOn: 2.7, satDriveOff: 0.60, satAsym: 0.17,
+    formants: [f(170, 1.8, 2.0), f(610, 2.2, 5.2), f(1720, 2.5, 6.8), f(4100, 2.2, 5.0)],
+    intakeBaseHz: 420, intakeSlopePerRpm: 0.2, intakeQ: 2.2, intakeGain: 0.4,
+    headerFireMult: 2.5, headerQ: 2.6, headerGain: 0.36,
+    wotLpHz: 6400, offLpHz: 420, gasNoiseGain: 0.17, overrunHollowGain: 0.30,
+    turbo: { minHz: 4400, maxHz: 11000, gain: 0.06, spoolUpSec: 0.14, spoolDownSec: 0.2, rushGain: 0.2, bovKind: 'flutter', bovGain: 0.8 },
+    hybridMotor: { minHz: 400, maxHz: 2900, gain: 0.13, lowRpmBias: 0.4 },
+    gearWhine: { hzPerMps: 36, gain: 0.05, h2Gain: 0.014 },
+    shiftCutMs: 22, shiftBark: 0.9, shiftClack: 0.95, overrunRate: 17, overrunGain: 0.8, overrunToneHz: 560,
+    masterGain: 0.190, offLoadMakeup: 1.9, idleMakeup: 1.6,
+  },
+
+  // 15. Aston Martin Valkyrie: 6.5 L Cosworth NA V12 (11,100 rpm) with a hybrid motor — open, F1-era scream, huge intake howl, no turbo
+  valkyrie: {
+    ...catalogFields('valkyrie'),
+    powertrain: 'hybrid', cylinders: 12, crank: 'v12-60', bankPattern: V12_BANKS, cylGains: V12_GAINS,
+    pipeHz: [196, 208], pipeFeedback: 0.5, pipeLpHz: 5200, bankSpread: 0.06,
+    pulseGain: 1.2, pulseDecayMs: 1.2, exhaustGrit: 0.4, harmonicMix: 0.3, idleLope: 0.015, revSlew: 2.6,
+    harmonics: [0.0, 0.0, 0.62, 0.66, 0.46, 0.34],
+    satDriveOn: 2.6, satDriveOff: 0.6, satAsym: 0.12,
+    formants: [f(230, 1.8, 2.5), f(780, 2.3, 6.0), f(2100, 2.6, 7.2), f(4800, 2.2, 5.2)],
+    intakeBaseHz: 520, intakeSlopePerRpm: 0.24, intakeQ: 2.6, intakeGain: 0.5,
+    headerFireMult: 2.0, headerQ: 2.8, headerGain: 0.42,
+    wotLpHz: 7600, offLpHz: 460, gasNoiseGain: 0.15, overrunHollowGain: 0.28,
+    hybridMotor: { minHz: 350, maxHz: 2600, gain: 0.1, lowRpmBias: 0.3 },
+    gearWhine: { hzPerMps: 41, gain: 0.05, h2Gain: 0.015 },
+    shiftCutMs: 30, shiftBark: 1.1, shiftClack: 1.0, overrunRate: 18, overrunGain: 0.85, overrunToneHz: 610,
+    masterGain: 0.12, offLoadMakeup: 3.7, idleMakeup: 1.0, intakeHowl: 0.6,
+  },
+
+  // 16. Porsche 918 Spyder: 4.6 L NA flat-plane V8 (9,150 rpm), top-exit pipes, two motors — hard metallic wail, electric whine pulling away
+  '918': {
+    ...catalogFields('918'),
+    powertrain: 'hybrid', cylinders: 8, crank: 'flat-plane', bankPattern: FLAT_PLANE_BANKS, cylGains: V8_FLAT_GAINS,
+    pipeHz: [120, 128], pipeFeedback: 0.5, pipeLpHz: 3900, bankSpread: 0.1,
+    pulseGain: 1.26, pulseDecayMs: 1.5, exhaustGrit: 0.6, harmonicMix: 0.27, idleLope: 0.03, revSlew: 2.0,
+    harmonics: [0.0, 0.0, 0.58, 0.54, 0.40, 0.22],
+    satDriveOn: 3.0, satDriveOff: 0.66, satAsym: 0.21,
+    formants: [f(128, 1.7, 3.2), f(450, 2.0, 6.2), f(1300, 2.2, 6.4), f(3300, 2.0, 4.4)],
+    intakeBaseHz: 300, intakeSlopePerRpm: 0.19, intakeQ: 2.1, intakeGain: 0.46,
+    headerFireMult: 2.0, headerQ: 2.4, headerGain: 0.44,
+    wotLpHz: 6000, offLpHz: 380, gasNoiseGain: 0.2, overrunHollowGain: 0.36,
+    hybridMotor: { minHz: 260, maxHz: 2100, gain: 0.14, lowRpmBias: 0.6 },
+    shiftCutMs: 40, shiftBark: 0.85, shiftClack: 0.4, overrunRate: 14, overrunGain: 0.82, overrunToneHz: 330,
+    masterGain: 0.185, offLoadMakeup: 1.8, idleMakeup: 1.4, intakeHowl: 0.3,
+  },
+
+  // 17. Ferrari LaFerrari: 6.3 L NA 65° V12 (9,250 rpm) with HY-KERS — rich rising V12 howl, crisp DCT shifts
+  laferrari: {
+    ...catalogFields('laferrari'),
+    powertrain: 'hybrid', cylinders: 12, crank: 'v12-60', bankPattern: V12_BANKS, cylGains: V12_GAINS,
+    pipeHz: [148, 158], pipeFeedback: 0.47, pipeLpHz: 4200, bankSpread: 0.1,
+    pulseGain: 1.16, pulseDecayMs: 1.6, exhaustGrit: 0.46, harmonicMix: 0.3, idleLope: 0.02, revSlew: 2.1,
+    harmonics: [0.0, 0.02, 0.7, 0.5, 0.36, 0.2],
+    satDriveOn: 2.5, satDriveOff: 0.62, satAsym: 0.14,
+    formants: [f(160, 1.6, 4.0), f(520, 2.0, 5.8), f(1500, 2.3, 6.2), f(3700, 2.0, 4.2)],
+    intakeBaseHz: 360, intakeSlopePerRpm: 0.2, intakeQ: 2.2, intakeGain: 0.44,
+    headerFireMult: 1.5, headerQ: 2.5, headerGain: 0.4,
+    wotLpHz: 6600, offLpHz: 400, gasNoiseGain: 0.16, overrunHollowGain: 0.34,
+    hybridMotor: { minHz: 300, maxHz: 2300, gain: 0.11, lowRpmBias: 0.35 },
+    shiftCutMs: 36, shiftBark: 1.0, shiftClack: 0.45, overrunRate: 15, overrunGain: 0.88, overrunToneHz: 420,
+    masterGain: 0.180, offLoadMakeup: 2.3, idleMakeup: 0.4, intakeHowl: 0.4,
+  },
+
+  // 18. Pagani Huayra: AMG M158 6.0 L twin-turbo 60° V12 (6,500 rpm) — deep smooth thunder, big turbo whoosh and flutter, single-clutch thump
+  huayra: {
+    ...catalogFields('huayra'),
+    powertrain: 'ice', cylinders: 12, crank: 'v12-60', bankPattern: V12_BANKS, cylGains: V12_GAINS,
+    pipeHz: [64, 70], pipeFeedback: 0.44, pipeLpHz: 1900, bankSpread: 0.14,
+    pulseGain: 1.2, pulseDecayMs: 2.4, exhaustGrit: 0.62, harmonicMix: 0.32, idleLope: 0.03, revSlew: 1.3,
+    harmonics: [0.04, 0.06, 0.72, 0.4, 0.22, 0.1],
+    satDriveOn: 2.5, satDriveOff: 0.66, satAsym: 0.16,
+    formants: [f(70, 1.3, 6.0), f(195, 1.5, 5.4), f(560, 1.7, 4.6), f(1500, 1.5, 2.6)],
+    intakeBaseHz: 170, intakeSlopePerRpm: 0.09, intakeQ: 1.5, intakeGain: 0.3,
+    headerFireMult: 1.5, headerQ: 2.0, headerGain: 0.32,
+    wotLpHz: 3600, offLpHz: 330, gasNoiseGain: 0.2, overrunHollowGain: 0.4,
+    turbo: { minHz: 2400, maxHz: 7400, gain: 0.07, spoolUpSec: 0.3, spoolDownSec: 0.4, rushGain: 0.3, bovKind: 'flutter', bovGain: 1.2 },
+    shiftCutMs: 80, shiftBark: 0.7, shiftClack: 0.5, overrunRate: 9, overrunGain: 0.6, overrunToneHz: 180,
+    masterGain: 0.205, offLoadMakeup: 1.75, idleMakeup: -0.75,
   },
 };
 

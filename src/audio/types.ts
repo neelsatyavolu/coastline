@@ -13,7 +13,12 @@ export type CarId =
   | 'jesko'
   | 'gt3rs'
   | 'f296'
-  | 'supra';
+  | 'supra'
+  | 'czinger'
+  | 'valkyrie'
+  | '918'
+  | 'laferrari'
+  | 'huayra';
 
 export type ConditionsId = 'golden' | 'dusk' | 'night' | 'rain' | 'fog';
 

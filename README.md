@@ -1,6 +1,6 @@
 # Coastline
 
-A driving game that runs in the browser: an endless Pacific coast highway, ten
+A driving game that runs in the browser: an endless Pacific coast highway, eighteen
 cars to choose from, five skies from golden hour to night, rain and fog, and
 other traffic. Built with Vite, TypeScript
 and three.js on WebGL 2. The road and terrain are generated as you drive, and
@@ -9,7 +9,7 @@ engine and environment recordings.
 
 This is a non-commercial fan project. It has no link to, and no endorsement
 from, Mercedes-Benz, Mercedes-AMG, Red Bull, Aston Martin, Lotus, Porsche,
-McLaren, Rimac, Koenigsegg or Ferrari.
+McLaren, Rimac, Koenigsegg, Ferrari, Toyota, Czinger or Pagani.
 
 ## Run it
 
@@ -194,7 +194,7 @@ from Sketchfab (links below) and save it as `assets-raw/cars/<id>.glb`.
 
 ### Player cars
 
-All thirteen are from Sketchfab. Each was regrouped into moving parts, simplified and
+All eighteen are from Sketchfab. Each was regrouped into moving parts, simplified and
 recompressed by `scripts/assets/optimize-car.mjs` (`public/assets/models/cars/<id>.glb`),
 and some were repainted or given a live dash display.
 
@@ -213,10 +213,15 @@ and some were repainted or given a live dash display.
 | Porsche 911 GT3 RS | ["Porsche GT3 RS"](https://sketchfab.com/3d-models/porsche-gt3-rs-e738eae819c34d19a31dd066c45e0f3d) | Black Snow | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Ferrari 296 GT3 | ["Ferrari 296 GT3"](https://sketchfab.com/3d-models/ferrari-296-gt3-e6760847bb2d4b579d43cf916f348526) | MattDoesBlender | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Toyota GR Supra GT300 | ["Toyota GR Supra GT GT300"](https://sketchfab.com/3d-models/toyota-gr-supra-gt-gt300-58efbe2b2e144d8e8edfcc0c64e55f88) | kadir kandemir | [Sketchfab Standard licence](https://sketchfab.com/licenses), **not Creative Commons** (see below) |
+| Czinger 21C | ["2021 \| Czinger 21C"](https://sketchfab.com/3d-models/2021-czinger-21c-4bcb4442adda4bb192ad5e0c9fc84177) | kevin | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Aston Martin Valkyrie | ["Aston Martin Valkyrie"](https://sketchfab.com/3d-models/aston-martin-valkyrie-1ffd7998ae1f4b8ba5a74d8a74b598e2) | chiwei | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Porsche 918 Spyder | ["2014 - Porsche 918 Spyder (Rigged) \| Mid-Poly"](https://sketchfab.com/3d-models/2014-porsche-918-spyder-rigged-mid-poly-1d34d42ce58c48f49146346ff67e492d) | UniBlend | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Ferrari LaFerrari | ["Ferrari Laferrari \| www.vecarz.com"](https://sketchfab.com/3d-models/ferrari-laferrari-wwwvecarzcom-979f7085012e4d6399f38de3f9c39012) | vecarz | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
+| Pagani Huayra | ["Pagani Huayra [Free]"](https://sketchfab.com/3d-models/pagani-huayra-free-c2d61a9f53a54a229547bb76e4b71e25) | Black Snow | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
-The Porsche, Ferrari and Supra credits are what each downloaded file records about itself;
-whether the uploaders made the meshes or hold rights to them was not checked. The Ferrari and
-Supra downloads came in folders named after vecarz.com, a site that redistributes models, some
+The GT3 RS, 296 GT3, Supra, 918, LaFerrari and Huayra credits are what each downloaded file records about itself;
+whether the uploaders made the meshes or hold rights to them was not checked. The 296 GT3, Supra
+and 918 downloads came in folders or files named after vecarz.com, a site that redistributes models, some
 of which may be taken from commercial games. Node names in the Porsche file include
 `CSR2_Badge`, which points to the game CSR Racing 2. The Supra's Sketchfab Standard licence allows use
 inside a work but not passing the model on by itself, and a web game serves the model file to

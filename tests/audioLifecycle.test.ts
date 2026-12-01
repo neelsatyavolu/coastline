@@ -377,9 +377,9 @@ describe('audio lifecycle & S6 cutover invariants', () => {
     handle.dispose();
   });
 
-  it('leaves node count unchanged and decoded sample bytes <= 48 MB across 26 setCar cycles', async () => {
+  it('leaves node count unchanged and decoded sample bytes <= 48 MB across 36 setCar cycles', async () => {
     const env = createFakeAudioEnv();
-    const cars: CarId[] = ['gt3', 'vanquish', 'emira', 'taycan', 'p1', '765lt', 'w1', 'nevera', 'one1', 'jesko', 'gt3rs', 'f296', 'supra'];
+    const cars: CarId[] = ['gt3', 'vanquish', 'emira', 'taycan', 'p1', '765lt', 'w1', 'nevera', 'one1', 'jesko', 'gt3rs', 'f296', 'supra', 'czinger', 'valkyrie', '918', 'laferrari', 'huayra'];
     const handle = await startAudio(0.7, {
       initialCar: 'gt3',
       muted: false,
@@ -394,7 +394,7 @@ describe('audio lifecycle & S6 cutover invariants', () => {
     });
 
     const nodesBefore = env.getActiveNodes();
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < 36; i++) {
       handle.setCar(cars[i % cars.length]!);
       await Promise.resolve();
     }

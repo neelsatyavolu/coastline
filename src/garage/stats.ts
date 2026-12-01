@@ -19,7 +19,7 @@ export interface Figures {
  * again and fails when a car's figures are retuned without updating them.
  */
 export const ZERO_TO_100: Readonly<Record<CarId, number>> = {
-  gt3: 3.31, vanquish: 3.88, emira: 4.42, taycan: 3.63, p1: 2.98, '765lt': 2.96, w1: 2.85, nevera: 1.98, one1: 2.89, jesko: 2.7, gt3rs: 3.22, f296: 3.01, supra: 3.42,
+  gt3: 3.31, vanquish: 3.88, emira: 4.42, taycan: 3.63, p1: 2.98, '765lt': 2.96, w1: 2.85, nevera: 1.98, one1: 2.89, jesko: 2.7, gt3rs: 3.22, f296: 3.01, supra: 3.42, czinger: 1.93, valkyrie: 2.69, '918': 2.19, laferrari: 2.91, huayra: 3.06,
 };
 
 /** Highest power on the torque curve up to the redline, kW. */

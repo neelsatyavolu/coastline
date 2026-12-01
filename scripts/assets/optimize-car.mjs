@@ -45,6 +45,8 @@
 //   overheadCover { centre: [x, y, z], radius }: disc shown when `overhead` is hidden
 //   budget       triangle limit (default the contract limit)
 //   keepColours  keep COLOR_n vertex attributes (dropped by default)
+//   prepare(doc) edits the source document before its parts are read, e.g. to
+//                pose doors that the source leaves open
 //
 // A rule: { group, material?, node?, box?, islandIn?, wheel?, where?, rename? }
 //   group      body spin hub steering screen mirrors lamps_head lamps_brake overhead hidden
@@ -107,6 +109,7 @@ const io = new NodeIO().registerExtensions(ALL_EXTENSIONS)
 const doc = await io.read(source);
 const root = doc.getRoot();
 const scene = root.getDefaultScene() ?? root.listScenes()[0];
+await config.prepare?.(doc);
 
 const { parts, skipped } = readParts(doc, config);
 for (const { from, to } of config.merge ?? []) {

@@ -1,4 +1,4 @@
-/** 13-car physical engine synthesiser (ICE / Hybrid / EV) with seamless multi-RPM SamplePlayer blending. */
+/** 18-car physical engine synthesiser (ICE / Hybrid / EV) with seamless multi-RPM SamplePlayer blending. */
 
 import { DelayLine, flushDenormal, isSubnormalNumber, OversampledSaturator, SmoothedBiquad } from '../dsp/primitives';
 import type { SamplePlayer } from '../samples/player';
@@ -24,7 +24,7 @@ const ST_CUT_ENV = 51;
 const ST_COUNT = 52;
 
 /**
- * Unified 13-car physical engine rig implementing SoundModule for SoundGraph.
+ * Unified 18-car physical engine rig implementing SoundModule for SoundGraph.
  * Uses firing-synced exhaust gas jet modulation + dual header waveguides + 2x-oversampled
  * asymmetric saturation + 4 fixed exhaust formants + 2 RPM-tracked resonators + multi-RPM sample blending.
  * Zero steady-state heap allocations per render quantum or dynamic setFrame call.
