@@ -82,21 +82,25 @@ function chooseGear(
   // throttle up the points are as they always were.
   const floor = lerp(spec.redlineRpm * GENTLE_UP, 5200, smoothstep(0.25, 0.5, demand.throttle));
   const upAt = lifted ? spec.redlineRpm - 300 : lerp(floor, spec.redlineRpm - 180, demand.throttle);
-  if (d.gear < spec.gears.length && rpm > upAt && !spinning && demand.brake < 0.1 && speed > 3) {
+  // Under braking there is no change up to run into.
+  const braking = demand.brake > 0.1;
+  const downAt = braking ? 5200 : lerp(2800, 4700, demand.throttle);
+  // Wheelspin holds the gear, except on the limiter, where holding it would leave the car stuck there;
+  // even then the next gear has to suit the road speed, or the box would change back once the tyres bite.
+  const held = spinning && (d.limiter <= 0 || wheelRpm(spec, speed, d.gear + 1) < downAt);
+  if (d.gear < spec.gears.length && rpm > upAt && !held && demand.brake < 0.1 && speed > 3) {
     return { gear: d.gear + 1, shift: 'up' };
   }
   const redlineCap = spec.redlineRpm - REDLINE_MARGIN;
   // Engine speed a change down has to stay under while the box is free to change up.
   const downCap = Math.min(redlineCap, upAt - SHIFT_GAP);
-  if (demand.throttle > KICKDOWN && demand.brake < 0.1) {
+  // Spinning wheels already have more torque than they can use.
+  if (demand.throttle > KICKDOWN && demand.brake < 0.1 && !spinning) {
     let low = d.gear;
     while (low > 1 && wheelRpm(spec, wheelSpeed, low - 1) < downCap) low--;
     // Pulling through the gears never triggers this: the gear just left would be too high.
     if (low < d.gear) return { gear: low, shift: 'down' };
   }
-  // Under braking there is no change up to run into.
-  const braking = demand.brake > 0.1;
-  const downAt = braking ? 5200 : lerp(2800, 4700, demand.throttle);
   if (d.gear > 1 && rpm < downAt && !redlineIn(d.gear - 1)
     && wheelRpm(spec, wheelSpeed, d.gear - 1) < (braking ? redlineCap : downCap)) {
     return { gear: d.gear - 1, shift: 'down' };

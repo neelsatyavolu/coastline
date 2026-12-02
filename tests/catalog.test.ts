@@ -100,7 +100,9 @@ describe('the GT3 drives as it did before', () => {
       throttle: t < 8 ? 1 : 0, steer: t > 3 && t < 5 ? 0.5 : t > 5 && t < 6 ? -0.5 : 0,
       handbrake: t > 4 && t < 4.6, brake: t >= 8 ? 1 : 0,
     }), { spec: gt3, assist: 'off', transmission: 'auto' });
-    matches(car, -4.133920980433213, -176.28598678766093, 0.01501196923179915);
+    // Re-recorded on 2026-12-01: wheelspin on the limiter no longer holds first after the slide
+    // (was -4.133920980433213, -176.28598678766093, 0.01501196923179915).
+    matches(car, -3.8837172435687197, -181.92887291214106, -0.023147880365941287);
   });
 
   it('under the autopilot', () => {

@@ -103,3 +103,24 @@ describe('the automatic box does not hunt', () => {
     });
   }
 });
+
+describe('the automatic box with the help off', () => {
+  // These sat in first, tyres alight, until the run ended. The Vanquish, One:1 and Huayra still
+  // spin too hard in second for the box to keep it, so they wait in first as before.
+  for (const spec of ['laferrari', 'jesko', 'p1', '765lt'].map((id) => carById(id).spec)) {
+    it(`does not sit on the limiter while the wheels spin: ${spec.name}`, () => {
+      let car = spawn(500);
+      let gear = 1;
+      // Seconds in the current gear, and the most of them that ended on the limiter.
+      let inGear = 0;
+      let longest = 0;
+      for (let t = 0; t < 8; t += DT) {
+        car = stepCar(car, { ...NO_CONTROLS, throttle: 1 }, { spec, assist: 'off', transmission: 'auto' }, DT).car;
+        inGear = car.drivetrain.gear === gear ? inGear + DT : 0;
+        gear = car.drivetrain.gear;
+        if (car.drivetrain.limiter > 0) longest = Math.max(longest, inGear);
+      }
+      expect(longest, `${spec.id}`).toBeLessThan(4);
+    });
+  }
+});
