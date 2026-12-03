@@ -658,7 +658,7 @@ describe('multi-RPM recorded sample blending, loudness matching & eviction fallb
 
   it('blends the real recorded engine layers in manifest.json cleanly without jumps or clicks', () => {
     const manifest = parseManifest(JSON.parse(readFileSync(path.join(AUDIO_DIR, 'manifest.json'), 'utf8')));
-    const recordedCars: readonly CarId[] = ['gt3', 'vanquish', '765lt'];
+    const recordedCars: readonly CarId[] = ['gt3', 'vanquish', '765lt', 'p1', 'w1', 'laferrari', 'czinger'];
 
     for (const carId of recordedCars) {
       const entries = manifest.entries.filter((e) => e.car === carId);

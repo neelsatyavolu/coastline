@@ -20,7 +20,8 @@ import path from 'node:path';
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const RAW_DIR = path.join(ROOT, 'assets-raw/audio');
 const OUT_DIR = path.join(ROOT, 'public/assets/audio');
-const USER_AGENT = 'CoastlineAudioPipeline/1.0';
+// Wikimedia answers 429 to a bare tool name; its UA policy wants a URL or contact.
+const USER_AGENT = 'CoastlineAudioPipeline/1.0 (https://coastline.n3el.dev)';
 
 const DISK_BUDGET_BYTES = 30_000_000;
 const SINGLE_FILE_MAX_BYTES = 26_214_400;
@@ -66,6 +67,28 @@ const SOURCES = {
     downloadUrl: `${WM_DL}5/59/McLaren_765LT_with_Fi_Exhaust_-_engine_and_exhaust_sound_%28YouTube_oBSbWk46miI%29.opus`,
     sha256: '6c58b5d2fe6a76b5c78bb7f5cc79083f986c82ebb2530fa971034f5eff2ef72b',
     notes: 'Recorded from a McLaren 720S with 765LT conversion kit and Fi Exhaust downpipes',
+  },
+  'wm_mclaren_p1_alfisti.opus': {
+    author: 'Alfisti J (YouTube)',
+    licence: 'CC-BY-3.0',
+    sourceUrl: `${WM}File:McLaren_P1_-_engine_and_exhaust_sound_(YouTube_M1xuT1ue10c).opus`,
+    downloadUrl: `${WM_DL}6/63/McLaren_P1_-_engine_and_exhaust_sound_%28YouTube_M1xuT1ue10c%29.opus`,
+    sha256: '824ded5b6a64a1266fb1b2188d6ae7cfda8dadd871dd70e1eba499d56d7c88cf',
+  },
+  'wm_laferrari.opus': {
+    author: 'Erwin Lindsen (YouTube)',
+    licence: 'CC-BY-3.0',
+    sourceUrl: `${WM}File:Ferrari_LaFerrari_-_engine_and_exhaust_sound_(YouTube_miX50gTQndk).opus`,
+    downloadUrl: `${WM_DL}9/96/Ferrari_LaFerrari_-_engine_and_exhaust_sound_%28YouTube_miX50gTQndk%29.opus`,
+    sha256: '1372f6a31d3824e74f731d65c599f4fbbe0f78f128e95d0c90eae59fe1a800cb',
+  },
+  'wm_mclaren_720s_novitec.opus': {
+    author: 'Supercars67 (YouTube)',
+    licence: 'CC-BY-3.0',
+    sourceUrl: `${WM}File:McLaren_720S_with_Novitec_exhaust_-_engine_and_exhaust_sound_(YouTube_XfgP-gX7KNg).opus`,
+    downloadUrl: `${WM_DL}1/1a/McLaren_720S_with_Novitec_exhaust_-_engine_and_exhaust_sound_%28YouTube_XfgP-gX7KNg%29.opus`,
+    sha256: '156d7fc39aea2e6d8b9e73ed1ff1dde9397d449b046fa81a265d15e36255d286',
+    notes: 'Stand-in recording (no licensed W1 or Czinger 21C recording exists): McLaren 720S twin-turbo flat-plane V8 with Novitec exhaust',
   },
   'wm_jaguar_fpace_v6.opus': {
     author: 'FiExhaust (YouTube)',
@@ -268,6 +291,12 @@ const ASSETS = [
   carLoop('gt3_on_1', 'gt3', 2010, 'on', 'wm_amg_gt.opus', 71.6, 2.0),
   carLoop('765lt_on_1', '765lt', 692, 'on', 'wm_mclaren_765lt_fi.opus', 10.6, 2.8),
   carLoop('765lt_off_1', '765lt', 842, 'off', 'wm_mclaren_765lt_fi.opus', 26.8, 1.5),
+  // rpm = firing-peak Hz * 60 / pulses-per-rev (V8: 4, V12: 6), read off a 65k-point spectrum of each window
+  carLoop('p1_on_1', 'p1', 2430, 'on', 'wm_mclaren_p1_alfisti.opus', 61.6, 2.0),
+  carLoop('laferrari_on_1', 'laferrari', 2140, 'on', 'wm_laferrari.opus', 61.8, 1.1),
+  carLoop('w1_on_1', 'w1', 2115, 'on', 'wm_mclaren_720s_novitec.opus', 116.4, 1.6),
+  carLoop('w1_on_2', 'w1', 5040, 'on', 'wm_mclaren_720s_novitec.opus', 103.7, 1.6),
+  carLoop('czinger_on_1', 'czinger', 4430, 'on', 'wm_mclaren_720s_novitec.opus', 23.1, 1.4),
 
   // Shared engine FX
   mono('start_v8', 'wm_amg_gt.opus', 3.5, 2.5),
