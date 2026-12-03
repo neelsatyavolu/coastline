@@ -5,8 +5,8 @@ const LEVELS = [1, 2, 3, 4, 5] as const;
 const everything = () => true;
 
 describe('police tiers', () => {
-  it('sends 3, 4, 4, 5 and 6 cars', () => {
-    expect(LEVELS.map((level) => fleetFor(level).cars)).toEqual([3, 4, 4, 5, 6]);
+  it('sends 3, 5, 6, 8 and 10 cars', () => {
+    expect(LEVELS.map((level) => fleetFor(level).cars)).toEqual([3, 5, 6, 8, 10]);
     expect(fleetFor(0).cars).toBe(0);
   });
 

@@ -300,10 +300,10 @@ describe('what the police send', () => {
     expect([0, 1, 2, 3, 4, 5].map((level) => responseFor(level as Pursuit['level']))).toEqual([
       { cars: 0, roadblocks: false, spikes: false, helicopter: false },
       { cars: 3, roadblocks: false, spikes: false, helicopter: false },
-      { cars: 4, roadblocks: false, spikes: false, helicopter: false },
-      { cars: 4, roadblocks: true, spikes: false, helicopter: false },
-      { cars: 5, roadblocks: true, spikes: true, helicopter: false },
-      { cars: 6, roadblocks: true, spikes: true, helicopter: true },
+      { cars: 5, roadblocks: false, spikes: false, helicopter: false },
+      { cars: 6, roadblocks: true, spikes: false, helicopter: false },
+      { cars: 8, roadblocks: true, spikes: true, helicopter: false },
+      { cars: 10, roadblocks: true, spikes: true, helicopter: true },
     ]);
   });
 });

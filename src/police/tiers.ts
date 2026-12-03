@@ -38,10 +38,10 @@ export interface Fleet {
 const FLEETS: readonly Fleet[] = [
   { cars: 0, kinds: ['cruiser'], spawnEvery: 2.5 },
   { cars: 3, kinds: ['cruiser'], spawnEvery: 2.5 },
-  { cars: 4, kinds: ['cruiser', 'suv'], spawnEvery: 2.2 },
-  { cars: 4, kinds: ['emira'], spawnEvery: 1.8 },
-  { cars: 5, kinds: ['765lt'], spawnEvery: 1.5 },
-  { cars: 6, kinds: ['jesko'], spawnEvery: 1.2 },
+  { cars: 5, kinds: ['cruiser', 'suv'], spawnEvery: 2 },
+  { cars: 6, kinds: ['emira'], spawnEvery: 1.5 },
+  { cars: 8, kinds: ['765lt'], spawnEvery: 1.1 },
+  { cars: 10, kinds: ['jesko'], spawnEvery: 0.8 },
 ];
 
 export const fleetFor = (level: Level): Fleet => FLEETS[level]!;

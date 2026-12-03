@@ -9,6 +9,7 @@ import { overlap, vehicleBox } from '../src/traffic/sim/collision';
 import { createRandom, createVehicle } from '../src/traffic/sim/spawn';
 import type { Player, Vehicle } from '../src/traffic/sim/state';
 import { bendNear } from '../src/world/bends';
+import { cornerSpeed } from '../src/world/bendSpeed';
 import { lateralX } from '../src/world/road';
 
 const DT = 1 / 120;
@@ -46,6 +47,47 @@ describe('chaseStep', () => {
     }
     expect(when).toBeLessThan(30);
     expect(best).toBeLessThan(20);
+  });
+
+  it('at level 5 runs down a player doing 120 mph from 300 m back inside 18 s', () => {
+    const s0 = clearStretch(2400);
+    const speed = 54;
+    let unit = createUnit(1, 'jesko', s0, 1.9, 0, speed * 1.25, 0, 5);
+    let when = Infinity;
+    let at = s0 + 300;
+    for (let i = 0; i < 20 / DT && when === Infinity; i++) {
+      const t = i * DT;
+      // The player slows for bends as a 1.6 g car would.
+      const vs = Math.min(speed, cornerSpeed(at, 1, 10) * Math.sqrt(15.7 / 9.5));
+      at += vs * DT;
+      const quarry = player(at, 1.9, vs);
+      unit = chaseStep(unit, quarry, [], DT);
+      if (Math.abs(quarry.s - unit.s) < 20) when = t;
+    }
+    expect(when).toBeLessThan(18);
+  });
+
+  it('at level 5 steers into the rear quarter hard, as a PIT, and soon', () => {
+    const s0 = clearStretch(1200);
+    const hardest = (level: number): { when: number; sideways: number } => {
+      let unit = createUnit(1, 'jesko', s0 - 13, 1.9, 0, 30, 0, level);
+      let when = Infinity;
+      let sideways = 0;
+      for (let i = 0; i < 20 / DT && when === Infinity; i++) {
+        const quarry = player(s0 + 30 * i * DT, 1.9, 30);
+        const before = unit.u;
+        unit = chaseStep(unit, quarry, [], DT);
+        const box = { x: lateralX(quarry.s, quarry.u), z: -quarry.s, heading: unitBox(unit).heading, halfLength: 2.32, halfWidth: 1.02 };
+        if (unit.nudge > 0) sideways = Math.max(sideways, Math.abs(unit.u - before) / DT);
+        if (overlap(unitBox(unit), box)) when = i * DT;
+      }
+      return { when, sideways };
+    };
+    const five = hardest(5);
+    const two = hardest(2);
+    expect(five.when).toBeLessThan(6);
+    expect(five.sideways).toBeGreaterThan(2.5);
+    expect(five.sideways).toBeGreaterThan(two.sideways + 1);
   });
 
   it('never runs faster than its kind can, even after a player doing 120', () => {
@@ -144,6 +186,22 @@ describe('squad contact', () => {
     const moved = squad.units[0]!;
     expect(moved.s).toBeGreaterThan(unit.s);
     expect(bus.drain()).toContainEqual(expect.objectContaining({ type: 'crash', target: 'police', id: 5 }));
+  });
+
+  it('a level 5 PIT swings the player round; a level 2 nudge only leans on them', () => {
+    const firstHit = (level: number): number => {
+      const squad = createSquad(createEventBus());
+      const s0 = clearStretch(1200);
+      squad.place([createUnit(5, 'jesko', s0 - 13, 1.9, 0, 30, 0, level)]);
+      for (let i = 0; i < 20 / DT; i++) {
+        const hit = squad.step({ ...spawn(s0 + 30 * i * DT), vf: 30 }, DT, GT3.spec, []);
+        if (hit) return Math.abs(hit.car.yawRate);
+      }
+      return 0;
+    };
+    expect(firstHit(5)).toBeGreaterThan(2);
+    expect(firstHit(2)).toBeGreaterThan(0.1);
+    expect(firstHit(2)).toBeLessThan(1);
   });
 
   it('reports a long shove once, and once more when it turns hard', () => {

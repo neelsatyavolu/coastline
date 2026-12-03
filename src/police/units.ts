@@ -10,6 +10,7 @@ import { createContactLog, HARD_HIT, type EventBus } from '../game/events';
 import { playerOn } from '../traffic/sim/traffic';
 import type { Player, Vehicle } from '../traffic/sim/state';
 import { landLimit } from '../car/barriers';
+import { clamp } from '../core/math';
 import { barrierSea, openLanes, laneCentre } from '../world/lanes';
 import { lateralX } from '../world/road';
 import { bump, pit } from './contact';
@@ -27,6 +28,13 @@ const PARKED_DROP = 2600;
 const SHARE_EVERY = 0.5;
 /** Seconds after a level rises in which units join even while the player is out of sight. */
 const REINFORCE = 8;
+/** A unit joining from behind comes in this share faster than the player per level. */
+const JOIN_EXTRA = 0.05;
+/** Extra yaw a landed police PIT gives the player, rad/s, by wanted level; none below 3. */
+const PIT_KICK: readonly number[] = [0, 0, 0, 0.8, 1.2, 1.6];
+/** Slowest sideways closing that counts as a PIT landing, m/s. */
+const PIT_CLOSING = 1;
+const PIT_YAW_MAX = 2.6;
 
 export type Random = () => number;
 export type Hidden = (s: number, u: number) => boolean;
@@ -133,8 +141,12 @@ export function createSquad(events: EventBus): Squad {
         const contact = bump(spec, pushed, unit);
         if (!contact) continue;
         touched = true;
-        pushed = contact.car;
-        moved = moved.map((u, j) => (j === i ? contact.unit : u));
+        const kick = unit.nudge > 0 && contact.closing > PIT_CLOSING ? PIT_KICK[unit.level] ?? 0 : 0;
+        // A PIT that lands swings the player's tail round; the unit then backs off for its rest.
+        const turn = Math.sign(contact.car.yawRate - pushed.yawRate);
+        pushed = kick > 0 ? { ...contact.car, yawRate: clamp(contact.car.yawRate + turn * kick, -PIT_YAW_MAX, PIT_YAW_MAX) } : contact.car;
+        const after = kick > 0 ? { ...contact.unit, nudge: Number.MIN_VALUE } : contact.unit;
+        moved = moved.map((u, j) => (j === i ? after : u));
         if (contacts.touch(unit.id, contact.closing, clock)) {
           events.emit({ type: 'crash', target: 'police', speed: contact.closing, id: unit.id });
           impact = Math.max(impact, contact.closing);
@@ -176,7 +188,7 @@ export function createSquad(events: EventBus): Squad {
       const taken = new Set(chasing.map((u) => u.slot));
       let slot = 0;
       while (taken.has(slot)) slot++;
-      const speed = spot.oncoming ? 26 : Math.max(28, Math.abs(quarry.vs) * 0.95);
+      const speed = spot.oncoming ? 26 : Math.max(28, Math.abs(quarry.vs) * (1 + JOIN_EXTRA * pursuit.level));
       const kind = kindFor(slot, pursuit.level, ready);
       units = [...units, createUnit(nextId++, kind, spot.s, spot.u, spot.yaw, speed, slot, pursuit.level)];
       wait = fleet.spawnEvery;

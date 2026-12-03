@@ -72,6 +72,16 @@ const CHASE_SHARE = 1.06;
 const SHARE_PER_LEVEL = 0.02;
 /** A unit far off drives at least this fast, so a slow player is caught. */
 const RESPONSE_SPEED = 45;
+/**
+ * Behind the player, a unit closes as fast as it could still brake out of at
+ * this many m/s² (and this much more per level), so a gap shrinks in seconds.
+ */
+const CLOSE_DECEL = 2;
+const CLOSE_PER_LEVEL = 1;
+/** Near the player, m/s more for each metre short of its place. */
+const CLOSE_GAIN = 0.6;
+/** Closing the last few metres, it plans to ease off at this many m/s². */
+const SETTLE_DECEL = 3;
 /** Beyond this, a unit is closing in rather than keeping its place. */
 const FAR = 80;
 /** The bend check allows for this much less than full braking: short of a panic stop. */
@@ -81,31 +91,51 @@ const BEND_SPARE = 2;
  * the car's steering grip, so the speed scales by the square root of the ratio.
  */
 const BEND_GRIP = 9.5;
-const BEND_EXTRA = 3;
+const BEND_EXTRA = 2;
+/** Higher levels send bolder drivers: this much more grip per level. */
+const BEND_PER_LEVEL = 0.4;
 const PLAYER_HALF_LENGTH = 2.32;
 const PLAYER_HALF_WIDTH = 1.02;
 /** Places round the player: metres ahead along its way, and which side (0 in line, 1 the roomier). */
 const SLOTS: ReadonlyArray<{ readonly along: number; readonly side: number }> = [
   { along: -13, side: 0 }, { along: 16, side: 0 }, { along: -0.5, side: 1 }, { along: -0.5, side: -1 },
   { along: -26, side: 0 }, { along: 30, side: 0 },
+  { along: 16, side: 1 }, { along: 16, side: -1 }, { along: -13, side: 1 }, { along: -13, side: -1 },
 ];
 /** Tighter places once the player has all but stopped. */
 const BOX: ReadonlyArray<{ readonly along: number; readonly side: number }> = [
   { along: -6.8, side: 0 }, { along: 6.8, side: 0 }, { along: 0, side: 1 }, { along: 0, side: -1 },
   { along: -14, side: 0 }, { along: 14, side: 0 },
+  { along: -21, side: 0 }, { along: 21, side: 0 }, { along: -28, side: 0 }, { along: 28, side: 0 },
 ];
 /** The places ahead of the player: whoever holds one brakes it down. */
-const AHEAD = new Set([1, 5]);
+const AHEAD = new Set([1, 5, 6, 7]);
 /** Below this the player is as good as stopped, m/s. */
 const SLOW = 6;
 const BESIDE = 2.75;
 const NUDGE_TIME = 2.6;
+/** Seconds before a PIT is due that its car pulls up beside the rear quarter. */
+const STAGE_TIME = 3;
+/** Room it keeps to the player's side while lining up, and how far past touching it then steers, metres. */
+const STAGE_GAP = 0.9;
+const PIT_DEPTH = 2.6;
+/** Seconds over which it turns in: a sharp move, not a lean. */
+const TURN_IN = 0.4;
+/** How far its nose reaches past the player's tail, metres. */
+const PIT_OVERLAP = 1.3;
 const NUDGE_REST = 9;
 /** Each level above 2 rests this much less between nudges, seconds. */
-const KEENER = 1.5;
+const KEENER = 2;
 const NUDGE_READY = 2;
+/** Each level above 2 sets up this much quicker, seconds, down to NUDGE_READY_MIN. */
+const READY_PER_LEVEL = 0.4;
+const NUDGE_READY_MIN = 0.8;
 /** Fastest a nudging unit closes sideways, m/s: well under a hard hit. */
 const NUDGE_RATE = 1.6;
+/** Each level above 2 steers in this much harder, m/s: by level 5 a real PIT. */
+const RATE_PER_LEVEL = 0.8;
+/** The places that try a PIT, and which side of the player each goes for (1 the roomier). */
+const NUDGERS: ReadonlyMap<number, 1 | -1> = new Map([[0, 1], [4, -1]]);
 
 export function createUnit(
   id: number, kind: UnitKind, s: number, u: number, yaw: number, v: number, slot: number, level: number,
@@ -225,26 +255,36 @@ export function chaseStep(
   const facing = Math.cos(unit.yaw) >= 0 ? 1 : -1;
   const turning = facing !== way;
 
-  // Nudge clock: a unit settled in the place behind may lean on the rear quarter.
-  const canNudge = unit.slot === 0 && unit.level >= 2 && unit.role === 'chase' && !far && !boxed && qSpeed > 12;
-  const settled = canNudge && Math.abs(along) < 6 ? unit.settled + dt : 0;
+  // Nudge clock: a PIT car pulls up beside the player's rear quarter, holds there, then turns in.
+  const roomy = roomySide(quarry);
+  const nudger = NUDGERS.get(unit.slot % SLOTS.length);
+  const canNudge = nudger !== undefined && unit.level >= 2 && unit.role === 'chase' && !far && !boxed && qSpeed > 12;
   let nudge = unit.nudge > 0 ? unit.nudge - dt : Math.min(0, unit.nudge + dt);
   if (unit.nudge > 0 && nudge <= 0) nudge = -(NUDGE_REST - Math.max(0, unit.level - 2) * KEENER);
-  if (nudge === 0 && settled > NUDGE_READY) nudge = NUDGE_TIME;
+  const pitSide = (nudger ?? 1) * roomy;
+  const staging = canNudge && nudge <= 0 && nudge > -STAGE_TIME;
+  // Its nose a little past the player's tail, one gap out to the side.
+  const quarterAlong = (quarry.s - unit.s) * way - (PLAYER_HALF_LENGTH + size.halfLength - PIT_OVERLAP);
+  const quarterU = quarry.u + pitSide * (PLAYER_HALF_WIDTH + size.halfWidth + STAGE_GAP);
+  const staged = staging && Math.abs(quarterAlong) < 1.5 && Math.abs(unit.u - quarterU) < 0.7;
+  const settled = staged ? unit.settled + dt : 0;
+  const ready = Math.max(NUDGE_READY_MIN, NUDGE_READY - Math.max(0, unit.level - 2) * READY_PER_LEVEL);
+  if (nudge === 0 && settled > ready) nudge = NUDGE_TIME;
   const nudging = nudge > 0 && canNudge;
 
   // Where across the road it wants to be.
   const low = landLimit(unit.s) + size.halfWidth + 0.35;
   const high = barrierSea(unit.s) - size.halfWidth - 0.35;
-  const roomy = roomySide(quarry);
   let wanted = quarry.u + side * roomy * BESIDE;
   if (far) wanted = (behind(unit, quarry) ? quarry.u : way * 1.9);
   let alongTarget = along;
   if (nudging) {
-    const into = (NUDGE_TIME - nudge) / NUDGE_TIME;
-    const offset = PLAYER_HALF_WIDTH + size.halfWidth + 0.1 - into * 0.9;
-    wanted = quarry.u + roomy * offset;
-    alongTarget = (quarry.s - unit.s) * way - (PLAYER_HALF_LENGTH + size.halfLength - 1.3);
+    const into = Math.min(1, (NUDGE_TIME - nudge) / TURN_IN);
+    wanted = quarry.u + pitSide * (PLAYER_HALF_WIDTH + size.halfWidth + STAGE_GAP - into * PIT_DEPTH);
+    alongTarget = quarterAlong;
+  } else if (staging) {
+    wanted = quarterU;
+    alongTarget = quarterAlong;
   }
   const everyone = nudging ? list : [...list, playerObstacle(quarry)];
   const me: Looker = { s: unit.s, u: unit.u, v: Math.abs(unit.v), halfLength: size.halfLength, halfWidth: size.halfWidth };
@@ -253,19 +293,21 @@ export function chaseStep(
 
   // How fast.
   const share = CHASE_SHARE + Math.max(0, unit.level - 1) * SHARE_PER_LEVEL;
-  const chase = Math.min(can.topSpeed, Math.max(qSpeed * share, Math.abs(quarry.s - unit.s) > FAR ? RESPONSE_SPEED : qSpeed + 6));
-  let speed = far ? (facing !== way || !behind(unit, quarry) ? 28 : chase) : clamp(qSpeed + alongTarget * 0.45, 0, chase);
+  const gap = behind(unit, quarry) ? Math.abs(quarry.s - unit.s) : 0;
+  const closing = Math.sqrt(2 * (CLOSE_DECEL + unit.level * CLOSE_PER_LEVEL) * gap);
+  const chase = Math.min(can.topSpeed, Math.max(qSpeed * share, qSpeed + closing, gap > FAR ? RESPONSE_SPEED : qSpeed + 6));
+  let speed = far ? (facing !== way || !behind(unit, quarry) ? 28 : chase) : clamp(qSpeed + closeIn(alongTarget), 0, chase);
   // In place ahead: brake the player down, harder at higher levels.
-  if (!far && !nudging && AHEAD.has(unit.slot) && alongTarget < 4) speed = Math.max(0, Math.min(speed, qSpeed - 1.5 - unit.level * 0.5));
+  if (!far && !nudging && AHEAD.has(unit.slot) && alongTarget < 4) speed = Math.max(0, Math.min(speed, qSpeed - 1.5 - unit.level));
   if (unit.role === 'leave') speed = 24;
   if (turning) speed = 6;
-  const bend = cornerSpeed(unit.s, facing, can.brake - BEND_SPARE) * Math.sqrt((can.grip + BEND_EXTRA) / BEND_GRIP);
+  const bend = cornerSpeed(unit.s, facing, can.brake - BEND_SPARE) * Math.sqrt((can.grip + BEND_EXTRA + unit.level * BEND_PER_LEVEL) / BEND_GRIP);
   speed = Math.min(speed, bend, followLimit(me, facing, everyone), choice.yield);
   const accel = speed > unit.v ? can.accel : can.brake;
   const v = unit.v + clamp(speed - unit.v, -accel * dt, accel * dt);
 
   // Steering: aim the heading at a sideways speed that brings it into its strip.
-  const lateralLimit = nudging ? NUDGE_RATE : Math.min(7, 0.28 * Math.abs(v) + 1);
+  const lateralLimit = nudging ? NUDGE_RATE + Math.max(0, unit.level - 2) * RATE_PER_LEVEL : Math.min(7, 0.28 * Math.abs(v) + 1);
   const vu = clamp((lane - unit.u) * (nudging ? 2.4 : 1.4), -lateralLimit, lateralLimit);
   const forward = Math.max(Math.abs(v), 4);
   const aim = way > 0 ? Math.atan2(vu, forward) : Math.PI - Math.atan2(vu, forward);
@@ -276,6 +318,10 @@ export function chaseStep(
   const next = move({ ...unit, v, nudge, settled, steer, side: unit.side * Math.exp(-4 * dt), spin: 0 }, yawRate, dt);
   return clearOf(next, list);
 }
+
+/** Speed over the player's to make up `along` metres: brisk to the last metre, without overshooting. */
+const closeIn = (along: number): number =>
+  Math.sign(along) * Math.max(Math.abs(along) * CLOSE_GAIN, Math.sqrt(2 * SETTLE_DECEL * Math.max(0, Math.abs(along) - 0.3)));
 
 const behind = (unit: Unit, quarry: Player): boolean => (quarry.s - unit.s) * wayOf(quarry) > 0;
 
