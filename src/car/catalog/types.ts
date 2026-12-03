@@ -39,6 +39,11 @@ export interface CarSpec {
   readonly brakeBias: number;
   /** Front share of the drive force: 0 is rear drive, at most 0.5. */
   readonly frontDrive: number;
+  /**
+   * Share of the drive force the motors may move from the inside wheels to the outside
+   * ones, to turn the car. Default 0: no torque vectoring.
+   */
+  readonly torqueVectoring?: number;
 
   /** [rpm, Nm], in rising order of rpm. */
   readonly torque: ReadonlyArray<readonly [number, number]>;

@@ -35,6 +35,8 @@ export const NEVERA: CarEntry = {
     brakeForce: 34000,
     brakeBias: 0.62,
     frontDrive: 0.35,
+    // A motor at each wheel: it turns in on the power where an axle-driven car would run wide.
+    torqueVectoring: 0.3,
 
     torque: [[0, 2340], constantPower(6325), constantPower(8000), constantPower(10000), constantPower(12000),
       constantPower(14000), constantPower(16000), constantPower(18000), constantPower(20000)],

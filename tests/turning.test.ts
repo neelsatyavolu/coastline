@@ -25,9 +25,8 @@ describe('every car turns as well as the GT3', () => {
       for (const assist of ['full', 'sport'] as const) {
         for (const speed of [20, 31, 50, 65]) {
           for (const throttle of [0, 0.5, 1]) {
-            // On the power a faster car gains more speed, which widens its line a little,
-            // and the 2,000 hp electric car a good deal more than that.
-            const share = !throttle ? 0.93 : spec.id === 'nevera' ? 0.72 : 0.84;
+            // On the power a faster car gains more speed, which widens its line a little.
+            const share = !throttle ? 0.93 : 0.84;
             expect(turned(spec, assist, speed, throttle), `${assist}, ${speed} m/s, throttle ${throttle}`)
               .toBeGreaterThan(share * turned(GT3.spec, assist, speed, throttle));
           }
@@ -35,4 +34,14 @@ describe('every car turns as well as the GT3', () => {
       }
     });
   }
+});
+
+describe('torque vectoring', () => {
+  it('turns the Nevera tighter on the power, with or without the aids', async () => {
+    const { NEVERA } = await import('../src/car/catalog/nevera');
+    const without = { ...NEVERA.spec, torqueVectoring: 0 };
+    for (const assist of ['full', 'sport', 'off'] as const) {
+      expect(turned(NEVERA.spec, assist, 20, 1)).toBeGreaterThan(1.1 * turned(without, assist, 20, 1));
+    }
+  });
 });

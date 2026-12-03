@@ -130,6 +130,9 @@ const GUARD_PEDAL = 0.3;
 const CORNER_FROM = 0.3;
 const CORNER_FULL = 0.8;
 
+/** How firmly torque vectoring chases the yaw rate the wheel asks for, 1/s. */
+const VECTORING_RATE = 8;
+
 /** Share of the steering that still works towards a barrier the car is against. */
 const LEAN_STEER = 0.08;
 
@@ -286,6 +289,15 @@ export function stepCar(
   const forceRight = lateralFront * Math.cos(steerAngle) + lateralRear + pullAcross;
   let torque = spec.toFront * lateralFront * Math.cos(steerAngle) + spec.toFront * pullAcross
     - spec.toRear * lateralRear;
+
+  // Torque vectoring: motors at each wheel push the outside harder, turning the car towards
+  // the yaw rate the wheel asks for. It is part of the car, not an aid, so it stays on.
+  const vectoring = spec.torqueVectoring ?? 0;
+  if (vectoring > 0 && car.vf > 4) {
+    const wanted = (car.vf * Math.tan(steerAngle)) / spec.wheelbase;
+    const reach = vectoring * Math.max(0, drive + pull) * (spec.track / 2);
+    torque += clamp((wanted - car.yawRate) * spec.yawInertia * VECTORING_RATE, -reach, reach);
+  }
 
   // Stability control steers the yaw rate towards what the wheel is asking for.
   const stability = (1 - rearRelease)
