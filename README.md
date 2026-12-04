@@ -1,6 +1,6 @@
 # Coastline
 
-A driving game that runs in the browser: an endless Pacific coast highway, nineteen
+A driving game that runs in the browser: an endless Pacific coast highway, twenty
 cars to choose from, five skies from golden hour to night, rain and fog, and
 other traffic. Built with Vite, TypeScript
 and three.js on WebGL 2. The road and terrain are generated as you drive, and
@@ -194,7 +194,7 @@ from Sketchfab (links below) and save it as `assets-raw/cars/<id>.glb`.
 
 ### Player cars
 
-All nineteen are from Sketchfab. Each was regrouped into moving parts, simplified and
+All twenty are from Sketchfab. Each was regrouped into moving parts, simplified and
 recompressed by `scripts/assets/optimize-car.mjs` (`public/assets/models/cars/<id>.glb`),
 and some were repainted or given a live dash display.
 
@@ -219,6 +219,7 @@ and some were repainted or given a live dash display.
 | Ferrari LaFerrari | ["Ferrari Laferrari \| www.vecarz.com"](https://sketchfab.com/3d-models/ferrari-laferrari-wwwvecarzcom-979f7085012e4d6399f38de3f9c39012) | vecarz | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
 | Pagani Huayra | ["Pagani Huayra [Free]"](https://sketchfab.com/3d-models/pagani-huayra-free-c2d61a9f53a54a229547bb76e4b71e25) | Black Snow | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Red Bull RB19 | ["Oracle Red Bull F1 Car RB19 2023"](https://sketchfab.com/3d-models/oracle-red-bull-f1-car-rb19-2023-e4afe46f3aab4b23a418da06fc163821) | Redgrund | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| BMW M4 GT3 | ["BMW M4 GT3 \| www.vecarz.com"](https://sketchfab.com/3d-models/bmw-m4-gt3-wwwvecarzcom-f3f82f01759a473b8e5110a628582658) | vecarz | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
 
 The GT3 RS, 296 GT3, Supra, 918, LaFerrari and Huayra credits are what each downloaded file records about itself;
 whether the uploaders made the meshes or hold rights to them was not checked. The 296 GT3, Supra
@@ -303,6 +304,8 @@ and re-encoded to 48 kHz AAC-LC (`scripts/assets/audio.mjs`).
 | `f296_on_3` | [Ferrari 296 GTB with Novitec exhaust](https://commons.wikimedia.org/wiki/File:Ferrari_296_GTB_with_Novitec_exhaust_-_engine_and_exhaust_sound_(YouTube_E68xSpza1Xg).opus) | Culture Of Car Knowledge (YouTube) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Road-going 296 GTB standing in for the 296 GT3; trimmed, HPF 22 Hz, DC-removed, peak-normalised, loop crossfaded, 48 kHz AAC-LC |
 | `rb19_on_1` | [Maserati MC20 with Fi Exhaust](https://commons.wikimedia.org/wiki/File:Maserati_MC20_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_VFvpl_PCvc8).opus) | FiExhaust (YouTube) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Road-going 90-degree V6 standing in for the RB19; trimmed, HPF 22 Hz, DC-removed, peak-normalised, loop crossfaded, 48 kHz AAC-LC |
 | `rb19_on_2` | [Ferrari 296 GTB with Novitec exhaust](https://commons.wikimedia.org/wiki/File:Ferrari_296_GTB_with_Novitec_exhaust_-_engine_and_exhaust_sound_(YouTube_E68xSpza1Xg).opus) | Culture Of Car Knowledge (YouTube) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Road-going V6 standing in for the RB19; trimmed, HPF 22 Hz, DC-removed, peak-normalised, loop crossfaded, 48 kHz AAC-LC |
+| `m4gt3_on_1`, `m4gt3_on_2` | [BMW M4 Competition](https://commons.wikimedia.org/wiki/File:BMW_M4_Competition_-_engine_and_exhaust_sound_(YouTube_cURoZmhp53c).opus) | LA VLOGS (YouTube) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Road-going BMW straight-six standing in for the M4 GT3; trimmed, HPF 22 Hz, DC-removed, peak-normalised, loop crossfaded, 48 kHz AAC-LC |
+| `m4gt3_on_3` | [BMW M3 Competition with Fi Exhaust](https://commons.wikimedia.org/wiki/File:BMW_M3_Competition_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_kUIorGHpeVg).opus) | FiExhaust (YouTube) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Road-going BMW straight-six standing in for the M4 GT3; trimmed, HPF 22 Hz, DC-removed, peak-normalised, loop crossfaded, 48 kHz AAC-LC |
 | `tyre_squeal` | [Car Tire Squeal Skid Loop](https://opengameart.org/content/car-tire-squeal-skid-loop) | audible-edge (Tom Haigh) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, 40 ms loop crossfaded, 48 kHz AAC-LC |
 | `puddle_splash` | [40 CC0 water splash / slime SFX](https://opengameart.org/content/40-cc0-water-splash-slime-sfx) | rubberduck | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, faded, 48 kHz AAC-LC |
 | `wind_ext` | [Wind1](https://opengameart.org/content/wind1) | Luke.RUSTLTD | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | PureData wind; trimmed, HPF 22 Hz, DC-removed, peak-normalised, 40 ms loop crossfaded, 48 kHz AAC-LC |

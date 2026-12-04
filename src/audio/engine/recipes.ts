@@ -4,7 +4,7 @@ import { carById } from '../../car/catalog';
 import type { CarId, CarSpec } from '../../car/catalog/types';
 
 export type PowertrainKind = 'ice' | 'hybrid' | 'ev';
-export type CrankKind = 'cross-plane' | 'flat-plane' | 'v12-60' | 'v6-60' | 'v6-120' | 'flat-6' | 'electric';
+export type CrankKind = 'cross-plane' | 'flat-plane' | 'v12-60' | 'v6-60' | 'v6-120' | 'flat-6' | 'i6' | 'electric';
 export type BovKind = 'none' | 'muffled' | 'whoosh' | 'wastegate' | 'flutter' | 'antilag';
 
 export interface FormantSpec {
@@ -502,6 +502,24 @@ export const ENGINE_RECIPES: Readonly<Record<CarId, EngineRecipe>> = {
     gearWhine: { hzPerMps: 41, gain: 0.050, h2Gain: 0.014 },
     shiftCutMs: 16, shiftBark: 1.15, shiftClack: 0.80, overrunRate: 17, overrunGain: 0.85, overrunToneHz: 360,
     masterGain: 0.190, offLoadMakeup: 1.80, idleMakeup: -0.25,
+  },
+
+  // 20. BMW M4 GT3: 3.0 L twin-turbo straight-six (7,200 rpm) — hard, even inline-six bark through twin side pipes, turbo whistle & flat-shift cracks
+  m4gt3: {
+    ...catalogFields('m4gt3'),
+    powertrain: 'ice', cylinders: 6, crank: 'i6', bankPattern: FLAT6_BANKS, cylGains: FLAT6_GAINS,
+    pipeHz: [104, 111], pipeFeedback: 0.47, pipeLpHz: 2600, bankSpread: 0.10,
+    pulseGain: 1.34, pulseDecayMs: 1.9, exhaustGrit: 0.76, harmonicMix: 0.28, idleLope: 0.04, revSlew: 1.45,
+    harmonics: [0.0, 0.06, 0.70, 0.54, 0.34, 0.18],
+    satDriveOn: 3.0, satDriveOff: 0.74, satAsym: 0.24,
+    formants: [f(112, 1.6, 4.8), f(390, 1.9, 6.0), f(1050, 2.1, 6.2), f(2500, 1.8, 3.4)],
+    intakeBaseHz: 250, intakeSlopePerRpm: 0.14, intakeQ: 1.8, intakeGain: 0.36,
+    headerFireMult: 1.8, headerQ: 2.3, headerGain: 0.40,
+    wotLpHz: 4400, offLpHz: 360, gasNoiseGain: 0.22, overrunHollowGain: 0.46,
+    turbo: { minHz: 3000, maxHz: 8600, gain: 0.050, spoolUpSec: 0.18, spoolDownSec: 0.26, rushGain: 0.22, bovKind: 'wastegate', bovGain: 0.85 },
+    gearWhine: { hzPerMps: 33, gain: 0.064, h2Gain: 0.017 },
+    shiftCutMs: 38, shiftBark: 1.25, shiftClack: 1.05, overrunRate: 15, overrunGain: 0.95, overrunToneHz: 270,
+    masterGain: 0.200, offLoadMakeup: 1.70, idleMakeup: 1.35,
   },
 };
 

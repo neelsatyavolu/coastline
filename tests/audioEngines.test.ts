@@ -20,7 +20,7 @@ import type { CarId } from '../src/car/catalog/types';
 const RATE = 48_000;
 const BLOCK = 128;
 const ALL_CARS: readonly CarId[] = CARS.map((c) => c.spec.id);
-const ICE_CARS: readonly CarId[] = ['gt3', 'vanquish', 'emira', 'p1', '765lt', 'w1', 'one1', 'jesko', 'gt3rs', 'f296', 'supra', 'czinger', 'valkyrie', '918', 'laferrari', 'huayra', 'rb19'];
+const ICE_CARS: readonly CarId[] = ['gt3', 'vanquish', 'emira', 'p1', '765lt', 'w1', 'one1', 'jesko', 'gt3rs', 'f296', 'supra', 'czinger', 'valkyrie', '918', 'laferrari', 'huayra', 'rb19', 'm4gt3'];
 const CROSS_PLANE_V8: readonly CarId[] = ['gt3', 'one1', 'supra'];
 const FLAT_PLANE_V8: readonly CarId[] = ['p1', '765lt', 'w1', 'jesko', 'czinger', '918'];
 const EV_CARS: readonly CarId[] = ['taycan', 'nevera'];
@@ -303,9 +303,9 @@ function linearR2(xs: readonly number[], ys: readonly number[]): number {
   return r * r;
 }
 
-describe('19-car engine recipes wired to src/car/catalog', () => {
-  it('defines verified recipes for all 19 catalog cars matching idle, redline, and gear counts', () => {
-    expect(ALL_CARS.length).toBe(19);
+describe('20-car engine recipes wired to src/car/catalog', () => {
+  it('defines verified recipes for all 20 catalog cars matching idle, redline, and gear counts', () => {
+    expect(ALL_CARS.length).toBe(20);
     for (const carId of ALL_CARS) {
       const spec = carById(carId).spec;
       const recipe = getEngineRecipe(carId);
@@ -344,8 +344,8 @@ describe('19-car engine recipes wired to src/car/catalog', () => {
   });
 });
 
-describe('19-car physical synthesis core (zero engine samples loaded)', () => {
-  it('hits exact firing-order Goertzel peaks within ±3% at 4000 RPM WOT for all 17 ICE cars', () => {
+describe('20-car physical synthesis core (zero engine samples loaded)', () => {
+  it('hits exact firing-order Goertzel peaks within ±3% at 4000 RPM WOT for all 18 ICE cars', () => {
     const expectedHz: Record<string, number> = {
       emira: 200,
       gt3rs: 200,
@@ -363,6 +363,7 @@ describe('19-car physical synthesis core (zero engine samples loaded)', () => {
       laferrari: 400,
       huayra: 400,
       rb19: 200,
+      m4gt3: 200,
       vanquish: 400,
     };
 
@@ -396,7 +397,7 @@ describe('19-car physical synthesis core (zero engine samples loaded)', () => {
     ).toBeGreaterThanOrEqual(6);
   });
 
-  it('has WOT spectral centroid ≥ 18% higher than off-load overrun for all 17 ICE cars', () => {
+  it('has WOT spectral centroid ≥ 18% higher than off-load overrun for all 18 ICE cars', () => {
     for (const carId of ICE_CARS) {
       const wot = renderSteady(carId, { rpm: 4800, load: 1, speed: 40, gear: 3 });
       const off = renderSteady(carId, { rpm: 4800, load: 0, speed: 40, gear: 3 });
@@ -535,7 +536,7 @@ describe('19-car physical synthesis core (zero engine samples loaded)', () => {
     expect(diffDb, `vanquish vs gt3 cockpit >2.5kHz=${diffDb.toFixed(2)} dB`).toBeGreaterThanOrEqual(4);
   });
 
-  it('makes every pair of the 19 cars differ by ≥ 10% in spectral centroid or harmonic-ratio vector and keeps all samples finite in [-1, 1]', () => {
+  it('makes every pair of the 20 cars differ by ≥ 10% in spectral centroid or harmonic-ratio vector and keeps all samples finite in [-1, 1]', () => {
     interface CarSignature {
       readonly id: CarId;
       readonly centroid: number;
@@ -659,7 +660,7 @@ describe('multi-RPM recorded sample blending, loudness matching & eviction fallb
 
   it('blends the real recorded engine layers in manifest.json cleanly without jumps or clicks', () => {
     const manifest = parseManifest(JSON.parse(readFileSync(path.join(AUDIO_DIR, 'manifest.json'), 'utf8')));
-    const recordedCars: readonly CarId[] = ['gt3', 'vanquish', '765lt', 'p1', 'w1', 'laferrari', 'czinger', 'gt3rs', 'f296', 'rb19'];
+    const recordedCars: readonly CarId[] = ['gt3', 'vanquish', '765lt', 'p1', 'w1', 'laferrari', 'czinger', 'gt3rs', 'f296', 'rb19', 'm4gt3'];
 
     for (const carId of recordedCars) {
       const entries = manifest.entries.filter((e) => e.car === carId);
@@ -798,8 +799,8 @@ describe('multi-RPM recorded sample blending, loudness matching & eviction fallb
       ).toBeLessThanOrEqual(Math.max(0.05, steadyStep * 1.55));
     }
 
-    // Spread <= 3 dB across all 19 cars at WOT, and P1 vs 765LT distinct >= 4 dB third-octave RMS
-    expect(Math.max(...wotLufs) - Math.min(...wotLufs), `WOT spread across 19 cars`).toBeLessThanOrEqual(3.0);
+    // Spread <= 3 dB across all 20 cars at WOT, and P1 vs 765LT distinct >= 4 dB third-octave RMS
+    expect(Math.max(...wotLufs) - Math.min(...wotLufs), `WOT spread across 20 cars`).toBeLessThanOrEqual(3.0);
     expect(thirdOctDiff(hiBands.p1!, hiBands['765lt']!), 'p1 vs 765lt third-oct diff').toBeGreaterThanOrEqual(4.0);
 
     // Full mix cruise (-18 +-1.5), WOT (-14 +-1.5), and cockpit within 3 dB of chase

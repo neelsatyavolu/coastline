@@ -144,6 +144,22 @@ const SOURCES = {
     sha256: '5f3857b71a64c7ddb24024ae5709b7ba855bc8c2a558c2f9bf8bb502ff59feda',
     notes: 'Maserati MC20 90-degree twin-turbo V6, standing in for the RB19 (no CC0/CC-BY recording of a hybrid F1 car was found)',
   },
+  'wm_m4comp.opus': {
+    author: 'LA VLOGS (YouTube)',
+    licence: 'CC-BY-3.0',
+    sourceUrl: `${WM}File:BMW_M4_Competition_-_engine_and_exhaust_sound_(YouTube_cURoZmhp53c).opus`,
+    downloadUrl: `${WM_DL}2/25/BMW_M4_Competition_-_engine_and_exhaust_sound_%28YouTube_cURoZmhp53c%29.opus`,
+    sha256: 'd83da2bcfc1b8fe3b61db8e7de476d57ff1f37a287a08ab4e49739e9592c4511',
+    notes: 'BMW S58 twin-turbo straight-six, the road relative of the M4 GT3 engine (no CC0/CC-BY recording of the GT3 car was found)',
+  },
+  'wm_m3_fi.opus': {
+    author: 'FiExhaust (YouTube)',
+    licence: 'CC-BY-3.0',
+    sourceUrl: `${WM}File:BMW_M3_Competition_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_kUIorGHpeVg).opus`,
+    downloadUrl: `${WM_DL}1/1d/BMW_M3_Competition_with_Fi_Exhaust_-_engine_and_exhaust_sound_%28YouTube_kUIorGHpeVg%29.opus`,
+    sha256: 'd6d7a786949091b1c6bd74975b2517d3b838fec1e9a5453442c0633d062d387d',
+    notes: 'BMW S58 twin-turbo straight-six with a sports exhaust',
+  },
   'wm_jaguar_fpace_v6.opus': {
     author: 'FiExhaust (YouTube)',
     licence: 'CC-BY-3.0',
@@ -361,6 +377,9 @@ const ASSETS = [
   // Stand-ins for the RB19: road-going V6s, which fire three times a rev like its 1.6 L
   carLoop('rb19_on_1', 'rb19', 3670, 'on', 'wm_mc20_fi.opus', 17.9, 0.5),
   carLoop('rb19_on_2', 'rb19', 6770, 'on', 'wm_296_novitec_drive.opus', 1.9, 0.4),
+  carLoop('m4gt3_on_1', 'm4gt3', 1160, 'on', 'wm_m4comp.opus', 4.1, 0.7),
+  carLoop('m4gt3_on_2', 'm4gt3', 3060, 'on', 'wm_m4comp.opus', 22.0, 0.6),
+  carLoop('m4gt3_on_3', 'm4gt3', 4680, 'on', 'wm_m3_fi.opus', 35.45, 0.45),
 
   // Shared engine FX
   mono('start_v8', 'wm_amg_gt.opus', 3.5, 2.5),
