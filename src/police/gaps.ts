@@ -38,6 +38,8 @@ export interface Looker {
 const REACH = 260;
 /** Seconds the far side must stay clear to be used for passing. */
 const PASS_TIME = 5;
+/** Clear road a bold unit needs on the wrong side, metres. */
+const BOLD_ROOM = 12;
 
 export function vehicleObstacles(around: readonly Vehicle[], s: number): Obstacle[] {
   const out: Obstacle[] = [];
@@ -115,6 +117,7 @@ export interface LaneChoice {
  */
 export function chooseLane(
   me: Looker, wanted: number, way: 1 | -1, list: readonly Obstacle[], low: number, high: number, s: number,
+  bold = false,
 ): LaneChoice {
   const look = Math.max(35, Math.abs(me.v) * 2.6 + 15);
   const lanes = openLanes(s);
@@ -131,7 +134,8 @@ export function chooseLane(
     const c = clamp(raw, low, high);
     if (!fleeing && crossingBlocked(me, c, list)) return;
     const free = freeAhead(me, c, way, list, look);
-    if (wrongSide && free < look * 0.9) return;
+    // Bold: staying with a player on the wrong side, it needs only enough clear road to dodge what comes.
+    if (wrongSide && free < (bold ? Math.min(look * 0.9, BOLD_ROOM) : look * 0.9)) return;
     const value = Math.min(free, look) - 2.2 * Math.abs(c - wanted) - 1.2 * Math.abs(c - me.u) - (wrongSide ? 4 : 0);
     if (value > score) {
       score = value;
@@ -145,6 +149,8 @@ export function chooseLane(
   // Back over: drop behind whatever is alongside on the way.
   let hold = Infinity;
   for (const o of list) {
+    // The player is no one to give way to: a unit beside it stays.
+    if (o.id === 0) continue;
     if (Math.sign(o.u - me.u) !== Math.sign(u - me.u) || Math.abs(o.s - me.s) > o.along + me.halfLength + 4) continue;
     if (Math.abs(o.u - me.u) > Math.abs(u - me.u) + o.across + me.halfWidth) continue;
     hold = Math.min(hold, Math.max(0, o.vs * way - 4));

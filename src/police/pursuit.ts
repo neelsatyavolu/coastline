@@ -12,7 +12,8 @@
  *   Strikes do not restart that countdown.
  * - Every RISE_EVERY seconds of being chased also adds a level.
  * - Busted: boxed in (see box.ts) and under PINNED_SPEED for PINNED_TIME
- *   seconds; time out of the box drains twice as fast as it filled. A busted
+ *   seconds; with three of the four ways out shut, it takes twice as long. Time
+ *   out of the box drains twice as fast as it filled. A busted
  *   pursuit stays as it is until replaced with NO_PURSUIT.
  *
  * Moving or resetting the car changes nothing here.
@@ -42,6 +43,8 @@ export interface Sighting {
   readonly speed: number;
   /** Every way out is shut. */
   readonly boxed: boolean;
+  /** All but one way out is shut. */
+  readonly hemmed?: boolean;
 }
 
 export interface PursuitStep {
@@ -65,6 +68,8 @@ export const PINNED_SPEED = 4;
 export const PINNED_TIME = 3;
 /** How many times faster than it filled the hold on the player drains. */
 export const BREAK_FREE = 2;
+/** Held with three ways out shut, the hold fills at this share of the rate. */
+export const HEMMED_RATE = 0.5;
 export const RISE_EVERY = 60;
 /** The most one step can advance, so a stall or a hidden tab decides nothing. */
 export const MAX_STEP = 0.1;
@@ -112,13 +117,15 @@ const hear = (p: Pursuit, event: GameEvent): Pursuit => {
 };
 
 /** Runs the escape and busted clocks of a chase under way. */
-const chase = (p: Pursuit, { nearest, speed, boxed }: Sighting, dt: number): PursuitStep => {
+const chase = (p: Pursuit, { nearest, speed, boxed, hemmed = false }: Sighting, dt: number): PursuitStep => {
   const far = nearest === null || nearest > SIGHT_RANGE;
-  const held = boxed && speed < PINNED_SPEED;
+  const still = speed < PINNED_SPEED;
+  const held = still && (boxed || hemmed);
+  const rate = boxed ? 1 : HEMMED_RATE;
   const next: Pursuit = {
     ...p,
     unseen: far ? p.unseen + dt : 0,
-    pinned: held ? p.pinned + dt : Math.max(0, p.pinned - dt * BREAK_FREE),
+    pinned: held ? p.pinned + dt * rate : Math.max(0, p.pinned - dt * BREAK_FREE),
     since: far ? p.since : p.since + dt,
     seconds: p.seconds + dt,
     state: far ? 'cooling' : 'chased',

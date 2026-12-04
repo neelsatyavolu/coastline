@@ -53,13 +53,19 @@ describe('closedSides', () => {
     expect(boxedIn(closedSides(player(), [front, back, left, right], -1))).toBe(true);
   });
 
-  it('counts a stopped vehicle beside the player as that side, never as front or back', () => {
+  it('counts a stopped vehicle beside the player as that side, and nose to tail as that end', () => {
     const beside = (ds: number, du: number, v = 0): Vehicle =>
       ({ ...createVehicle(3, -1, S + ds, createRandom(3), [], 0), u: middle + du, v });
     expect(closedSides(player(), [], 1, [beside(-3, -3.8)])).toMatchObject({ left: true, front: false, back: false });
     expect(closedSides(player(), [], 1, [beside(-3, -3.8, 6)]).left).toBe(false);
     expect(closedSides(player(), [], 1, [beside(-3, -5.4)]).left).toBe(false);
-    expect(closedSides(player(), [], 1, [beside(7, 0), beside(-7, 0)])).toMatchObject({ front: false, back: false });
+    expect(closedSides(player(), [], 1, [beside(7, 0), beside(-7, 0)])).toMatchObject({ front: true, back: true });
+    expect(closedSides(player(), [], 1, [beside(10, 0), beside(-10, 0)])).toMatchObject({ front: false, back: false });
+    expect(closedSides(player(), [], 1, [beside(7, 0, 6)]).front).toBe(false);
+  });
+
+  it('counts a police car pressed against the player\'s side as that side, not an end', () => {
+    expect(closedSides(player(), [at(2, 0.5, 2.0)])).toMatchObject({ right: true, front: false, back: false });
   });
 
   it('measures from the car sizes', () => {

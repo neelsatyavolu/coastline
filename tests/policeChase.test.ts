@@ -1,0 +1,18 @@
+/**
+ * Whole chases without a screen, a player holding speed and switching lanes
+ * through busy traffic: the squad must box them in and stop them.
+ */
+import { describe, expect, it } from 'vitest';
+import { bustedAfter } from './chaseSim';
+
+describe('a chase through traffic', () => {
+  it.each([
+    { level: 3, cruise: 15, seed: 11 },
+    { level: 3, cruise: 30, seed: 11 },
+    { level: 5, cruise: 15, seed: 7 },
+    { level: 5, cruise: 30, seed: 11 },
+    { level: 5, cruise: 50, seed: 23 },
+  ] as const)('level $level busts a player holding $cruise m/s (seed $seed)', ({ level, cruise, seed }) => {
+    expect(bustedAfter({ level, cruise, seed, seconds: 60 })).toBeLessThan(60);
+  }, 120_000);
+});

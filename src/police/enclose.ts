@@ -14,7 +14,7 @@ import type { Unit } from './driver';
 export interface Offset { readonly along: number; readonly across: number }
 
 /** How close a unit must be, and how slow, to start placing itself, metres and m/s. */
-export const ENCLOSE_RANGE = 40;
+export const ENCLOSE_RANGE = 60;
 export const ENCLOSE_SPEED = 16;
 /** Further along than this, a unit clears the player's ends and may cross in front or behind. */
 const CLEAR_ALONG = 5.8;
@@ -22,10 +22,10 @@ const CLEAR_ALONG = 5.8;
 const PAST = 3;
 /** The strip a unit passes the player in, outside a car already beside it. */
 const PASSING = 5.4;
-const TOP = 12;
-const BACKING = 5;
-const EASE_IN = 4;
-const SIDEWAYS = 2.6;
+const TOP = 16;
+const BACKING = 9;
+const EASE_IN = 6;
+const SIDEWAYS = 3.4;
 
 /** Where to head next for `place`, from `at`, both relative to the player. */
 export function wayPoint(at: Offset, place: Offset, room: (across: number) => boolean): Offset {

@@ -203,11 +203,14 @@ describe('cars on the road', () => {
     const bus = createEventBus();
     const squad = createSquad(bus);
     const unit = createUnit(5, 'cruiser', S, 1.9, 0, 25, 0, 2);
-    const car = {
-      ...spawn(S), heading: H, vf: 27, vr: -2,
+    const swerving = (vr: number): CarState => ({
+      ...spawn(S), heading: H, vf: 27, vr,
       x: lateralX(S, 1.9) - forward.x * 4 + right.x * 1.85, z: -S - forward.z * 4 + right.z * 1.85,
-    };
+    });
+    const car = swerving(-3);
     expect(policePit(GT3.spec, car, { ...unit, role: 'parked' })).toBeNull();
+    // A chasing driver rides out a glancing touch.
+    expect(policePit(GT3.spec, swerving(-1), unit)).toBeNull();
     squad.place([unit]);
     expect(squad.step(car, DT, GT3.spec, [])).not.toBeNull();
     expect(squad.units[0]!.stun).toBeGreaterThan(4);

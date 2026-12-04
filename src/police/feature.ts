@@ -21,7 +21,7 @@ import { createRandom } from '../traffic/sim/spawn';
 import { playerOn } from '../traffic/sim/traffic';
 import { browserPad } from '../core/gamepad';
 import { asTraffic } from './asTraffic';
-import { boxedIn, closedSides, OPEN, type Sides } from './box';
+import { boxedIn, closedSides, hemmedIn, OPEN, type Sides } from './box';
 import { lineThrough, SPIKE_LEAD } from './roadblock';
 import type { Player, Vehicle } from '../traffic/sim/state';
 import { lateralX, roadHeading, roadY } from '../world/road';
@@ -264,7 +264,7 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
         closing = units !== null && units <= BOX_SHOWN.range && speed < BOX_SHOWN.speed
           && Object.values(sides).filter(Boolean).length >= 2;
         closedAt = pursuit.level > 0 && units !== null && units <= CLOSED.range && speed < CLOSED.speed ? quarry.s : null;
-        const step = stepPursuit(pursuit, heard, { nearest, speed, boxed: boxedIn(sides) }, frame.dt);
+        const step = stepPursuit(pursuit, heard, { nearest, speed, boxed: boxedIn(sides), hemmed: hemmedIn(sides) }, frame.dt);
         pursuit = step.pursuit;
         react(step.events);
       }

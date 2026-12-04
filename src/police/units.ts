@@ -10,7 +10,6 @@ import { createContactLog, HARD_HIT, type EventBus } from '../game/events';
 import { playerOn } from '../traffic/sim/traffic';
 import type { Player, Vehicle } from '../traffic/sim/state';
 import { landLimit } from '../car/barriers';
-import { clamp } from '../core/math';
 import { barrierSea, openLanes, laneCentre } from '../world/lanes';
 import { lateralX } from '../world/road';
 import { bump, pit } from './contact';
@@ -28,13 +27,50 @@ const PARKED_DROP = 2600;
 const SHARE_EVERY = 0.5;
 /** Seconds after a level rises in which units join even while the player is out of sight. */
 const REINFORCE = 8;
+/** A unit joining ahead of the player goes this share of its speed. */
+const AHEAD_SHARE = 0.6;
+/** A chasing unit this far behind the player and out of sight has lost it: it leaves, and a fresh car takes its place. */
+const LOST_BEHIND = 400;
 /** A unit joining from behind comes in this share faster than the player per level. */
 const JOIN_EXTRA = 0.05;
-/** Extra yaw a landed police PIT gives the player, rad/s, by wanted level; none below 3. */
-const PIT_KICK: readonly number[] = [0, 0, 0, 0.8, 1.2, 1.6];
+/**
+ * A landed police PIT spins the player: how far round it swings the car,
+ * radians, and the share of its speed left, by wanted level .
+ * The tyres alone would scrub almost nothing, so the spin takes the speed off.
+ */
+const PIT_SWING: readonly number[] = [0, 0.7, 0.9, 1.2, 1.5, 1.8];
+const PIT_KEPT: readonly number[] = [1, 0.5, 0.4, 0.3, 0.2, 0.15];
+/** Seconds the spin takes. */
+const PIT_SPIN_TIME = 0.6;
+/** Seconds after a police PIT's spin in which the units round the player are not knocked out by it. */
+const PIT_STEADY = 1;
 /** Slowest sideways closing that counts as a PIT landing, m/s. */
 const PIT_CLOSING = 1;
-const PIT_YAW_MAX = 2.6;
+
+/** A spin under way on the player's car. */
+interface Spin {
+  readonly left: number;
+  /** rad/s, signed. */
+  readonly rate: number;
+  /** Speed scrub per second, as a rate for Math.exp. */
+  readonly scrub: number;
+}
+
+/** One step of a spin: the car turns about its own middle and slows, still going the way it was. */
+export function spinStep(car: CarState, spin: Spin, dt: number): CarState {
+  const turn = spin.rate * dt;
+  const keep = Math.exp(-spin.scrub * dt);
+  // The velocity stays put in the world while the body turns under it.
+  const cos = Math.cos(turn);
+  const sin = Math.sin(turn);
+  return {
+    ...car,
+    heading: car.heading + turn,
+    vf: (car.vf * cos - car.vr * sin) * keep,
+    vr: (car.vr * cos + car.vf * sin) * keep,
+    yawRate: spin.rate,
+  };
+}
 
 export type Random = () => number;
 export type Hidden = (s: number, u: number) => boolean;
@@ -45,7 +81,12 @@ export interface Spot {
   readonly yaw: number;
   /** Ahead of the player, coming the other way. */
   readonly oncoming: boolean;
+  /** Ahead of the player, going its way: a car further up the road joining in. */
+  readonly ahead: boolean;
 }
+
+/** Above this speed, m/s, a car coming the other way could never turn round in time, so cars join ahead going the player's way instead. */
+const FAST = 30;
 
 /** A place on the road out of sight of the player, clear of traffic, or null. */
 export function spawnSpot(
@@ -53,9 +94,11 @@ export function spawnSpot(
 ): Spot | null {
   const way: 1 | -1 = quarry.vs < -1 ? -1 : 1;
   for (let attempt = 0; attempt < 14; attempt++) {
-    const oncoming = random() < 0.4;
-    const distance = oncoming ? 260 + random() * 220 : SPAWN_MIN + 20 + random() * (180 + attempt * 30);
-    const s = quarry.s + way * (oncoming ? distance : -distance);
+    const fromAhead = random() < (Math.abs(quarry.vs) > FAST ? 0.5 : 0.4);
+    const oncoming = fromAhead && Math.abs(quarry.vs) <= FAST;
+    const ahead = fromAhead && !oncoming;
+    const distance = fromAhead ? 260 + random() * 220 : SPAWN_MIN + 20 + random() * (180 + attempt * 30);
+    const s = quarry.s + way * (fromAhead ? distance : -distance);
     const dir: 1 | -1 = oncoming ? (-way as 1 | -1) : way;
     const lane = Math.floor(random() * openLanes(s)) as 0 | 1 | 2;
     const u = dir * laneCentre(lane);
@@ -63,7 +106,7 @@ export function spawnSpot(
     if (Math.abs(s - quarry.s) < SPAWN_MIN || !hidden(s, u)) continue;
     const busy = around.some((car) => Math.abs(car.s - s) < 12 && Math.abs(car.u - u) < 2.8);
     if (busy || taken.some((t) => Math.abs(t.s - s) < 14 && Math.abs(t.u - u) < 3)) continue;
-    return { s, u, yaw: dir > 0 ? 0 : Math.PI, oncoming };
+    return { s, u, yaw: dir > 0 ? 0 : Math.PI, oncoming, ahead };
   }
   return null;
 }
@@ -104,6 +147,9 @@ export function createSquad(events: EventBus): Squad {
   const contacts = createContactLog(HARD_HIT.police);
   /** When each unit was last PITted. */
   const pitted = new Map<number, number>();
+  let spin: Spin | null = null;
+  /** Until when the units shrug off knocks from a player they have just PITted. */
+  let steadyUntil = -Infinity;
 
   return {
     get units() { return units; },
@@ -122,11 +168,17 @@ export function createSquad(events: EventBus): Squad {
       let pushed = car;
       let impact = 0;
       let touched = false;
+      if (spin) {
+        pushed = spinStep(pushed, spin, Math.min(dt, spin.left));
+        touched = true;
+        spin = spin.left > dt ? { ...spin, left: spin.left - dt } : null;
+      }
       for (let i = 0; i < moved.length; i++) {
         const unit = moved[i]!;
         if (Math.abs(unit.s + pushed.z) > 9) continue;
         if (clock - (pitted.get(unit.id) ?? -Infinity) < PIT_CLEAR) continue;
-        const spun = pit(spec, pushed, unit);
+        // The car in front of a closing box: with a car beside the player, a touch on its quarter is a shunt, not a PIT.
+        const spun = unit.slot === 1 && besideHeld(moved, unit.id, quarry) ? null : pit(spec, pushed, unit);
         if (spun) {
           touched = true;
           pushed = spun.car;
@@ -138,14 +190,18 @@ export function createSquad(events: EventBus): Squad {
           impact = Math.max(impact, PIT_KNOCK);
           continue;
         }
-        const contact = bump(spec, pushed, unit);
+        const contact = bump(spec, pushed, unit, spin !== null || clock < steadyUntil);
         if (!contact) continue;
         touched = true;
-        const kick = unit.nudge > 0 && contact.closing > PIT_CLOSING ? PIT_KICK[unit.level] ?? 0 : 0;
-        // A PIT that lands swings the player's tail round; the unit then backs off for its rest.
-        const turn = Math.sign(contact.car.yawRate - pushed.yawRate);
-        pushed = kick > 0 ? { ...contact.car, yawRate: clamp(contact.car.yawRate + turn * kick, -PIT_YAW_MAX, PIT_YAW_MAX) } : contact.car;
-        const after = kick > 0 ? { ...contact.unit, nudge: Number.MIN_VALUE } : contact.unit;
+        const swing = unit.nudge > 0 && contact.closing > PIT_CLOSING && !spin ? PIT_SWING[unit.level] ?? 0 : 0;
+        // A PIT that lands spins the player round the way the knock turned it; the unit then backs off for its rest.
+        if (swing > 0) {
+          const turn = Math.sign(contact.car.yawRate - pushed.yawRate) || 1;
+          spin = { left: PIT_SPIN_TIME, rate: (turn * swing) / PIT_SPIN_TIME, scrub: -Math.log(PIT_KEPT[unit.level] ?? 1) / PIT_SPIN_TIME };
+          steadyUntil = clock + PIT_SPIN_TIME + PIT_STEADY;
+        }
+        pushed = contact.car;
+        const after = swing > 0 ? { ...contact.unit, nudge: Number.MIN_VALUE } : contact.unit;
         moved = moved.map((u, j) => (j === i ? after : u));
         if (contacts.touch(unit.id, contact.closing, clock)) {
           events.emit({ type: 'crash', target: 'police', speed: contact.closing, id: unit.id });
@@ -160,7 +216,8 @@ export function createSquad(events: EventBus): Squad {
       wait = Math.max(0, wait - dt);
       // A roadblock is set up 800 m ahead or more (at the next good site), so its cars wait further out.
       const far = (u: Unit): boolean => Math.abs(u.s - quarry.s) > (u.role === 'parked' ? PARKED_DROP : DROP);
-      units = units.filter((u) => !far(u) && !(u.role === 'leave' && Math.abs(u.s - quarry.s) > 220 && hidden(u.s, u.u))
+      const lost = (u: Unit): boolean => u.role === 'chase' && (u.s - quarry.s) * Math.sign(quarry.vs || 1) < -LOST_BEHIND && hidden(u.s, u.u);
+      units = units.filter((u) => !far(u) && !lost(u) && !(u.role === 'leave' && Math.abs(u.s - quarry.s) > 220 && hidden(u.s, u.u))
         && !(u.role === 'parked' && (u.s - quarry.s) * Math.sign(quarry.vs || 1) < -320 && hidden(u.s, u.u)));
       // A rising level reaches units already out.
       units = units.map((u) => (u.role === 'chase' && u.level !== pursuit.level ? { ...u, level: pursuit.level } : u));
@@ -188,7 +245,9 @@ export function createSquad(events: EventBus): Squad {
       const taken = new Set(chasing.map((u) => u.slot));
       let slot = 0;
       while (taken.has(slot)) slot++;
-      const speed = spot.oncoming ? 26 : Math.max(28, Math.abs(quarry.vs) * (1 + JOIN_EXTRA * pursuit.level));
+      // From ahead it goes slower than the player so they come up on it; from behind it comes in fast.
+      const speed = spot.oncoming ? 26 : spot.ahead ? Math.abs(quarry.vs) * AHEAD_SHARE
+        : Math.max(28, Math.abs(quarry.vs) * (1 + JOIN_EXTRA * pursuit.level));
       const kind = kindFor(slot, pursuit.level, ready);
       units = [...units, createUnit(nextId++, kind, spot.s, spot.u, spot.yaw, speed, slot, pursuit.level)];
       wait = fleet.spawnEvery;
@@ -202,10 +261,22 @@ export function createSquad(events: EventBus): Squad {
     },
     clear() {
       units = [];
+      spin = null;
+      steadyUntil = -Infinity;
       contacts.clear();
       pitted.clear();
     },
   };
+}
+
+/** Places beside the player, metres to either side of it, and how near one a car must be to hold it. */
+const BESIDE = 2.75;
+const HELD = { along: 3, across: 1.2 };
+
+/** Some chasing car other than `id` holds a place beside the player. */
+function besideHeld(units: readonly Unit[], id: number, quarry: Player): boolean {
+  return units.some((o) => o.id !== id && o.role === 'chase' && o.stun === 0 && Math.abs(o.s - quarry.s) < HELD.along
+    && Math.abs(Math.abs(o.u - quarry.u) - BESIDE) < HELD.across);
 }
 
 /** Metres from the player to the nearest unit that is after them, or null. */

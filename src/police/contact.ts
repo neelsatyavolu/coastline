@@ -11,6 +11,20 @@ const RESTITUTION = 0.2;
 const FRICTION = 0.3;
 /** A parked car's tyres and handbrake resist being shoved. */
 const PARKED_MASS = 2.2;
+/**
+ * A chasing driver braces for contact and drives back into it: in a shove its
+ * car counts this much heavier, plus this much per wanted level.
+ */
+const BRACED_MASS = 1.3;
+const BRACED_PER_LEVEL = 0.2;
+/** The car in front of the player is on its brakes, so a push from behind moves it this many times less. */
+const ANCHORED = 3;
+/** The move across the road it takes to PIT a chasing car, m/s, and how much more per level. */
+const BRACED_PIT = 1.5;
+const BRACED_PIT_PER_LEVEL = 0.3;
+/** Closing speed that knocks a chasing car out, m/s, and how much more per level. */
+const KNOCKED = 5;
+const KNOCKED_PER_LEVEL = 1.5;
 
 export interface Bump {
   readonly car: CarState;
@@ -30,7 +44,8 @@ export function pit(own: CarSpec, player: CarState, unit: Unit): Bump | null {
   if (unit.role === 'parked' || unit.stun > 0) return null;
   const target = asTarget(unit);
   const hit = overlap(playerBox(own, player), target);
-  const side = hit && pitContact(own, player, target, hit);
+  // A chasing driver keeps its car straight through a glancing touch: it takes a real swerve into its quarter.
+  const side = hit && pitContact(own, player, target, hit, unit.role === 'chase' ? BRACED_PIT + unit.level * BRACED_PIT_PER_LEVEL : undefined);
   if (!hit || !side) return null;
   return {
     closing: SPUN.push,
@@ -39,12 +54,15 @@ export function pit(own: CarSpec, player: CarState, unit: Unit): Bump | null {
   };
 }
 
-export function bump(own: CarSpec, player: CarState, unit: Unit): Bump | null {
+/** `steady`: the player is spinning from a police PIT, and the units round it are ready for the knock. */
+export function bump(own: CarSpec, player: CarState, unit: Unit, steady = false): Bump | null {
   const box = unitBox(unit);
   const hit = overlap(playerBox(own, player), box);
   if (!hit) return null;
   const size = UNIT_SIZE[unit.kind];
-  const mass = size.mass * (unit.role === 'parked' ? PARKED_MASS : 1);
+  const chasing = unit.role === 'chase' && unit.stun === 0;
+  const braced = BRACED_MASS + unit.level * BRACED_PER_LEVEL;
+  const mass = size.mass * (unit.role === 'parked' ? PARKED_MASS : chasing ? braced * (unit.slot === 1 ? ANCHORED : 1) : 1);
   const heading = worldHeading(unit);
   const hs = Math.sin(heading);
   const hc = Math.cos(heading);
@@ -99,7 +117,7 @@ export function bump(own: CarSpec, player: CarState, unit: Unit): Bump | null {
   const road = roadHeading(unit.s);
   const ds = awayX * Math.sin(road) - awayZ * Math.cos(road);
   const du = awayX * Math.cos(road) + awayZ * Math.sin(road);
-  const knocked = closing > 2.5;
+  const knocked = !(steady && chasing) && closing > (chasing ? KNOCKED + unit.level * KNOCKED_PER_LEVEL : 2.5);
   const moved = keepInside({
     ...unit,
     s: unit.s + ds,

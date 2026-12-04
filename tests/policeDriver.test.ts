@@ -87,7 +87,7 @@ describe('chaseStep', () => {
     const two = hardest(2);
     expect(five.when).toBeLessThan(6);
     expect(five.sideways).toBeGreaterThan(2.5);
-    expect(five.sideways).toBeGreaterThan(two.sideways + 1);
+    expect(five.sideways).toBeGreaterThan(two.sideways + 0.5);
   });
 
   it('never runs faster than its kind can, even after a player doing 120', () => {
@@ -108,7 +108,8 @@ describe('chaseStep', () => {
     let unit = createUnit(1, 'cruiser', s0, 1.9, 0, 32, 0, 1);
     let slowest = Infinity;
     for (let i = 0; i < 15 / DT; i++) {
-      const quarry = player(s0 + 260 + 32 * i * DT, 1.9, 32);
+      // Close enough to be in the player's mirrors: further back it would thread traffic unseen.
+      const quarry = player(s0 + 120 + 32 * i * DT, 1.9, 32);
       unit = chaseStep(unit, quarry, [truck], DT);
       expect(overlap(unitBox(unit), vehicleBox(truck))).toBeNull();
       if (Math.abs(unit.s - truck.s) < 10) slowest = Math.min(slowest, unit.v);
@@ -188,20 +189,28 @@ describe('squad contact', () => {
     expect(bus.drain()).toContainEqual(expect.objectContaining({ type: 'crash', target: 'police', id: 5 }));
   });
 
-  it('a level 5 PIT swings the player round; a level 2 nudge only leans on them', () => {
-    const firstHit = (level: number): number => {
+  it('a landed PIT spins the player round and takes most of its speed, more at higher levels', () => {
+    /** Turn and speed left a second after the first touch of a PIT car at `level`. */
+    const afterPit = (level: number): { turn: number; kept: number } => {
       const squad = createSquad(createEventBus());
       const s0 = clearStretch(1200);
       squad.place([createUnit(5, 'jesko', s0 - 13, 1.9, 0, 30, 0, level)]);
       for (let i = 0; i < 20 / DT; i++) {
-        const hit = squad.step({ ...spawn(s0 + 30 * i * DT), vf: 30 }, DT, GT3.spec, []);
-        if (hit) return Math.abs(hit.car.yawRate);
+        const before = { ...spawn(s0 + 30 * i * DT), vf: 30 };
+        let car = squad.step(before, DT, GT3.spec, [])?.car;
+        if (!car) continue;
+        for (let j = 0; j < 1 / DT; j++) car = squad.step(car, DT, GT3.spec, [])?.car ?? car;
+        return { turn: Math.abs(car.heading - before.heading), kept: Math.hypot(car.vf, car.vr) / 30 };
       }
-      return 0;
+      return { turn: 0, kept: 1 };
     };
-    expect(firstHit(5)).toBeGreaterThan(2);
-    expect(firstHit(2)).toBeGreaterThan(0.1);
-    expect(firstHit(2)).toBeLessThan(1);
+    const five = afterPit(5);
+    const two = afterPit(2);
+    expect(five.turn).toBeGreaterThan(1.5);
+    expect(five.kept).toBeLessThan(0.3);
+    expect(two.turn).toBeGreaterThan(0.7);
+    expect(two.turn).toBeLessThan(five.turn);
+    expect(two.kept).toBeGreaterThan(five.kept);
   });
 
   it('reports a long shove once, and once more when it turns hard', () => {

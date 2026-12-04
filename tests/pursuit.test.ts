@@ -221,6 +221,13 @@ describe('busted', () => {
     expect(run(chase(1), 3, { nearest: 5, speed: 3.9, boxed: true }).pursuit.state).toBe('busted');
   });
 
+  it('takes twice as long with three sides shut as with all four', () => {
+    const hemmed: Sighting = { nearest: 5, speed: 0, boxed: false, hemmed: true };
+    expect(run(chase(1), 5.5, hemmed).pursuit.state).toBe('chased');
+    expect(run(chase(1), 6.1, hemmed).pursuit.state).toBe('busted');
+    expect(run(chase(1), 10, { ...hemmed, speed: 4 }).pursuit.state).toBe('chased');
+  });
+
   it('drains twice as fast as it fills once a way out opens', () => {
     const held = run(chase(1), 2, PINNED).pursuit;
     const jostled = run(held, 0.2, NEAR).pursuit;
@@ -299,7 +306,7 @@ describe('what the police send', () => {
   it('grows with the level', () => {
     expect([0, 1, 2, 3, 4, 5].map((level) => responseFor(level as Pursuit['level']))).toEqual([
       { cars: 0, roadblocks: false, spikes: false, helicopter: false },
-      { cars: 3, roadblocks: false, spikes: false, helicopter: false },
+      { cars: 4, roadblocks: false, spikes: false, helicopter: false },
       { cars: 5, roadblocks: false, spikes: false, helicopter: false },
       { cars: 6, roadblocks: true, spikes: false, helicopter: false },
       { cars: 8, roadblocks: true, spikes: true, helicopter: false },

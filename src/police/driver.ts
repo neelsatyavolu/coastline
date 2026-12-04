@@ -84,6 +84,8 @@ const CLOSE_GAIN = 0.6;
 const SETTLE_DECEL = 3;
 /** Beyond this, a unit is closing in rather than keeping its place. */
 const FAR = 80;
+/** Further behind the player than this a unit is out of its mirrors, metres. */
+const UNSEEN = 140;
 /** The bend check allows for this much less than full braking: short of a panic stop. */
 const BEND_SPARE = 2;
 /**
@@ -98,18 +100,44 @@ const PLAYER_HALF_LENGTH = 2.32;
 const PLAYER_HALF_WIDTH = 1.02;
 /** Places round the player: metres ahead along its way, and which side (0 in line, 1 the roomier). */
 const SLOTS: ReadonlyArray<{ readonly along: number; readonly side: number }> = [
-  { along: -13, side: 0 }, { along: 16, side: 0 }, { along: -0.5, side: 1 }, { along: -0.5, side: -1 },
-  { along: -26, side: 0 }, { along: 30, side: 0 },
-  { along: 16, side: 1 }, { along: 16, side: -1 }, { along: -13, side: 1 }, { along: -13, side: -1 },
+  { along: -8, side: 0 }, { along: 7.6, side: 0 }, { along: 0, side: 1 }, { along: 0, side: -1 },
+  { along: -20, side: 0 }, { along: 30, side: 0 },
+  { along: 7.6, side: 1 }, { along: 7.6, side: -1 }, { along: -8, side: 1 }, { along: -8, side: -1 },
 ];
 /** Tighter places once the player has all but stopped. */
 const BOX: ReadonlyArray<{ readonly along: number; readonly side: number }> = [
-  { along: -6.8, side: 0 }, { along: 6.8, side: 0 }, { along: 0, side: 1 }, { along: 0, side: -1 },
+  { along: -6.8, side: 0 }, { along: 6.2, side: 0 }, { along: 1, side: 1 }, { along: 1, side: -1 },
   { along: -14, side: 0 }, { along: 14, side: 0 },
   { along: -21, side: 0 }, { along: 21, side: 0 }, { along: -28, side: 0 }, { along: 28, side: 0 },
 ];
 /** The places ahead of the player: whoever holds one brakes it down. */
 const AHEAD = new Set([1, 5, 6, 7]);
+/**
+ * The rolling box: the car in front holds just ahead of the player and, once a
+ * side is held too, slows steadily, so the player is braked through its bumper.
+ * m/s² at level 1 and per level above.
+ */
+const SQUEEZE = 4;
+const SQUEEZE_PER_LEVEL = 0.8;
+/** Where the car in front squeezes from: metres ahead of the player's middle, and at most this far off its line. */
+const SQUEEZE_AHEAD = { min: 3, max: 12 };
+const SQUEEZE_ACROSS = 2;
+/** How near its place a side car must be to count as holding it, metres along and across. */
+const HELD_ALONG = 3;
+const HELD_ACROSS = 1.2;
+/** How hard a car in front of or beside the player steers back to its line, per metre off it. */
+const HOLD_GAIN = 3;
+/** The places that make the box: behind, in front and either side. */
+const BOX_CARS = 4;
+/** How far ahead of the player police cars are partners to the box cars, metres, and how far behind its middle still counts as level. */
+const PARTNER_AHEAD = 60;
+const PARTNER_LEVEL = 3;
+/** Units this near the player, metres along, drive as one formation. */
+const FORMATION = 12;
+/** Room a unit leaves behind the player's tail to cross from one side of it to the other, metres. */
+const CROSS_BEHIND = 3;
+/** Slowest a unit steering out from behind a hold-up goes, m/s. */
+const CREEP = 4;
 /** Below this the player is as good as stopped, m/s. */
 const SLOW = 6;
 const BESIDE = 2.75;
@@ -119,23 +147,26 @@ const STAGE_TIME = 3;
 /** Room it keeps to the player's side while lining up, and how far past touching it then steers, metres. */
 const STAGE_GAP = 0.9;
 const PIT_DEPTH = 2.6;
+/** How near its spot beside the rear quarter counts as lined up, metres along and across. */
+const STAGED_ALONG = 3.5;
+const STAGED_ACROSS = 1.5;
 /** Seconds over which it turns in: a sharp move, not a lean. */
 const TURN_IN = 0.4;
 /** How far its nose reaches past the player's tail, metres. */
 const PIT_OVERLAP = 1.3;
-const NUDGE_REST = 9;
+const NUDGE_REST = 3;
 /** Each level above 2 rests this much less between nudges, seconds. */
-const KEENER = 2;
-const NUDGE_READY = 2;
+const KEENER = 0.4;
+const NUDGE_READY = 0.6;
 /** Each level above 2 sets up this much quicker, seconds, down to NUDGE_READY_MIN. */
-const READY_PER_LEVEL = 0.4;
-const NUDGE_READY_MIN = 0.8;
-/** Fastest a nudging unit closes sideways, m/s: well under a hard hit. */
-const NUDGE_RATE = 1.6;
-/** Each level above 2 steers in this much harder, m/s: by level 5 a real PIT. */
-const RATE_PER_LEVEL = 0.8;
-/** The places that try a PIT, and which side of the player each goes for (1 the roomier). */
-const NUDGERS: ReadonlyMap<number, 1 | -1> = new Map([[0, 1], [4, -1]]);
+const READY_PER_LEVEL = 0.1;
+const NUDGE_READY_MIN = 0.3;
+/** Fastest a PIT car closes sideways, m/s: a firm hit, short of a crash. */
+const NUDGE_RATE = 3;
+/** Each level above 2 steers in this much harder, m/s. */
+const RATE_PER_LEVEL = 0.6;
+/** The places that try a PIT, and which side of the player each goes for (1 the roomier): the cars beside it drop back to its rear quarter and turn in. */
+const NUDGERS: ReadonlyMap<number, 1 | -1> = new Map([[0, 1], [2, 1], [3, -1], [4, -1], [8, 1], [9, -1]]);
 
 export function createUnit(
   id: number, kind: UnitKind, s: number, u: number, yaw: number, v: number, slot: number, level: number,
@@ -242,9 +273,11 @@ export function chaseStep(
   if (unit.stun > 0) return tumble(unit, dt);
   const size = UNIT_SIZE[unit.kind];
   const can = UNIT_PERFORMANCE[unit.kind];
-  const list = obstacles(unit, around, others, blocks);
   const qSpeed = Math.abs(quarry.vs);
   const { way, along, far, side, boxed } = plan(unit, quarry);
+  // Well behind, out of the player's mirrors, nobody sees it thread the traffic: it drives as if the road were clear.
+  const unseen = unit.role === 'chase' && behind(unit, quarry) && Math.abs(quarry.s - unit.s) > UNSEEN;
+  const list = unseen ? [] : obstacles(unit, around, others, blocks);
   if (boxed && unit.role === 'chase' && Math.abs(quarry.s - unit.s) < ENCLOSE_RANGE && Math.abs(unit.v) < ENCLOSE_SPEED) {
     const place = BOX[unit.slot % BOX.length]!;
     const offset = { along: place.along, across: place.side * roomySide(quarry) * BESIDE };
@@ -258,15 +291,20 @@ export function chaseStep(
   // Nudge clock: a PIT car pulls up beside the player's rear quarter, holds there, then turns in.
   const roomy = roomySide(quarry);
   const nudger = NUDGERS.get(unit.slot % SLOTS.length);
-  const canNudge = nudger !== undefined && unit.level >= 2 && unit.role === 'chase' && !far && !boxed && qSpeed > 12;
+  // It goes for the side it is already on, if a car fits there: crossing behind the player costs the chance.
+  // A side another car holds is taken: lining up there would only push that car out of its place.
+  const preferred = pitSideFor(unit, quarry, size.halfWidth, (nudger ?? 1) * roomy as 1 | -1);
+  const pitSide = !heldBeside(others, unit.id, quarry, preferred) ? preferred
+    : !heldBeside(others, unit.id, quarry, -preferred as 1 | -1) ? (-preferred as 1 | -1) : null;
+  const canNudge = nudger !== undefined && unit.level >= 1 && unit.role === 'chase' && !far && !boxed && qSpeed > 12
+    && pitSide !== null;
   let nudge = unit.nudge > 0 ? unit.nudge - dt : Math.min(0, unit.nudge + dt);
   if (unit.nudge > 0 && nudge <= 0) nudge = -(NUDGE_REST - Math.max(0, unit.level - 2) * KEENER);
-  const pitSide = (nudger ?? 1) * roomy;
   const staging = canNudge && nudge <= 0 && nudge > -STAGE_TIME;
   // Its nose a little past the player's tail, one gap out to the side.
   const quarterAlong = (quarry.s - unit.s) * way - (PLAYER_HALF_LENGTH + size.halfLength - PIT_OVERLAP);
-  const quarterU = quarry.u + pitSide * (PLAYER_HALF_WIDTH + size.halfWidth + STAGE_GAP);
-  const staged = staging && Math.abs(quarterAlong) < 1.5 && Math.abs(unit.u - quarterU) < 0.7;
+  const quarterU = quarry.u + (pitSide ?? 1) * (PLAYER_HALF_WIDTH + size.halfWidth + STAGE_GAP);
+  const staged = staging && Math.abs(quarterAlong) < STAGED_ALONG && Math.abs(unit.u - quarterU) < STAGED_ACROSS;
   const settled = staged ? unit.settled + dt : 0;
   const ready = Math.max(NUDGE_READY_MIN, NUDGE_READY - Math.max(0, unit.level - 2) * READY_PER_LEVEL);
   if (nudge === 0 && settled > ready) nudge = NUDGE_TIME;
@@ -278,17 +316,44 @@ export function chaseStep(
   let wanted = quarry.u + side * roomy * BESIDE;
   if (far) wanted = (behind(unit, quarry) ? quarry.u : way * 1.9);
   let alongTarget = along;
+  // On the wrong side of the player for its place: drop back behind it, cross there, then come up.
+  const across = unit.u - quarry.u;
+  const crossing = !far && !boxed && !nudging && !staging && Math.abs(wanted - quarry.u) > 1
+    && Math.abs(across) > 0.8 && Math.sign(across) !== Math.sign(wanted - quarry.u);
+  if (crossing) {
+    const tail = (quarry.s - unit.s) * way - (PLAYER_HALF_LENGTH + size.halfLength + CROSS_BEHIND);
+    if (tail < 0) {
+      wanted = unit.u;
+      alongTarget = tail;
+    }
+  }
   if (nudging) {
     const into = Math.min(1, (NUDGE_TIME - nudge) / TURN_IN);
-    wanted = quarry.u + pitSide * (PLAYER_HALF_WIDTH + size.halfWidth + STAGE_GAP - into * PIT_DEPTH);
+    wanted = quarry.u + (pitSide ?? 1) * (PLAYER_HALF_WIDTH + size.halfWidth + STAGE_GAP - into * PIT_DEPTH);
     alongTarget = quarterAlong;
   } else if (staging) {
     wanted = quarterU;
     alongTarget = quarterAlong;
   }
-  const everyone = nudging ? list : [...list, playerObstacle(quarry)];
+  // For the four cars of the box, police cars level with the player or further up the road are partners
+  // keeping pace, not something to steer round: the cars beside the player overlap the strip the back car
+  // lines up in, the car in front overlaps the strips beside the player, and a spare car ahead sits in the
+  // player's own. clearOf still keeps them apart.
+  const formed = !far && Math.abs(quarry.s - unit.s) < FORMATION;
+  const besideSlot = formed && side !== 0;
+  const partners = formed && unit.slot < BOX_CARS
+    ? new Set(others.filter((o) => o.role === 'chase' && o.stun === 0 && (o.s - quarry.s) * way > -PARTNER_LEVEL
+      && (o.s - quarry.s) * way < PARTNER_AHEAD).map((o) => o.id))
+    : null;
+  const seen = partners ? list.filter((o) => !partners.has(o.id)) : list;
+  const everyone = nudging ? seen : [...seen, playerObstacle(quarry)];
   const me: Looker = { s: unit.s, u: unit.u, v: Math.abs(unit.v), halfLength: size.halfLength, halfWidth: size.halfWidth };
-  const choice = turning ? { u: clamp(unit.u, low, high), yield: Infinity } : chooseLane(me, clamp(wanted, low, high), way, everyone, low, high, unit.s);
+  // Holding the place right behind, the player ahead is what it lines up on, not a reason to pick another strip.
+  const tailing = formed && side === 0 && !AHEAD.has(unit.slot) && !nudging && !staging;
+  // Turning in for a PIT it commits: the road ahead of the player is not its concern.
+  const choice = turning ? { u: clamp(unit.u, low, high), yield: Infinity }
+    : nudging ? { u: clamp(wanted, low, high), yield: Infinity }
+    : chooseLane(me, clamp(wanted, low, high), way, tailing ? seen : everyone, low, high, unit.s, !far && quarry.u * way < -0.5);
   const lane = choice.u;
 
   // How fast.
@@ -298,17 +363,31 @@ export function chaseStep(
   const chase = Math.min(can.topSpeed, Math.max(qSpeed * share, qSpeed + closing, gap > FAR ? RESPONSE_SPEED : qSpeed + 6));
   let speed = far ? (facing !== way || !behind(unit, quarry) ? 28 : chase) : clamp(qSpeed + closeIn(alongTarget), 0, chase);
   // In place ahead: brake the player down, harder at higher levels.
-  if (!far && !nudging && AHEAD.has(unit.slot) && alongTarget < 4) speed = Math.max(0, Math.min(speed, qSpeed - 1.5 - unit.level));
+  const inLine = Math.abs(unit.u - wanted) < 1.2;
+  // The rolling box: in front of the player and with a side held, it brakes steadily whatever the player
+  // does, never running on ahead of a player that brakes harder; a push from behind only slows it less.
+  const ahead = (unit.s - quarry.s) * way;
+  const squeezing = !far && !nudging && unit.slot === 1 && ahead > SQUEEZE_AHEAD.min && ahead < SQUEEZE_AHEAD.max
+    && Math.abs(unit.u - quarry.u) < SQUEEZE_ACROSS && sideHeld(others, quarry, roomy);
+  if (squeezing) {
+    speed = Math.max(0, Math.min(unit.v, qSpeed + 1) - (SQUEEZE + unit.level * SQUEEZE_PER_LEVEL) * dt);
+  } else if (!far && !nudging && AHEAD.has(unit.slot) && alongTarget < 4 && inLine) {
+    speed = Math.max(0, Math.min(speed, qSpeed - 1.5 - unit.level));
+  }
   if (unit.role === 'leave') speed = 24;
   if (turning) speed = 6;
   const bend = cornerSpeed(unit.s, facing, can.brake - BEND_SPARE) * Math.sqrt((can.grip + BEND_EXTRA + unit.level * BEND_PER_LEVEL) / BEND_GRIP);
-  speed = Math.min(speed, bend, followLimit(me, facing, everyone), choice.yield);
+  // Held up behind something, it still creeps on while it steers out to a clear strip: a car cannot turn standing still.
+  const creep = Math.abs(lane - unit.u) > 0.8 && choice.yield === Infinity ? Math.min(speed, CREEP) : 0;
+  speed = Math.max(creep, Math.min(speed, bend, followLimit(me, facing, everyone), choice.yield));
   const accel = speed > unit.v ? can.accel : can.brake;
   const v = unit.v + clamp(speed - unit.v, -accel * dt, accel * dt);
 
   // Steering: aim the heading at a sideways speed that brings it into its strip.
   const lateralLimit = nudging ? NUDGE_RATE + Math.max(0, unit.level - 2) * RATE_PER_LEVEL : Math.min(7, 0.28 * Math.abs(v) + 1);
-  const vu = clamp((lane - unit.u) * (nudging ? 2.4 : 1.4), -lateralLimit, lateralLimit);
+  // In front of or beside the player it keeps to its line firmly: a quick swerve should not open a way out.
+  const holding = besideSlot || (formed && unit.slot === 1);
+  const vu = clamp((lane - unit.u) * (nudging ? 2.4 : holding ? HOLD_GAIN : 1.4), -lateralLimit, lateralLimit);
   const forward = Math.max(Math.abs(v), 4);
   const aim = way > 0 ? Math.atan2(vu, forward) : Math.PI - Math.atan2(vu, forward);
   const error = wrapAngle((turning ? (way > 0 ? 0 : Math.PI) : aim) - unit.yaw);
@@ -322,6 +401,32 @@ export function chaseStep(
 /** Speed over the player's to make up `along` metres: brisk to the last metre, without overshooting. */
 const closeIn = (along: number): number =>
   Math.sign(along) * Math.max(Math.abs(along) * CLOSE_GAIN, Math.sqrt(2 * SETTLE_DECEL * Math.max(0, Math.abs(along) - 0.3)));
+
+/** Which side of the player a PIT car lines up on: its own side if there is room, else `fallback`. */
+function pitSideFor(unit: Unit, quarry: Player, halfWidth: number, fallback: 1 | -1): 1 | -1 {
+  const du = unit.u - quarry.u;
+  if (Math.abs(du) < 0.5) return fallback;
+  const side: 1 | -1 = du > 0 ? 1 : -1;
+  const u = quarry.u + side * (PLAYER_HALF_WIDTH + halfWidth + STAGE_GAP);
+  const fits = u - halfWidth - 0.2 >= landLimit(quarry.s) && u + halfWidth + 0.2 <= barrierSea(quarry.s);
+  return fits ? side : (-side as 1 | -1);
+}
+
+/** Another chasing car is in the place beside the player on `side` (+1 towards the ocean). */
+function heldBeside(others: readonly Unit[], id: number, quarry: Player, side: 1 | -1): boolean {
+  return others.some((o) => o.id !== id && o.role === 'chase' && o.stun === 0
+    && Math.abs(o.s - quarry.s) < HELD_ALONG && Math.abs(o.u - (quarry.u + side * BESIDE)) < HELD_ACROSS);
+}
+
+/** A car holds a place beside the player, or the player is against a barrier. */
+function sideHeld(others: readonly Unit[], quarry: Player, roomy: 1 | -1): boolean {
+  if (quarry.u - landLimit(quarry.s) < 2.8 || barrierSea(quarry.s) - quarry.u < 2.8) return true;
+  return others.some((o) => {
+    if (o.role !== 'chase' || o.stun > 0 || (o.slot !== 2 && o.slot !== 3)) return false;
+    const side = SLOTS[o.slot]!.side * roomy;
+    return Math.abs(o.s - quarry.s) < HELD_ALONG && Math.abs(o.u - (quarry.u + side * BESIDE)) < HELD_ACROSS;
+  });
+}
 
 const behind = (unit: Unit, quarry: Player): boolean => (quarry.s - unit.s) * wayOf(quarry) > 0;
 

@@ -1,6 +1,6 @@
 /**
  * Which ways out of where the player is are shut. Front and back take a police
- * car; a side takes a police car, a barrier or a stopped vehicle. All four shut
+ * car or a stopped vehicle; a side takes a police car, a barrier or a stopped vehicle. All four shut
  * is boxed in.
  * The sides are named as the player's car faces: `facing` is 1 up the road, -1 down it.
  */
@@ -41,7 +41,8 @@ export function closedSides(
     const du = unit.u - player.u;
     const along = Math.abs(ds) - player.halfLength - size.along;
     const across = Math.abs(du) - player.halfWidth - size.across;
-    if (across < 0.4 && along <= END_ROOM) {
+    // In line with the player, not pressed against its side.
+    if (across < 0.4 && along <= END_ROOM && along >= -1) {
       if (ds > 0) front = true;
       else back = true;
     } else if (along < -1 && across <= SIDE_ROOM) {
@@ -57,9 +58,16 @@ export function closedSides(
     if (along < -1 && across >= 0 && across <= PARKED_ROOM) {
       if (du > 0) right = true;
       else left = true;
+    } else if (across < 0.4 && along >= -1 && along <= END_ROOM) {
+      // Nose to tail with a stopped vehicle: that end is as shut as by a police car.
+      if (car.s > player.s) front = true;
+      else back = true;
     }
   }
   return facing > 0 ? { front, back, left, right } : { front: back, back: front, left: right, right: left };
 }
 
 export const boxedIn = (sides: Sides): boolean => sides.front && sides.back && sides.left && sides.right;
+
+/** Three of the four ways out are shut. */
+export const hemmedIn = (sides: Sides): boolean => [sides.front, sides.back, sides.left, sides.right].filter(Boolean).length === 3;

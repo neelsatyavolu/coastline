@@ -81,7 +81,8 @@ let assisted: PitOffer | null = null;
 export const setAssisted = (offer: PitOffer | null): void => { assisted = offer; };
 
 /** Which side was PITted, if this contact is a PIT. */
-export function pitContact(spec: CarSpec, car: CarState, target: PitTarget, hit: Overlap): 1 | -1 | null {
+/** `sideways`: the slowest move across the road that counts, m/s; a braced police driver needs a harder one. */
+export function pitContact(spec: CarSpec, car: CarState, target: PitTarget, hit: Overlap, sideways = SIDEWAYS): 1 | -1 | null {
   if (!goingTogether(car, target)) return null;
   if (target.id === assisted?.id) return assistedContact(spec, car, target, hit, assisted.side);
   const at = seen(target, hit.x - target.x, hit.z - target.z);
@@ -94,7 +95,7 @@ export function pitContact(spec: CarSpec, car: CarState, target: PitTarget, hit:
   const own = velocity(car);
   const road = roadHeading(-target.z);
   const across = own.x * Math.cos(road) + own.z * Math.sin(road);
-  return -side * across >= SIDEWAYS ? side : null;
+  return -side * across >= sideways ? side : null;
 }
 
 /**

@@ -19,8 +19,9 @@ export function assignPlaces(units: readonly Unit[], quarry: Player): readonly U
   const near = units.filter((u) => u.role === 'chase' && Math.abs(u.s - quarry.s) <= NEARBY);
   if (near.length === 0) return units;
   const way = wayOf(quarry);
-  // Places held by units still on their way are theirs.
-  const reserved = new Set(units.filter((u) => u.role === 'chase' && !near.includes(u)).map((u) => u.slot));
+  // Places held by units still on their way are theirs, except the four of the box: those go to whoever is here.
+  const away = units.filter((u) => u.role === 'chase' && !near.includes(u));
+  const reserved = new Set(away.map((u) => u.slot).filter((slot) => slot >= ESSENTIAL));
   const slots: number[] = [];
   for (let slot = 0; slots.length < near.length; slot++) if (!reserved.has(slot)) slots.push(slot);
   const places = new Map<number, number>();
@@ -34,6 +35,15 @@ export function assignPlaces(units: readonly Unit[], quarry: Player): readonly U
     const chosen = cheapest(costs);
     chosen.forEach((column, row) => places.set(free[column]!.id, wanted[row]!));
     free = free.filter((unit) => !places.has(unit.id));
+  }
+  // A unit on its way whose place of the box was handed out takes the first place nobody has.
+  const used = new Set([...places.values(), ...reserved]);
+  for (const unit of away) {
+    if (unit.slot >= ESSENTIAL || !used.has(unit.slot)) continue;
+    let slot = ESSENTIAL;
+    while (used.has(slot)) slot++;
+    used.add(slot);
+    places.set(unit.id, slot);
   }
   return units.map((u) => (places.has(u.id) && places.get(u.id) !== u.slot ? { ...u, slot: places.get(u.id)! } : u));
 }

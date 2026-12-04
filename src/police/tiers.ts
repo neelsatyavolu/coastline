@@ -37,7 +37,7 @@ export interface Fleet {
 
 const FLEETS: readonly Fleet[] = [
   { cars: 0, kinds: ['cruiser'], spawnEvery: 2.5 },
-  { cars: 3, kinds: ['cruiser'], spawnEvery: 2.5 },
+  { cars: 4, kinds: ['cruiser'], spawnEvery: 2.5 },
   { cars: 5, kinds: ['cruiser', 'suv'], spawnEvery: 2 },
   { cars: 6, kinds: ['emira'], spawnEvery: 1.5 },
   { cars: 8, kinds: ['765lt'], spawnEvery: 1.1 },
