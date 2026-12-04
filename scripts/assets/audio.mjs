@@ -136,6 +136,14 @@ const SOURCES = {
     sha256: '27c184976375a305558e96eebcc4c5adc742fb05fab3eaa070374be3afa342eb',
     notes: 'Road-going 296 GTB (same 120-degree V6 family) standing in for the 296 GT3',
   },
+  'wm_mc20_fi.opus': {
+    author: 'FiExhaust (YouTube)',
+    licence: 'CC-BY-3.0',
+    sourceUrl: `${WM}File:Maserati_MC20_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_VFvpl_PCvc8).opus`,
+    downloadUrl: `${WM_DL}f/fd/Maserati_MC20_with_Fi_Exhaust_-_engine_and_exhaust_sound_%28YouTube_VFvpl_PCvc8%29.opus`,
+    sha256: '5f3857b71a64c7ddb24024ae5709b7ba855bc8c2a558c2f9bf8bb502ff59feda',
+    notes: 'Maserati MC20 90-degree twin-turbo V6, standing in for the RB19 (no CC0/CC-BY recording of a hybrid F1 car was found)',
+  },
   'wm_jaguar_fpace_v6.opus': {
     author: 'FiExhaust (YouTube)',
     licence: 'CC-BY-3.0',
@@ -350,6 +358,9 @@ const ASSETS = [
   carLoop('f296_on_1', 'f296', 1030, 'on', 'wm_296_novitec_idle.opus', 26.0, 1.6),
   carLoop('f296_on_2', 'f296', 3290, 'on', 'wm_296_novitec_revs.opus', 13.5, 0.5),
   carLoop('f296_on_3', 'f296', 5830, 'on', 'wm_296_novitec_drive.opus', 16.8, 0.5),
+  // Stand-ins for the RB19: road-going V6s, which fire three times a rev like its 1.6 L
+  carLoop('rb19_on_1', 'rb19', 3670, 'on', 'wm_mc20_fi.opus', 17.9, 0.5),
+  carLoop('rb19_on_2', 'rb19', 6770, 'on', 'wm_296_novitec_drive.opus', 1.9, 0.4),
 
   // Shared engine FX
   mono('start_v8', 'wm_amg_gt.opus', 3.5, 2.5),

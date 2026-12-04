@@ -18,7 +18,8 @@ export type CarId =
   | 'valkyrie'
   | '918'
   | 'laferrari'
-  | 'huayra';
+  | 'huayra'
+  | 'rb19';
 
 export type ConditionsId = 'golden' | 'dusk' | 'night' | 'rain' | 'fog';
 

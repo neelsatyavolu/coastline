@@ -2,7 +2,7 @@
 export type CarId =
   | 'gt3' | 'vanquish' | 'emira' | 'taycan' | 'p1' | '765lt' | 'w1' | 'nevera' | 'one1' | 'jesko'
   | 'gt3rs' | 'f296' | 'supra' | 'czinger' | 'valkyrie'
-  | '918' | 'laferrari' | 'huayra';
+  | '918' | 'laferrari' | 'huayra' | 'rb19';
 
 /** SI units: kg, m, N, seconds; engine speeds in rpm. */
 export interface CarSpec {
@@ -108,6 +108,8 @@ export interface CarLook {
   /** Unmatched materials are `trim`. */
   readonly materials: ReadonlyArray<MaterialRule>;
   readonly dash: DashStyle;
+  /** No windscreen: rain draws no drops or wipers from the driver's seat. */
+  readonly openCockpit?: boolean;
   /** The dash display is built into the steering wheel and turns with it. */
   readonly screenOnWheel?: boolean;
   readonly mounts: Readonly<Record<'cockpit' | 'hood' | 'bumper' | 'wheel', Mounted>>;

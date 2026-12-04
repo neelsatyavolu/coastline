@@ -6,6 +6,7 @@
  * In tunnels (`./shelter`) lamps are lit in every condition and weather stops.
  */
 import * as THREE from 'three';
+import type { CarLook } from '../../car/catalog/types';
 import { mirrorTint } from '../../car/mirrorGlass';
 import type { Stage } from '../../game/scene';
 import { atmosphere } from '../atmosphere';
@@ -319,7 +320,7 @@ function frame(stage: Stage, state: State, renderer: THREE.WebGLRenderer, camera
   state.rain.update({
     camera, time: state.time, dt, velocity: state.velocity, speed: state.speed,
     contacts: (stage.car as { rearContacts?: readonly THREE.Vector3[] }).rearContacts ?? [],
-    cockpit: cockpit && player ? player.body : null, beam,
+    cockpit: cockpit && player && !(stage.car as { look?: CarLook }).look?.openCockpit ? player.body : null, beam,
     roofed: player ? underRoof(state.previous.z) : false,
   });
 }

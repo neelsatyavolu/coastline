@@ -64,7 +64,7 @@ function fakeModel(entry: CarEntry): CarModel {
 
 const RIGHT_HAND_DRIVE = new Set(['supra']);
 /** One seat behind the other, the driver's in the middle. */
-const CENTRE_SEAT = new Set(['czinger']);
+const CENTRE_SEAT = new Set(['czinger', 'rb19']);
 
 describe.each(CARS.map((entry) => [entry.spec.id, entry] as const))('the %s cameras', (_id, entry) => {
   const { mounts } = entry.look;

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "totalBytes": 2958419,
+  "totalBytes": 2979763,
   "entries": [
     {
       "id": "vanquish_on_1",
@@ -329,6 +329,48 @@
       "crossfadeSamples": 1920,
       "car": "f296",
       "rpm": 5830,
+      "load": "on"
+    },
+    {
+      "id": "rb19_on_1",
+      "path": "cars/rb19_on_1.m4a",
+      "sampleRate": 48000,
+      "channels": 1,
+      "bytes": 11244,
+      "decodedBytes": 59406,
+      "sha256": "19d9de41ad6151e2a51a2cf2e5825cf60fdd92e35b0d0f4651e15ed4e1541e6b",
+      "author": "FiExhaust (YouTube)",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Maserati_MC20_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_VFvpl_PCvc8).opus",
+      "licence": "CC-BY-3.0",
+      "licenceUrl": "https://creativecommons.org/licenses/by/3.0/",
+      "changes": "Trimmed, high-pass filtered (22 Hz), DC-removed, peak-normalised, correlation-aligned 40 ms loop crossfaded, re-encoded to 48 kHz AAC-LC",
+      "notes": "Maserati MC20 90-degree twin-turbo V6, standing in for the RB19 (no CC0/CC-BY recording of a hybrid F1 car was found)",
+      "loopStart": 2432,
+      "loopEnd": 27655,
+      "crossfadeSamples": 1920,
+      "car": "rb19",
+      "rpm": 3670,
+      "load": "on"
+    },
+    {
+      "id": "rb19_on_2",
+      "path": "cars/rb19_on_2.m4a",
+      "sampleRate": 48000,
+      "channels": 1,
+      "bytes": 10100,
+      "decodedBytes": 56626,
+      "sha256": "f58fa5ddab0dced5e2beec74cd8b394de6b4baa40b7d436c4c662b1d8924bf58",
+      "author": "Culture Of Car Knowledge (YouTube)",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Ferrari_296_GTB_with_Novitec_exhaust_-_engine_and_exhaust_sound_(YouTube_E68xSpza1Xg).opus",
+      "licence": "CC-BY-3.0",
+      "licenceUrl": "https://creativecommons.org/licenses/by/3.0/",
+      "changes": "Trimmed, high-pass filtered (22 Hz), DC-removed, peak-normalised, correlation-aligned 40 ms loop crossfaded, re-encoded to 48 kHz AAC-LC",
+      "notes": "Road-going 296 GTB (same 120-degree V6 family) standing in for the 296 GT3",
+      "loopStart": 2432,
+      "loopEnd": 26265,
+      "crossfadeSamples": 1920,
+      "car": "rb19",
+      "rpm": 6770,
       "load": "on"
     },
     {

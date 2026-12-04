@@ -484,6 +484,25 @@ export const ENGINE_RECIPES: Readonly<Record<CarId, EngineRecipe>> = {
     shiftCutMs: 95, shiftBark: 0.90, shiftClack: 0.72, overrunRate: 9, overrunGain: 0.64, overrunToneHz: 165,
     masterGain: 0.205, offLoadMakeup: 1.75, idleMakeup: -0.75,
   },
+
+  // 19. Red Bull RB19: 1.6 L turbo V6 hybrid F1 (12,000 rpm) — thin hard bark rising to a rasping scream, MGU whine, big turbo hiss, near-seamless shifts
+  rb19: {
+    ...catalogFields('rb19'),
+    powertrain: 'hybrid', cylinders: 6, crank: 'v6-120', bankPattern: V6_BANKS, cylGains: V6_120_GAINS,
+    pipeHz: [196, 207], pipeFeedback: 0.42, pipeLpHz: 4300, bankSpread: 0.08,
+    pulseGain: 1.30, pulseDecayMs: 1.20, exhaustGrit: 0.80, harmonicMix: 0.32, idleLope: 0.035, revSlew: 2.4,
+    harmonics: [0.0, 0.02, 0.58, 0.62, 0.38, 0.24],
+    satDriveOn: 3.10, satDriveOff: 0.70, satAsym: 0.20,
+    formants: [f(215, 1.8, 3.2), f(760, 2.2, 5.8), f(1650, 2.6, 6.6), f(3500, 2.3, 4.6)],
+    intakeBaseHz: 360, intakeSlopePerRpm: 0.18, intakeQ: 2.0, intakeGain: 0.30,
+    headerFireMult: 2.0, headerQ: 2.4, headerGain: 0.40,
+    wotLpHz: 6000, offLpHz: 420, gasNoiseGain: 0.26, overrunHollowGain: 0.42,
+    turbo: { minHz: 3800, maxHz: 10500, gain: 0.062, spoolUpSec: 0.08, spoolDownSec: 0.30, rushGain: 0.30, bovKind: 'wastegate', bovGain: 0.45 },
+    hybridMotor: { minHz: 420, maxHz: 2600, gain: 0.075, lowRpmBias: 0.30 },
+    gearWhine: { hzPerMps: 41, gain: 0.050, h2Gain: 0.014 },
+    shiftCutMs: 16, shiftBark: 1.15, shiftClack: 0.80, overrunRate: 17, overrunGain: 0.85, overrunToneHz: 360,
+    masterGain: 0.190, offLoadMakeup: 1.80, idleMakeup: -0.25,
+  },
 };
 
 export function getEngineRecipe(id: CarId): EngineRecipe {

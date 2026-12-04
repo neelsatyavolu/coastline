@@ -60,7 +60,7 @@ export function createWear(car: CarModel, entry: CarEntry): Wear {
     update({ damage, car: state, originS, dt, cockpit, renderHeight }) {
       bodywork.update(damage);
       smoke.update(smokeFrom(damage), { car: state, originS, dt, cockpit, renderHeight });
-      crack.update(cockpit ? crackLevel(damage) : 0);
+      crack.update(cockpit && !entry.look.openCockpit ? crackLevel(damage) : 0);
     },
     dispose() {
       smoke.group.removeFromParent();

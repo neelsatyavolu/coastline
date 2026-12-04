@@ -50,6 +50,7 @@ const CAR_CYLINDERS: Partial<Record<CarId, number>> = {
   laferrari: 12,
   gt3rs: 6,
   f296: 6,
+  rb19: 6,
 };
 
 interface DecodedPcm {
