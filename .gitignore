@@ -8,3 +8,4 @@ coverage/
 .impeccable/
 .worktrees/
 __pycache__/
+.playwright-mcp/

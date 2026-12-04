@@ -335,3 +335,10 @@ and re-encoded to 48 kHz AAC-LC (`scripts/assets/audio.mjs`).
 - [three.js](https://threejs.org), MIT
 - [Barlow Semi Condensed](https://github.com/jpt/barlow) by Jeremy Tribby, SIL Open Font Licence 1.1,
   packaged by [Fontsource](https://fontsource.org)
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). The MIT licence does not cover the
+third-party models, music, recordings and fonts in `public/assets`: each keeps
+the licence listed under [Credits and licences](#credits-and-licences), and some
+of those forbid commercial use.
