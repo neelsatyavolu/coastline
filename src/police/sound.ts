@@ -45,7 +45,7 @@ export function sirenFor(unit: Unit, quarry: Player): Siren {
   const vz = -Math.cos(heading) * unit.v;
   const gap = Math.abs(quarry.s - unit.s);
   const closing = (quarry.s - unit.s) * (unit.v * Math.cos(unit.yaw) - quarry.vs) > 0;
-  const mode: SirenMode = unit.role !== 'chase' ? 'off' : gap < 70 && closing ? 'yelp' : 'wail';
+  const mode: SirenMode = unit.role !== 'chase' && unit.role !== 'ram' ? 'off' : gap < 70 && closing ? 'yelp' : 'wail';
   return { id: unit.id, x: lateralX(unit.s, unit.u), y: roadY(unit.s) + 1.4, z: -unit.s, vx, vz, mode };
 }
 

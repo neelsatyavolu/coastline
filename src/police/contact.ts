@@ -1,5 +1,5 @@
 /** Rigid-body contact between the player's car and a police unit, as for traffic. */
-import { clamp } from '../core/math';
+import { clamp, wrapAngle } from '../core/math';
 import type { CarState } from '../car/physics';
 import type { CarSpec } from '../car/catalog/types';
 import { SPUN, pitContact, pitOutcome, type PitTarget } from '../car/pit';
@@ -17,6 +17,8 @@ const PARKED_MASS = 2.2;
  */
 const BRACED_MASS = 1.3;
 const BRACED_PER_LEVEL = 0.2;
+/** A rammer drives through the hit instead of giving way: it counts this much heavier. */
+const RAMMING = 1.6;
 /** The car in front of the player is on its brakes, so a push from behind moves it this many times less. */
 const ANCHORED = 3;
 /** The move across the road it takes to PIT a chasing car, m/s, and how much more per level. */
@@ -54,6 +56,42 @@ export function pit(own: CarSpec, player: CarState, unit: Unit): Bump | null {
   };
 }
 
+/** Headings further apart than this are not one car PITting another, radians. */
+const PIT_HEADING = 0.6;
+/** Slowest the police car's nose may be moving into the player's side for a PIT, m/s. */
+const PIT_INTO = 0.8;
+
+/**
+ * A police PIT, as on a real road: the unit's front corner, its car mostly
+ * behind the player's and off to one side, steered into the player's rear
+ * quarter while both go the same way. A hit from beside or ahead is a shunt.
+ */
+export function pitsPlayer(own: CarSpec, player: CarState, unit: Unit): boolean {
+  const body = playerBox(own, player);
+  const box = unitBox(unit);
+  const hit = overlap(body, box);
+  if (!hit) return false;
+  const heading = worldHeading(unit);
+  if (Math.abs(wrapAngle(heading - player.heading)) > PIT_HEADING || unit.v < 0) return false;
+  const sin = Math.sin(player.heading);
+  const cos = Math.cos(player.heading);
+  // Points in the player's frame: along its nose, across to its right.
+  const frame = (x: number, z: number) => ({ along: (x - body.x) * sin - (z - body.z) * cos, across: (x - body.x) * cos + (z - body.z) * sin });
+  const touch = frame(hit.x, hit.z);
+  const middle = frame(box.x, box.z);
+  const half = UNIT_SIZE[unit.kind].halfLength;
+  const nose = frame(box.x + Math.sin(heading) * half, box.z - Math.cos(heading) * half);
+  // On the player's back half, from a car whose middle is well behind the player's and whose nose is not far past it.
+  if (touch.along > 0) return false;
+  if (middle.along > -body.halfLength * 0.35 || nose.along > body.halfLength * 0.4) return false;
+  if (Math.abs(middle.across) < body.halfWidth * 0.5) return false;
+  // Its nose moving in towards the player, faster than the player moves away.
+  const side = Math.sign(middle.across);
+  const theirs = { x: Math.sin(heading) * unit.v, z: -Math.cos(heading) * unit.v };
+  const into = -side * ((theirs.x * cos + theirs.z * sin) - (player.vr));
+  return into >= PIT_INTO;
+}
+
 /** `steady`: the player is spinning from a police PIT, and the units round it are ready for the knock. */
 export function bump(own: CarSpec, player: CarState, unit: Unit, steady = false): Bump | null {
   const box = unitBox(unit);
@@ -62,7 +100,8 @@ export function bump(own: CarSpec, player: CarState, unit: Unit, steady = false)
   const size = UNIT_SIZE[unit.kind];
   const chasing = unit.role === 'chase' && unit.stun === 0;
   const braced = BRACED_MASS + unit.level * BRACED_PER_LEVEL;
-  const mass = size.mass * (unit.role === 'parked' ? PARKED_MASS : chasing ? braced * (unit.slot === 1 ? ANCHORED : 1) : 1);
+  const ramming = unit.role === 'ram' && unit.stun === 0;
+  const mass = size.mass * (unit.role === 'parked' ? PARKED_MASS : ramming ? RAMMING : chasing ? braced * (unit.slot === 1 ? ANCHORED : 1) : 1);
   const heading = worldHeading(unit);
   const hs = Math.sin(heading);
   const hc = Math.cos(heading);

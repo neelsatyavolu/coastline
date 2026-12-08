@@ -12,13 +12,16 @@ import type { Player, Vehicle } from '../traffic/sim/state';
 import { landLimit } from '../car/barriers';
 import { barrierSea, openLanes, laneCentre } from '../world/lanes';
 import { lateralX } from '../world/road';
-import { bump, pit } from './contact';
+import { bump, pit, pitsPlayer } from './contact';
 import { chaseStep, createUnit, type Unit } from './driver';
 import { assignPlaces } from './places';
+import { RAM_MIN_SPEED, ramSpot, ramStep, spent } from './ram';
 import type { Pursuit } from './pursuit';
-import { KIND_TIER, fleetFor, kindFor, type UnitKind } from './tiers';
+import { KIND_TIER, fleetFor, kindFor, performanceOf, rammersFor, type Performance, type UnitKind } from './tiers';
 
 export const SPAWN_MIN = 150;
+/** A rammer done with its run is taken off the road this far from the player, once out of sight, metres. */
+const RAM_GONE = 130;
 /** Units this far away have lost the player for good and are taken off the road. */
 const DROP = 900;
 /** Roadblock cars are kept this far off, metres (the response gives up on a roadblock at 2,500 m). */
@@ -142,6 +145,7 @@ export function createSquad(events: EventBus): Squad {
   let nextId = 1_000_000;
   let clock = 0;
   let wait = 0;
+  let ramWait = 0;
   let reinforce = 0;
   let share = 0;
   const contacts = createContactLog(HARD_HIT.police);
@@ -150,6 +154,23 @@ export function createSquad(events: EventBus): Squad {
   let spin: Spin | null = null;
   /** Until when the units shrug off knocks from a player they have just PITted. */
   let steadyUntil = -Infinity;
+  /** The player's car, as the units drive it: none of them is quicker. */
+  let can: Performance | null = null;
+
+  /** While the player keeps going, a car sets off up the road to meet them head-on. */
+  const sendRammer = (
+    pursuit: Pursuit, quarry: Player, hidden: Hidden, around: readonly Vehicle[], random: Random,
+    ready: (kind: UnitKind) => boolean,
+  ): void => {
+    if (pursuit.state !== 'chased' || ramWait > 0 || Math.abs(quarry.vs) < RAM_MIN_SPEED) return;
+    const { count, every } = rammersFor(pursuit.level, pursuit.seconds);
+    if (units.filter((u) => u.role === 'ram' && !spent(u, quarry)).length >= count) return;
+    const spot = ramSpot(quarry, random, hidden, around, units);
+    if (!spot) return;
+    const kind = kindFor(Math.floor(random() * 6), pursuit.level, ready);
+    units = [...units, createUnit(nextId++, kind, spot.s, spot.u, spot.yaw, 25, 0, pursuit.level, 'ram')];
+    ramWait = every;
+  };
 
   return {
     get units() { return units; },
@@ -163,8 +184,11 @@ export function createSquad(events: EventBus): Squad {
     step(car, dt, spec, around) {
       clock += dt;
       const quarry = playerOn(car, spec);
+      if (can === null || can.topSpeed !== spec.topSpeed) can = performanceOf(spec);
       const before = units;
-      let moved = before.map((unit) => chaseStep(unit, quarry, around, dt, before));
+      const own = can;
+      let moved = before.map((unit) => (unit.role === 'ram' && unit.stun === 0
+        ? ramStep(unit, quarry, around, dt, own, before) : chaseStep(unit, quarry, around, dt, before, [], own)));
       let pushed = car;
       let impact = 0;
       let touched = false;
@@ -177,6 +201,16 @@ export function createSquad(events: EventBus): Squad {
         const unit = moved[i]!;
         if (Math.abs(unit.s + pushed.z) > 9) continue;
         if (clock - (pitted.get(unit.id) ?? -Infinity) < PIT_CLEAR) continue;
+        if (unit.role === 'ram') {
+          // A head-on hit: the police meant it, so it is no crime of the player's and raises nothing.
+          const rammed = bump(spec, pushed, unit);
+          if (!rammed) continue;
+          touched = true;
+          pushed = rammed.car;
+          moved = moved.map((u, j) => (j === i ? rammed.unit : u));
+          if (contacts.touch(unit.id, rammed.closing, clock)) impact = Math.max(impact, rammed.closing);
+          continue;
+        }
         // The car in front of a closing box: with a car beside the player, a touch on its quarter is a shunt, not a PIT.
         const spun = unit.slot === 1 && besideHeld(moved, unit.id, quarry) ? null : pit(spec, pushed, unit);
         if (spun) {
@@ -190,10 +224,12 @@ export function createSquad(events: EventBus): Squad {
           impact = Math.max(impact, PIT_KNOCK);
           continue;
         }
+        // Only a front corner steered into the rear quarter is a PIT; a knock from beside or ahead is a shunt.
+        const pitting = unit.nudge > 0 && !spin && pitsPlayer(spec, pushed, unit);
         const contact = bump(spec, pushed, unit, spin !== null || clock < steadyUntil);
         if (!contact) continue;
         touched = true;
-        const swing = unit.nudge > 0 && contact.closing > PIT_CLOSING && !spin ? PIT_SWING[unit.level] ?? 0 : 0;
+        const swing = pitting && contact.closing > PIT_CLOSING ? PIT_SWING[unit.level] ?? 0 : 0;
         // A PIT that lands spins the player round the way the knock turned it; the unit then backs off for its rest.
         if (swing > 0) {
           const turn = Math.sign(contact.car.yawRate - pushed.yawRate) || 1;
@@ -214,11 +250,13 @@ export function createSquad(events: EventBus): Squad {
     manage(pursuit, quarry, hidden, around, random, dt, ready = () => true) {
       reinforce = Math.max(0, reinforce - dt);
       wait = Math.max(0, wait - dt);
+      ramWait = Math.max(0, ramWait - dt);
       // A roadblock is set up 800 m ahead or more (at the next good site), so its cars wait further out.
       const far = (u: Unit): boolean => Math.abs(u.s - quarry.s) > (u.role === 'parked' ? PARKED_DROP : DROP);
       const lost = (u: Unit): boolean => u.role === 'chase' && (u.s - quarry.s) * Math.sign(quarry.vs || 1) < -LOST_BEHIND && hidden(u.s, u.u);
       units = units.filter((u) => !far(u) && !lost(u) && !(u.role === 'leave' && Math.abs(u.s - quarry.s) > 220 && hidden(u.s, u.u))
-        && !(u.role === 'parked' && (u.s - quarry.s) * Math.sign(quarry.vs || 1) < -320 && hidden(u.s, u.u)));
+        && !(u.role === 'parked' && (u.s - quarry.s) * Math.sign(quarry.vs || 1) < -320 && hidden(u.s, u.u))
+        && !(u.role === 'ram' && spent(u, quarry) && Math.abs(u.s - quarry.s) > RAM_GONE && hidden(u.s, u.u)));
       // A rising level reaches units already out.
       units = units.map((u) => (u.role === 'chase' && u.level !== pursuit.level ? { ...u, level: pursuit.level } : u));
       // A car of an older tier makes way for the new one once nobody can see it go.
@@ -235,6 +273,7 @@ export function createSquad(events: EventBus): Squad {
         share = SHARE_EVERY;
         units = assignPlaces(units, quarry);
       }
+      sendRammer(pursuit, quarry, hidden, around, random, ready);
       const chasing = units.filter((u) => u.role === 'chase');
       const fleet = fleetFor(pursuit.level);
       const wanted = pursuit.state === 'busted' ? 0 : fleet.cars;
@@ -247,7 +286,7 @@ export function createSquad(events: EventBus): Squad {
       while (taken.has(slot)) slot++;
       // From ahead it goes slower than the player so they come up on it; from behind it comes in fast.
       const speed = spot.oncoming ? 26 : spot.ahead ? Math.abs(quarry.vs) * AHEAD_SHARE
-        : Math.max(28, Math.abs(quarry.vs) * (1 + JOIN_EXTRA * pursuit.level));
+        : Math.min(can?.topSpeed ?? Infinity, Math.max(28, Math.abs(quarry.vs) * (1 + JOIN_EXTRA * pursuit.level)));
       const kind = kindFor(slot, pursuit.level, ready);
       units = [...units, createUnit(nextId++, kind, spot.s, spot.u, spot.yaw, speed, slot, pursuit.level)];
       wait = fleet.spawnEvery;
@@ -257,10 +296,11 @@ export function createSquad(events: EventBus): Squad {
       wait = Math.min(wait, 0.5);
     },
     standDown() {
-      units = units.map((u) => (u.role === 'chase' ? { ...u, role: 'leave' as const } : u));
+      units = units.map((u) => (u.role === 'chase' || u.role === 'ram' ? { ...u, role: 'leave' as const } : u));
     },
     clear() {
       units = [];
+      ramWait = 0;
       spin = null;
       steadyUntil = -Infinity;
       contacts.clear();

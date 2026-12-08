@@ -13,14 +13,14 @@ import { overlap, type Box } from '../traffic/sim/collision';
 import { perMetre, type Player, type Vehicle } from '../traffic/sim/state';
 import { boxObstacle, chooseLane, followLimit, vehicleObstacles, type Looker, type Obstacle } from './gaps';
 import { ENCLOSE_RANGE, ENCLOSE_SPEED, encloseStep } from './enclose';
-import { UNIT_PERFORMANCE, type UnitKind } from './tiers';
+import { UNIT_PERFORMANCE, type Performance, type UnitKind } from './tiers';
 import { cornerSpeed } from '../world/bendSpeed';
 import { barrierSea } from '../world/lanes';
 import { lateralX, roadHeading } from '../world/road';
 
 export type { UnitKind } from './tiers';
-/** `chase` drives at the player, `parked` is part of a roadblock, `leave` has given up. */
-export type Role = 'chase' | 'parked' | 'leave';
+/** `chase` drives at the player, `ram` comes at them head-on (ram.ts), `parked` is part of a roadblock, `leave` has given up. */
+export type Role = 'chase' | 'ram' | 'parked' | 'leave';
 
 export interface Unit {
   readonly id: number;
@@ -88,14 +88,8 @@ const FAR = 80;
 const UNSEEN = 140;
 /** The bend check allows for this much less than full braking: short of a panic stop. */
 const BEND_SPARE = 2;
-/**
- * `cornerSpeed` allows 9.5 m/s² round a bend; a pursuit driver takes 3 more than
- * the car's steering grip, so the speed scales by the square root of the ratio.
- */
-const BEND_GRIP = 9.5;
-const BEND_EXTRA = 2;
-/** Higher levels send bolder drivers: this much more grip per level. */
-const BEND_PER_LEVEL = 0.4;
+/** Least share of its pull from rest a car keeps near its top speed, where drag takes the rest. */
+const PULL_AT_TOP = 0.08;
 const PLAYER_HALF_LENGTH = 2.32;
 const PLAYER_HALF_WIDTH = 1.02;
 /** Places round the player: metres ahead along its way, and which side (0 in line, 1 the roomier). */
@@ -149,6 +143,8 @@ const STAGE_GAP = 0.9;
 const PIT_DEPTH = 2.6;
 /** How near its spot beside the rear quarter counts as lined up, metres along and across. */
 const STAGED_ALONG = 3.5;
+/** A car still this far ahead of its spot is not lined up: it comes up to the quarter from behind, metres. */
+const STAGED_AHEAD = 0.5;
 const STAGED_ACROSS = 1.5;
 /** Seconds over which it turns in: a sharp move, not a lean. */
 const TURN_IN = 0.4;
@@ -161,10 +157,12 @@ const NUDGE_READY = 0.6;
 /** Each level above 2 sets up this much quicker, seconds, down to NUDGE_READY_MIN. */
 const READY_PER_LEVEL = 0.1;
 const NUDGE_READY_MIN = 0.3;
-/** Fastest a PIT car closes sideways, m/s: a firm hit, short of a crash. */
-const NUDGE_RATE = 3;
-/** Each level above 2 steers in this much harder, m/s. */
-const RATE_PER_LEVEL = 0.6;
+/** How far a PIT car turns its nose in towards the player, radians, and how much more per level. */
+const TURN_ANGLE = 0.12;
+const ANGLE_PER_LEVEL = 0.025;
+/** Its nose this far past the player's middle, or the quarter this far ahead of it, and the PIT is off, metres. */
+const OVERRUN = -0.2;
+const FALLEN_BACK = 3;
 /** The places that try a PIT, and which side of the player each goes for (1 the roomier): the cars beside it drop back to its rear quarter and turn in. */
 const NUDGERS: ReadonlyMap<number, 1 | -1> = new Map([[0, 1], [2, 1], [3, -1], [4, -1], [8, 1], [9, -1]]);
 
@@ -223,7 +221,7 @@ function tumble(unit: Unit, dt: number): Unit {
   return move({ ...unit, v, side: unit.side * Math.exp(-3 * dt), spin: unit.spin * Math.exp(-2.2 * dt), stun: Math.max(0, unit.stun - dt) }, unit.spin, dt);
 }
 
-function move(unit: Unit, yawRate: number, dt: number): Unit {
+export function move(unit: Unit, yawRate: number, dt: number): Unit {
   const yaw = wrapAngle(unit.yaw + yawRate * dt);
   const cos = Math.cos(yaw);
   const sin = Math.sin(yaw);
@@ -267,12 +265,11 @@ function roomySide(quarry: Player): 1 | -1 {
  */
 export function chaseStep(
   unit: Unit, quarry: Player, around: readonly Vehicle[], dt: number,
-  others: readonly Unit[] = [], blocks: readonly Box[] = [],
+  others: readonly Unit[] = [], blocks: readonly Box[] = [], can: Performance = UNIT_PERFORMANCE[unit.kind],
 ): Unit {
   if (unit.role === 'parked') return unit.stun > 0 || unit.v !== 0 || unit.side !== 0 ? tumble({ ...unit, stun: Math.max(unit.stun, dt) }, dt) : unit;
   if (unit.stun > 0) return tumble(unit, dt);
   const size = UNIT_SIZE[unit.kind];
-  const can = UNIT_PERFORMANCE[unit.kind];
   const qSpeed = Math.abs(quarry.vs);
   const { way, along, far, side, boxed } = plan(unit, quarry);
   // Well behind, out of the player's mirrors, nobody sees it thread the traffic: it drives as if the road were clear.
@@ -304,10 +301,13 @@ export function chaseStep(
   // Its nose a little past the player's tail, one gap out to the side.
   const quarterAlong = (quarry.s - unit.s) * way - (PLAYER_HALF_LENGTH + size.halfLength - PIT_OVERLAP);
   const quarterU = quarry.u + (pitSide ?? 1) * (PLAYER_HALF_WIDTH + size.halfWidth + STAGE_GAP);
-  const staged = staging && Math.abs(quarterAlong) < STAGED_ALONG && Math.abs(unit.u - quarterU) < STAGED_ACROSS;
+  const staged = staging && quarterAlong < STAGED_ALONG && quarterAlong > -STAGED_AHEAD && Math.abs(unit.u - quarterU) < STAGED_ACROSS;
   const settled = staged ? unit.settled + dt : 0;
   const ready = Math.max(NUDGE_READY_MIN, NUDGE_READY - Math.max(0, unit.level - 2) * READY_PER_LEVEL);
   if (nudge === 0 && settled > ready) nudge = NUDGE_TIME;
+  // Run up past the player's middle, or left behind by it, the PIT is off: a car does not hit sideways from level.
+  const noseAhead = (unit.s - quarry.s) * way + size.halfLength;
+  if (nudge > 0 && (noseAhead > OVERRUN || quarterAlong > FALLEN_BACK)) nudge = -(NUDGE_REST - Math.max(0, unit.level - 2) * KEENER);
   const nudging = nudge > 0 && canNudge;
 
   // Where across the road it wants to be.
@@ -362,6 +362,9 @@ export function chaseStep(
   const closing = Math.sqrt(2 * (CLOSE_DECEL + unit.level * CLOSE_PER_LEVEL) * gap);
   const chase = Math.min(can.topSpeed, Math.max(qSpeed * share, qSpeed + closing, gap > FAR ? RESPONSE_SPEED : qSpeed + 6));
   let speed = far ? (facing !== way || !behind(unit, quarry) ? 28 : chase) : clamp(qSpeed + closeIn(alongTarget), 0, chase);
+  // Turning in, it keeps its foot down so its nose stays on the quarter.
+  // Its speed along the road falls as it angles in, so it drives that much faster to stay on the quarter.
+  if (nudging) speed = clamp((qSpeed + closeIn(alongTarget)) / Math.cos(TURN_ANGLE + unit.level * ANGLE_PER_LEVEL), 0, can.topSpeed);
   // In place ahead: brake the player down, harder at higher levels.
   const inLine = Math.abs(unit.u - wanted) < 1.2;
   // The rolling box: in front of the player and with a side held, it brakes steadily whatever the player
@@ -376,20 +379,23 @@ export function chaseStep(
   }
   if (unit.role === 'leave') speed = 24;
   if (turning) speed = 6;
-  const bend = cornerSpeed(unit.s, facing, can.brake - BEND_SPARE) * Math.sqrt((can.grip + BEND_EXTRA + unit.level * BEND_PER_LEVEL) / BEND_GRIP);
+  const bend = cornerSpeed(unit.s, facing, can.brake - BEND_SPARE, can.grip);
   // Held up behind something, it still creeps on while it steers out to a clear strip: a car cannot turn standing still.
   const creep = Math.abs(lane - unit.u) > 0.8 && choice.yield === Infinity ? Math.min(speed, CREEP) : 0;
   speed = Math.max(creep, Math.min(speed, bend, followLimit(me, facing, everyone), choice.yield));
-  const accel = speed > unit.v ? can.accel : can.brake;
+  // Like the player's car, it pulls hardest from low speed and less and less towards its top speed.
+  const accel = speed > unit.v ? can.accel * Math.max(PULL_AT_TOP, 1 - (unit.v / can.topSpeed) ** 2) : can.brake;
   const v = unit.v + clamp(speed - unit.v, -accel * dt, accel * dt);
 
   // Steering: aim the heading at a sideways speed that brings it into its strip.
-  const lateralLimit = nudging ? NUDGE_RATE + Math.max(0, unit.level - 2) * RATE_PER_LEVEL : Math.min(7, 0.28 * Math.abs(v) + 1);
+  const lateralLimit = Math.min(7, 0.28 * Math.abs(v) + 1);
   // In front of or beside the player it keeps to its line firmly: a quick swerve should not open a way out.
   const holding = besideSlot || (formed && unit.slot === 1);
   const vu = clamp((lane - unit.u) * (nudging ? 2.4 : holding ? HOLD_GAIN : 1.4), -lateralLimit, lateralLimit);
   const forward = Math.max(Math.abs(v), 4);
-  const aim = way > 0 ? Math.atan2(vu, forward) : Math.PI - Math.atan2(vu, forward);
+  // A PIT is a steer: the nose turned in at a set angle, straight at the quarter, as far as the tyres allow.
+  const lean = nudging ? -(pitSide ?? 1) * (TURN_ANGLE + unit.level * ANGLE_PER_LEVEL) : Math.atan2(vu, forward);
+  const aim = way > 0 ? lean : Math.PI - lean;
   const error = wrapAngle((turning ? (way > 0 ? 0 : Math.PI) : aim) - unit.yaw);
   const maxRate = Math.min(2.2, can.grip / Math.max(Math.abs(v), 1)) * (Math.abs(v) < 0.5 ? 0.2 : 1);
   const yawRate = clamp(error * 4, -maxRate, maxRate);
@@ -436,7 +442,7 @@ function playerObstacle(quarry: Player): Obstacle {
 }
 
 /** Never inside a vehicle: backs out of any overlap and matches its speed. */
-function clearOf(unit: Unit, list: readonly Obstacle[]): Unit {
+export function clearOf(unit: Unit, list: readonly Obstacle[]): Unit {
   let out = unit;
   for (const o of list) {
     if (Math.abs(o.s - out.s) > 12) continue;

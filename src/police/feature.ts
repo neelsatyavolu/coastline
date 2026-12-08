@@ -190,7 +190,7 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
     let best: Unit | null = null;
     let near = Infinity;
     for (const unit of squad.units) {
-      if (unit.role !== 'chase') continue;
+      if (unit.role !== 'chase' && unit.role !== 'ram') continue;
       const d = Math.abs(unit.s - quarry.s);
       if (d < near) {
         near = d;

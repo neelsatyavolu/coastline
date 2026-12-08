@@ -26,6 +26,12 @@ const TOP = 16;
 const BACKING = 9;
 const EASE_IN = 6;
 const SIDEWAYS = 3.4;
+/** Slowest it rolls while it still has to move across: a car cannot shift sideways standing still, m/s. */
+const ROLL = 3;
+/** Metres along it needs per metre across to steer in; with fewer it rolls on past, steering, and comes back. */
+const ROOM_NEEDED = 1.6;
+/** How fast it can turn per metre/second of speed: about full lock on a car's wheelbase, rad/s. */
+const TURN_PER_SPEED = 0.3;
 
 /** Where to head next for `place`, from `at`, both relative to the player. */
 export function wayPoint(at: Offset, place: Offset, room: (across: number) => boolean): Offset {
@@ -54,19 +60,29 @@ export function encloseStep(
   };
   const next = wayPoint(at, place, room);
   const gap = next.along - at.along;
-  const wanted = Math.sign(gap) * Math.min(Math.sqrt(2 * EASE_IN * Math.abs(gap)), gap * way * Math.cos(unit.yaw) < 0 ? BACKING : TOP);
+  const sideGap = next.across - at.across;
+  let wanted = Math.sign(gap) * Math.min(Math.sqrt(2 * EASE_IN * Math.abs(gap)), gap * way * Math.cos(unit.yaw) < 0 ? BACKING : TOP);
   const facing = Math.cos(unit.yaw) >= 0 ? 1 : -1;
+  // Still to move across, it keeps rolling so the steering can carry it over. Too close along to make the
+  // angle, it carries on the way it is rolling, steering across, and then backs or drives into its place.
+  const toward = Math.sign(gap) || 1;
+  const rolling = Math.sign(Math.round(unit.v * Math.cos(unit.yaw) * way * 10)) || toward;
+  const short = Math.abs(sideGap) > 0.4 && Math.abs(gap) < Math.abs(sideGap) * ROOM_NEEDED;
+  if (short) wanted = rolling * ROLL;
+  else if (Math.abs(sideGap) > 0.3 && Math.abs(wanted) < ROLL) wanted = toward * ROLL;
   const speed = wanted * way * facing;
   const change = (Math.abs(speed) > Math.abs(unit.v) ? can.accel : can.brake) * dt;
   const v = unit.v + clamp(speed - unit.v, -change, change);
-  const across = clamp((next.across - at.across) * 1.4, -SIDEWAYS, SIDEWAYS);
+  const across = clamp(sideGap * 1.4, -SIDEWAYS, SIDEWAYS);
   const home = facing > 0 ? 0 : Math.PI;
-  const lean = Math.atan2(across, Math.max(Math.abs(v), 6)) * facing;
-  const yaw = wrapAngle(unit.yaw + clamp(wrapAngle(home + lean - unit.yaw), -1.5 * dt, 1.5 * dt));
+  // Steer for that sideways speed; reversing, the wheel goes the other way.
+  const lean = Math.atan2(across, Math.max(Math.abs(v), 2)) * facing * (v < 0 ? -1 : 1);
+  const turn = Math.min(1.5, Math.abs(v) * TURN_PER_SPEED) * dt;
+  const yaw = wrapAngle(unit.yaw + clamp(wrapAngle(home + clamp(lean, -0.6, 0.6) - unit.yaw), -turn, turn));
   return {
     ...unit, v, yaw, side: 0, spin: 0, nudge: Math.min(unit.nudge, 0), settled: 0,
     s: unit.s + v * Math.cos(yaw) * dt * perMetre(unit.s),
-    u: unit.u + across * dt,
+    u: unit.u + v * Math.sin(yaw) * dt,
     steer: clamp(lean * 1.5, -0.6, 0.6),
     wheel: unit.wheel + v * dt,
   };

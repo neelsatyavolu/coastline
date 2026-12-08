@@ -4,7 +4,7 @@ import { spawn } from '../src/car/physics';
 import { createEventBus } from '../src/game/events';
 import { chaseStep, createUnit, unitBox, type Unit } from '../src/police/driver';
 import { createSquad, spawnSpot } from '../src/police/units';
-import { UNIT_PERFORMANCE } from '../src/police/tiers';
+import { UNIT_PERFORMANCE, performanceOf } from '../src/police/tiers';
 import { overlap, vehicleBox } from '../src/traffic/sim/collision';
 import { createRandom, createVehicle } from '../src/traffic/sim/spawn';
 import type { Player, Vehicle } from '../src/traffic/sim/state';
@@ -49,22 +49,36 @@ describe('chaseStep', () => {
     expect(best).toBeLessThan(20);
   });
 
-  it('at level 5 runs down a player doing 120 mph from 300 m back inside 18 s', () => {
+  it('in a car like the player\'s, at level 5 gains on a player doing 120 mph only as its car allows', () => {
     const s0 = clearStretch(2400);
     const speed = 54;
+    const can = performanceOf(GT3.spec);
     let unit = createUnit(1, 'jesko', s0, 1.9, 0, speed * 1.25, 0, 5);
-    let when = Infinity;
+    let fastest = 0;
     let at = s0 + 300;
-    for (let i = 0; i < 20 / DT && when === Infinity; i++) {
-      const t = i * DT;
-      // The player slows for bends as a 1.6 g car would.
-      const vs = Math.min(speed, cornerSpeed(at, 1, 10) * Math.sqrt(15.7 / 9.5));
+    for (let i = 0; i < 30 / DT; i++) {
+      // The player slows for bends as its own car must; the unit can only gain on the straights.
+      const vs = Math.min(speed, cornerSpeed(at, 1, can.brake - 2, can.grip));
       at += vs * DT;
       const quarry = player(at, 1.9, vs);
-      unit = chaseStep(unit, quarry, [], DT);
-      if (Math.abs(quarry.s - unit.s) < 20) when = t;
+      unit = chaseStep(unit, quarry, [], DT, [], [], can);
+      fastest = Math.max(fastest, unit.v);
     }
-    expect(when).toBeLessThan(18);
+    expect(at - unit.s).toBeLessThan(200);
+    expect(fastest).toBeLessThanOrEqual(can.topSpeed);
+  });
+
+  it('never outruns a player flat out in the same car', () => {
+    const s0 = clearStretch(2400);
+    const can = performanceOf(GT3.spec);
+    let unit = createUnit(1, 'jesko', s0, 1.9, 0, can.topSpeed, 0, 5);
+    let at = s0 + 100;
+    for (let i = 0; i < 20 / DT; i++) {
+      at += can.topSpeed * DT;
+      unit = chaseStep(unit, player(at, 1.9, can.topSpeed), [], DT, [], [], can);
+      expect(unit.v).toBeLessThanOrEqual(can.topSpeed + 1e-9);
+    }
+    expect(at - unit.s).toBeGreaterThan(99);
   });
 
   it('at level 5 steers into the rear quarter hard, as a PIT, and soon', () => {
