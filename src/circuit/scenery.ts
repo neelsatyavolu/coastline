@@ -4,6 +4,7 @@
  * main straight, and the gantry with its five start lights.
  */
 import * as THREE from 'three';
+import { randomStream } from '../core/noise';
 import { LIGHTS } from './race';
 import { headingAt, pointAt, sampleAt, type Track } from './track';
 import { gridSlot } from './field';
@@ -110,6 +111,33 @@ function lines(track: Track, slots: number): THREE.Group {
   return group;
 }
 
+const SHIRTS = [0x9c2a22, 0x2c4a73, 0xd9d6cf, 0xc9a640, 0x3d5e45, 0x2a2a2c, 0x4a4f57, 0x8a7a66, 0xb8b2a6, 0x5a3f52];
+
+/** Spectators on the steps, most seats taken, as one instanced mesh. */
+function crowd(length: number): THREE.InstancedMesh {
+  const random = randomStream(Math.round(length * 7));
+  const geometry = new THREE.BoxGeometry(0.4, 0.8, 0.3);
+  geometry.translate(0, 0.4, 0);
+  const seats: Array<[number, number, number]> = [];
+  for (let row = 0; row < 9; row++) {
+    for (let x = -length / 2 + 0.5; x < length / 2 - 0.3; x += 0.62) {
+      if (random() < 0.7) seats.push([x + (random() - 0.5) * 0.12, 1.2 + row * 0.62, row * 1.0 + 0.1]);
+    }
+  }
+  const mesh = new THREE.InstancedMesh(geometry, new THREE.MeshStandardMaterial({ roughness: 0.8 }), seats.length);
+  const place = new THREE.Object3D();
+  const colour = new THREE.Color();
+  seats.forEach(([x, y, z], n) => {
+    place.position.set(x, y, z);
+    place.scale.setScalar(0.85 + random() * 0.3);
+    place.updateMatrix();
+    mesh.setMatrixAt(n, place.matrix);
+    mesh.setColorAt(n, colour.setHex(SHIRTS[Math.floor(random() * SHIRTS.length)]!));
+  });
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
 /** A covered stand facing the track: its back to `outward`, seats rising away from the track. */
 function grandstand(length: number): THREE.Group {
   const group = new THREE.Group();
@@ -124,6 +152,7 @@ function grandstand(length: number): THREE.Group {
     step.receiveShadow = true;
     group.add(step);
   }
+  group.add(crowd(length));
   const roof = new THREE.Mesh(new THREE.BoxGeometry(length + 2, 0.3, 11), new THREE.MeshStandardMaterial({ color: 0xe8e6e0, roughness: 0.6 }));
   roof.position.set(0, 9.2, 4);
   roof.castShadow = true;

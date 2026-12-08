@@ -63,6 +63,8 @@ export interface Settings {
   readonly transmission: Transmission;
   /** Where it is driven; the coast road unless given. */
   readonly ground?: Ground;
+  /** Share of the air's drag taken away by a car just ahead (slipstream), 0..1. */
+  readonly tow?: number;
 }
 
 export interface CarState {
@@ -301,7 +303,7 @@ export function stepCar(
   const lateralFront = tyreCurve(spec, slipFront) * (grip * loadFront + shifted) * frontCircle * help;
   const lateralRear = tyreCurve(spec, slipRear) * rearGrip * help;
 
-  const resist = 0.5 * AIR * spec.dragArea * speed * car.vf
+  const resist = 0.5 * AIR * spec.dragArea * (1 - (settings.tow ?? 0)) * speed * car.vf
     + forwardSign * spec.mass * GRAVITY * (spec.rollingResistance + offroad * 0.09)
     + offroad * car.vf * 85;
   const slope = spec.mass * GRAVITY * ground.grade(s) * Math.cos(car.heading - corridor.heading(s));

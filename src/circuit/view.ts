@@ -32,7 +32,8 @@ function results(at: Standing, ids: readonly number[]): RaceView {
   const mine = race.runners.find((r) => r.id === player)!;
   const rows = ids.map((id): ResultRow => {
     const runner = race.runners.find((r) => r.id === id)!;
-    return { name: at.names.get(id) ?? '', time: runner.finished === null ? '' : lapTime(runner.finished), you: id === player };
+    const penalty = runner.penalty > 0 ? ` (+${runner.penalty} s)` : '';
+    return { name: at.names.get(id) ?? '', time: runner.finished === null ? '' : lapTime(runner.finished) + penalty, you: id === player };
   });
   const title = place === 1 ? 'You win' : `You finished ${ordinal(place)}`;
   const best = at.newBest ? 'new best' : at.best !== null ? `best ${lapTime(at.best)}` : '';
@@ -50,9 +51,10 @@ export function standingView(at: Standing): RaceView {
   if (sinceGo(race) < GO_SHOWN) return view('Go', '', true);
   const mine = race.runners.find((r) => r.id === player)!;
   const lap = Math.min(LAPS, Math.max(1, mine.lap));
-  const last = mine.lastLap === null ? '' : ` · last ${lapTime(mine.lastLap)}`;
+  const last = mine.lastLap === null ? '' : ` · last ${mine.lastDeleted ? 'deleted' : lapTime(mine.lastLap)}`;
+  const penalty = mine.penalty > 0 ? ` · +${mine.penalty} s` : '';
   return view(
     `${ordinal(ids.indexOf(player) + 1)} of ${ids.length}`,
-    `Lap ${lap}/${LAPS} · ${lapTime(race.time)}${last}`,
+    `Lap ${lap}/${LAPS} · ${lapTime(race.time)}${last}${penalty}`,
   );
 }

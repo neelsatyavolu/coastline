@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { carById } from '../src/car/catalog';
 import { stepCar, type CarState } from '../src/car/physics';
 import { circuit } from '../src/circuit/layout';
-import { circuitGround, placed } from '../src/circuit/ground';
+import { beyondLines, circuitGround, placed } from '../src/circuit/ground';
 import { racingLine, speedProfile } from '../src/circuit/line';
 import { drive, gap } from '../src/circuit/driver';
-import { LAPS, lightsOn, order, sinceGo, startRace, stepRace, type Race } from '../src/circuit/race';
+import { LAPS, PENALTY, WARNINGS, lightsOn, order, sinceGo, startRace, stepRace, type Race } from '../src/circuit/race';
 import { pointAt, trackCoords } from '../src/circuit/track';
-import { gridSlot, stepField, type Entrant, type FieldSetup } from '../src/circuit/field';
+import { gridSlot, stepField, towFrom, type Entrant, type FieldSetup } from '../src/circuit/field';
 import { drivingFor } from '../src/circuit/levels';
 import type { Level } from '../src/race/level';
 
@@ -141,7 +141,7 @@ describe('the race', () => {
 });
 
 /** A whole race of five drivers at `level` on the real physics: their finishing times and how often they were put back. */
-function wholeRace(level: Level, id = 'gt3'): { finished: number[]; recoveries: number; passes: number } {
+function wholeRace(level: Level, id = 'gt3'): { finished: number[]; recoveries: number; passes: number; strikes: number[] } {
   const spec = carById(id).spec;
   const setup: FieldSetup = { track, ground, spec, line, assist: 'full', transmission: 'auto' };
   let field: Entrant[] = [0, 1, 2, 3, 4].map((i) => {
@@ -163,24 +163,93 @@ function wholeRace(level: Level, id = 'gt3'): { finished: number[]; recoveries: 
     const step = stepField(setup, field, { dt, sinceGo: sinceGo(race), time: t, controls: idle, cooling });
     recoveries += step.field.filter((e, i) => e.stuck === 0 && field[i]!.stuck > 0 && Math.hypot(e.car.x - field[i]!.car.x, e.car.z - field[i]!.car.z) > 0.5).length;
     field = [...step.field];
-    race = stepRace(race, dt, new Map(field.map((e) => [e.id, trackCoords(track, e.car.x, e.car.z).s])), track.length, -1);
+    const off = new Set(field.filter((e) => beyondLines(track, spec, e.car)).map((e) => e.id));
+    race = stepRace(race, dt, new Map(field.map((e) => [e.id, trackCoords(track, e.car.x, e.car.z).s])), track.length, -1, off);
     const now = order(race, track.length).join();
     if (now !== lastOrder && race.phase !== 'lights') passes++;
     lastOrder = now;
   }
-  return { finished: race.runners.map((r) => r.finished ?? Infinity), recoveries, passes };
+  return { finished: race.runners.map((r) => r.finished ?? Infinity), recoveries, passes, strikes: race.runners.map((r) => r.strikes) };
 }
 
 describe('a whole race', () => {
   const results = Object.fromEntries((['easy', 'insane'] as const).map((l) => [l, wholeRace(l)]));
 
   it.each(['easy', 'insane'] as const)('%s: everyone finishes the %s laps without needing to be rescued often', (level) => {
-    const { finished, recoveries } = results[level]!;
+    const { finished, recoveries, strikes } = results[level]!;
     expect(finished.every(Number.isFinite)).toBe(true);
     expect(recoveries).toBeLessThanOrEqual(1);
+    // The drivers keep within the white lines.
+    expect(Math.max(...strikes)).toBe(0);
   });
 
   it('finishes sooner at a harder level', () => {
     expect(Math.min(...results.insane!.finished)).toBeLessThan(Math.min(...results.easy!.finished) - 5);
+  });
+});
+
+describe('the slipstream', () => {
+  const me = { s: 1000, u: 0, v: 60 };
+
+  it('takes most drag a few lengths behind a car, less further back, none beside or ahead', () => {
+    const close = towFrom(track, me, [{ s: 1008, u: 0.3, v: 60 }]);
+    const far = towFrom(track, me, [{ s: 1040, u: 0, v: 60 }]);
+    expect(close).toBeGreaterThan(0.3);
+    expect(far).toBeGreaterThan(0);
+    expect(far).toBeLessThan(close);
+    expect(towFrom(track, me, [{ s: 1008, u: 4, v: 60 }])).toBe(0);
+    expect(towFrom(track, me, [{ s: 990, u: 0, v: 60 }])).toBe(0);
+    expect(towFrom(track, { ...me, v: 8 }, [{ s: 1008, u: 0, v: 8 }])).toBe(0);
+  });
+
+  it('carries a car behind faster down the straight than one alone', () => {
+    const spec = carById('gt3').spec;
+    const settings = { spec, assist: 'full' as const, transmission: 'auto' as const, ground };
+    const full = { steer: 0, throttle: 1, brake: 0, handbrake: false, shiftUp: false, shiftDown: false };
+    let alone = { ...placed(track, 100, 0), vf: 50 };
+    let towed = alone;
+    for (let t = 0; t < 4; t += 1 / 120) {
+      alone = stepCar(alone, full, settings, 1 / 120).car;
+      towed = stepCar(towed, full, { ...settings, tow: 0.4 }, 1 / 120).car;
+    }
+    expect(towed.vf).toBeGreaterThan(alone.vf + 0.5);
+  });
+});
+
+describe('track limits', () => {
+  const spec = carById('gt3').spec;
+
+  it('counts a car as off the track only once all of it is past a white line', () => {
+    expect(beyondLines(track, spec, placed(track, 300, 0))).toBe(false);
+    expect(beyondLines(track, spec, placed(track, 300, track.halfWidth + 0.5))).toBe(false);
+    expect(beyondLines(track, spec, placed(track, 300, track.halfWidth + spec.halfWidth + 0.3))).toBe(true);
+    expect(beyondLines(track, spec, placed(track, 300, -track.halfWidth - spec.halfWidth - 0.3))).toBe(true);
+  });
+
+  const racing = (): Race => ({ ...startRace([0], () => track.length - 20, () => 0.5), phase: 'racing' });
+  const at = (race: Race, s: number, off = false, dt = 1): Race =>
+    stepRace(race, dt, new Map([[0, s]]), track.length, 0, off ? new Set([0]) : new Set());
+
+  it('deletes the time of a lap with an excursion, and warns before it penalises', () => {
+    let race = at(at(racing(), track.length - 10), 10);
+    race = at(race, 500, true);
+    race = at(race, 600, true);
+    expect(race.runners[0]!.strikes).toBe(1);
+    race = at(race, 700);
+    race = at(at(at(race, 2000), track.length - 10), 10);
+    const runner = race.runners[0]!;
+    expect(runner.lastDeleted).toBe(true);
+    expect(runner.bestLap).toBeNull();
+    expect(runner.penalty).toBe(0);
+    for (let k = 0; k < WARNINGS; k++) race = at(at(race, 900, true), 1000);
+    expect(race.runners[0]!.penalty).toBe(PENALTY);
+  });
+
+  it('adds the penalty to the finishing time', () => {
+    let race = at(at(racing(), track.length - 10), 10);
+    for (let k = 0; k <= WARNINGS; k++) race = at(at(race, 900, true), 1000);
+    for (let lap = 0; lap < LAPS; lap++) race = at(at(at(race, 2000), track.length - 10), 10);
+    const runner = race.runners[0]!;
+    expect(runner.finished).toBeCloseTo(race.time + PENALTY);
   });
 });

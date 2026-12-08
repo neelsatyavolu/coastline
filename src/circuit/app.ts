@@ -25,12 +25,14 @@ import { createHud, element, speedIn } from '../ui/hud';
 import type { Menu } from '../ui/menu';
 import { createSky } from '../world/sky';
 import { gridSlot, stepField, type Entrant, type FieldSetup } from './field';
-import { circuitGround, groundHeight, placed } from './ground';
+import { beyondLines, circuitGround, groundHeight, placed } from './ground';
 import { circuit } from './layout';
 import { drivingFor } from './levels';
 import { racingLine, speedProfile } from './line';
-import { order, sinceGo, startRace, stepRace, lightsOn, type Race } from './race';
+import { PENALTY, WARNINGS, order, sinceGo, startRace, stepRace, lightsOn, type Race, type Runner } from './race';
 import { createScenery } from './scenery';
+import { createBuildings } from './buildings';
+import { createTrees } from './trees';
 import { createSurfaces, sceneryHeight } from './surfaces';
 import { sampleAt, trackCoords } from './track';
 import { standingView } from './view';
@@ -93,6 +95,8 @@ export function createCircuitApp(
   let clock = 0;
   let spare = 0;
   let lastLit = 0;
+  /** Share of drag the car ahead is taking off the player's. */
+  let tow = 0;
   let last = 0;
   let telemetry: { slip: number; offroad: number; scrape: number; rumble: number; load: number; impact: number } | null = null;
   const sun = new THREE.DirectionalLight(0xffffff, 4.9);
@@ -209,9 +213,24 @@ export function createCircuitApp(
         audio?.event({ type: 'barrierImpact', speed: telemetry.impact, side: 0 });
       }
       if (phase === 'title') continue;
+      tow = step.tow;
       const before = race.phase;
-      race = stepRace(race, STEP, new Map(field.map((e) => [e.id, trackCoords(track, e.car.x, e.car.z).s])), track.length, PLAYER);
+      const was = race.runners.find((r) => r.id === PLAYER);
+      const off = new Set(field.filter((e) => beyondLines(track, entry.spec, e.car)).map((e) => e.id));
+      race = stepRace(race, STEP, new Map(field.map((e) => [e.id, trackCoords(track, e.car.x, e.car.z).s])), track.length, PLAYER, off);
+      const now = race.runners.find((r) => r.id === PLAYER);
+      if (was && now) callLimits(was, now);
       if (before !== 'finished' && race.phase === 'finished') finish();
+    }
+  }
+
+  /** Tells the player when they leave the track and what it costs. */
+  function callLimits(was: Runner, now: Runner): void {
+    if (now.strikes > was.strikes) {
+      const left = WARNINGS - now.strikes;
+      hud.announce(left >= 0
+        ? `Track limits · lap time deleted · ${left === 0 ? 'final warning' : `warning ${now.strikes} of ${WARNINGS}`}`
+        : `Track limits · ${PENALTY} s penalty`);
     }
   }
 
@@ -349,7 +368,7 @@ export function createCircuitApp(
     if (me) {
       hud.update({
         speed: speedOf(me.car), distance: 0, gear: gearName(me.car), revs: me.car.drivetrain.rpm / entry.spec.redlineRpm,
-        units: preferences.units, flag: '',
+        units: preferences.units, flag: tow > 0.12 && race.phase === 'racing' ? 'Slipstream' : '',
       });
     }
     const best = loadBest()[bestKey(level, entry.spec.id)] ?? null;
@@ -375,7 +394,11 @@ export function createCircuitApp(
     sun.shadow.bias = -0.0004;
     sun.shadow.camera.updateProjectionMatrix();
     scene.add(sun, sun.target);
-    scene.add(await createSurfaces(track, loader));
+    scene.add(await createSurfaces(track, line, loader));
+    const buildings = createBuildings(track);
+    scene.add(buildings.group);
+    menu.progress(0.45, 'Planting the trees');
+    scene.add(await createTrees(track, loader, sky.sunDirection, buildings.clearings));
     menu.progress(0.6, 'Rolling the cars out');
     lineUp();
     await loadCars();
@@ -451,6 +474,17 @@ export function createCircuitApp(
         if (document.hidden && phase === 'driving') pause();
       });
       hud.visible = false;
+      // Handy for checking the scenery from the console while developing: `circuit.place(s, u, speed)`.
+      if (import.meta.env.DEV) {
+        Object.assign(window, {
+          circuit: {
+            place(s: number, u = 0, speed = 0) {
+              field = field.map((e) => (e.id === PLAYER ? { ...e, car: { ...placed(track, s, u), vf: speed } } : e));
+            },
+            view(next: View) { view = next; },
+          },
+        });
+      }
       last = performance.now();
       renderer.setAnimationLoop(tick);
       menu.ready();

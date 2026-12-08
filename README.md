@@ -66,8 +66,21 @@ and `?stats` for frame rate, render scale, draw calls, triangles and distance.
 **Race the AI** on the start screen opens race mode (`?race=easy`, `medium`,
 `hard` or `insane`): three laps of Punta Brava, a 4.5 km closed circuit with a
 long start straight, esses, a hairpin, a chicane and a long double-apex right,
-lined with kerbs, grass run-off and tyre walls. You start from the back of a
-five-car grid; five red lights come on and go out, and the race is on.
+with kerbs at the corners, gravel traps outside the slowest ones, painted paved
+run-off outside the rest, and tyre walls all round. A pit building and race
+control, grandstands full of people, a footbridge, advertising boards, braking
+boards and woods line the lap. You start from the back of a five-car grid; five
+red lights come on and go out, and the race is on.
+
+**Slipstream.** Close behind another car you push through less air: up to 42%
+less drag a few lengths back, fading out by 50 m or once you pull out of its
+wake. The dials say "Slipstream" while you are in one. The other drivers get
+the same tow from you and from each other.
+
+**Track limits.** The white lines are the edge of the track; the kerbs are
+outside it. Put the whole car beyond a line and that lap's time is deleted.
+The first three times are warnings; every time after adds a 5 s penalty to your
+finishing time, and the results show it.
 
 Every car is the one you chose, on the same physics, so the others can go
 exactly as fast as you. They follow a racing line worked out from the track;
