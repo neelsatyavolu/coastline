@@ -64,23 +64,25 @@ and `?stats` for frame rate, render scale, draw calls, triangles and distance.
 ## Race the AI
 
 **Race the AI** on the start screen opens race mode (`?race=easy`, `medium`,
-`hard` or `insane`). Four drivers line up with you on a grid on the opening
-straight and race 11.8 km of closed coast road to a finish gate past the tunnel:
-four hairpin S-bends, five bridges and stretches where the road widens. There is
-no traffic, police, people, speed traps or points. Choose the difficulty in the
-garage; it applies at the next start. The other cars are tuned against your own
-car, so a level is as hard in a Supra as in a Jesko:
+`hard` or `insane`): three laps of Punta Brava, a 4.5 km closed circuit with a
+long start straight, esses, a hairpin, a chicane and a long double-apex right,
+lined with kerbs, grass run-off and tyre walls. You start from the back of a
+five-car grid; five red lights come on and go out, and the race is on.
 
-| Level | Their power and top speed | Cornering | Off the line | When far from you |
-|---|---|---|---|---|
-| Easy | 74% of yours | gentle | slow | ease off when ahead |
-| Medium | 87% | firm | quick | ease off a little ahead, push a little behind |
-| Hard | 97% | hard | sharp | push when behind |
-| Insane | 106% | near the limit | instant | push harder when behind |
+Every car is the one you chose, on the same physics, so the others can go
+exactly as fast as you. They follow a racing line worked out from the track;
+the level only sets how well they drive it:
 
-The car is held until the lights go green. Enter starts the race again from the
-grid at any time; letting the car drive itself stops it. Your best time is kept
-for each level and car. **Leave race mode** goes back to the open road.
+| Level | Cornering grip used | Braking | Top speed | Off the line | Line |
+|---|---|---|---|---|---|
+| Easy | 60% | gentle | 80% of the car's | slow | wanders |
+| Medium | 75% | firm | 93% | quick | a little loose |
+| Hard | 90% | late | full | sharp | tidy |
+| Insane | all of it | at the limit | full | instant | exact |
+
+Choose the level in the garage. Esc pauses, C changes the camera, R puts you
+back on the track, and Enter races again once you are home. Your best race time
+is kept for each level and car. **Leave race mode** goes back to the open road.
 
 ## Controls
 

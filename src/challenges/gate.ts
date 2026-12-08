@@ -17,8 +17,7 @@ export interface Gate {
   show(s: number | null, originS: number): void;
 }
 
-/** `label` is the word on the board. */
-export async function createGate(label = 'Finish'): Promise<Gate> {
+export async function createGate(): Promise<Gate> {
   await loadSignFont();
   const green = hazed(new THREE.MeshStandardMaterial({ color: new THREE.Color(SIGN), roughness: 0.5, metalness: 0.3 }));
   const chequers = paintedTexture(64, 64, (c) => {
@@ -41,7 +40,7 @@ export async function createGate(label = 'Finish'): Promise<Gate> {
   const posts = [bar(green), bar(green)] as const;
   const beam = bar(green);
   const strip = new THREE.Mesh(new THREE.PlaneGeometry(1, 2 * CHECK), band);
-  const board = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 1.3), boardMaterial(paintedTexture(768, 192, plate(SIGN, FOG, [label]))));
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 1.3), boardMaterial(paintedTexture(768, 192, plate(SIGN, FOG, ['Finish']))));
   const group = new THREE.Group();
   group.name = 'finish gate';
   const across = new THREE.Group();

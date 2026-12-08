@@ -1,6 +1,21 @@
 /** The race panel at the head of the challenge column: lights, place, time and the results. */
 import { challengeColumn } from '../challenges/popups';
-import type { RaceView } from './text';
+
+export interface RaceView {
+  readonly title: string;
+  readonly detail: string;
+  /** The lights and "Go", drawn large. */
+  readonly big: boolean;
+  /** The finishing order, once the player is home. */
+  readonly rows: readonly ResultRow[];
+}
+
+export interface ResultRow {
+  readonly name: string;
+  /** The finishing time, or empty while still racing. */
+  readonly time: string;
+  readonly you: boolean;
+}
 
 export interface RacePanel {
   show(view: RaceView | null): void;
@@ -25,6 +40,7 @@ export function createRacePanel(parent: HTMLElement): RacePanel {
       root.hidden = !view;
       if (!view) return;
       root.classList.toggle('big', view.big);
+      root.classList.toggle('lights', view.title.includes('●'));
       title.textContent = view.title;
       detail.textContent = view.detail;
       list.replaceChildren(...view.rows.map((row) => {

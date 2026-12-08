@@ -302,6 +302,9 @@ body.in-room :is(.alone-only, fieldset[data-setting='conditions'], fieldset[data
 .race-panel span { font-size: 15px; font-weight: 500; color: var(--haze); font-variant-numeric: tabular-nums; }
 .race-panel span:empty { display: none; }
 .race-panel.big strong { font-size: 56px; line-height: 1; min-width: 2em; }
+.race-panel.lights strong { color: #e8321e; letter-spacing: 0.08em; }
+/* On the circuit the lap counter takes the place of the distance driven. */
+body.in-race .postmile { display: none; }
 .popups { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .popup { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; column-gap: 8px; }
 .popup strong { font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--line); }

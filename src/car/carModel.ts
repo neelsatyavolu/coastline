@@ -33,6 +33,8 @@ export interface CarModel {
 }
 
 export interface CarExtras {
+  /** Height of the ground under a point; the coast road's unless given. */
+  readonly groundHeight?: (x: number, z: number) => number;
   readonly sunVisibility: number;
   readonly offroad: number;
   readonly readout: DashReadout;
@@ -188,6 +190,7 @@ export async function createCarModel(
       const ground = (forward: number, right: number): number => {
         const x = state.x + sin * forward + cos * right;
         const z = state.z - cos * forward + sin * right;
+        if (extras.groundHeight) return extras.groundHeight(x, z);
         const { s, u } = toRoadCoords(x, z);
         return surfaceHeight(s, u);
       };

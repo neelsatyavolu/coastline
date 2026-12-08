@@ -35,34 +35,56 @@ export interface BarrierResult {
 /** Inland limit: the rail on open ground, or a little further at a rock cut. */
 export const landLimit = (s: number): number => barrierLand(s) - clamp((cutHeight(s) - 2) / 3, 0, 1) * 0.9;
 
+/**
+ * A road between two walls, in its own coordinates: distance `s` along it and
+ * offset `u` across it, positive to the right of travel. Headings follow the
+ * car's: 0 faces -Z and they grow turning right.
+ */
+export interface Corridor {
+  coords(x: number, z: number): { s: number; u: number };
+  heading(s: number): number;
+  /** Offsets of the walls on the right (+u) and left (-u) at `s`. */
+  right(s: number): number;
+  left(s: number): number;
+}
+
+/** The coast road between its guardrails. */
+export const COAST_CORRIDOR: Corridor = {
+  coords: toRoadCoords, heading: roadHeading, right: barrierSea, left: landLimit,
+};
+
 /** How far the car reaches across the road at `relative` radians to it. */
 export const reachAcross = (spec: CarSpec, relative: number): number =>
   spec.halfWidth * Math.abs(Math.cos(relative)) + spec.halfLength * Math.abs(Math.sin(relative));
 
 /** Where the middle of the collision box is, in road terms. */
-export const boxCoords = (spec: CarSpec, x: number, z: number, heading: number): { s: number; u: number } => {
+export const boxCoords = (
+  spec: CarSpec, x: number, z: number, heading: number, corridor: Corridor = COAST_CORRIDOR,
+): { s: number; u: number } => {
   const ahead = bodyAhead(spec);
-  return toRoadCoords(x + Math.sin(heading) * ahead, z - Math.cos(heading) * ahead);
+  return corridor.coords(x + Math.sin(heading) * ahead, z - Math.cos(heading) * ahead);
 };
 
 /** The steering direction (-1 or 1) that would push into a barrier being leant on, else 0. */
-export function leaningOn(spec: CarSpec, x: number, z: number, heading: number): -1 | 0 | 1 {
-  const { s, u } = boxCoords(spec, x, z, heading);
-  const relative = wrapAngle(heading - roadHeading(s));
+export function leaningOn(
+  spec: CarSpec, x: number, z: number, heading: number, corridor: Corridor = COAST_CORRIDOR,
+): -1 | 0 | 1 {
+  const { s, u } = boxCoords(spec, x, z, heading, corridor);
+  const relative = wrapAngle(heading - corridor.heading(s));
   const extent = reachAcross(spec, relative);
-  const side = u + extent > barrierSea(s) - LEAN_MARGIN ? 1 : u - extent < landLimit(s) + LEAN_MARGIN ? -1 : 0;
+  const side = u + extent > corridor.right(s) - LEAN_MARGIN ? 1 : u - extent < corridor.left(s) + LEAN_MARGIN ? -1 : 0;
   // Only when running along it: nose-on, either lock may be the way out.
   if (side === 0 || Math.abs(Math.sin(relative)) > 0.5) return 0;
   return Math.abs(relative) > Math.PI / 2 ? (-side as -1 | 1) : side;
 }
 
-export function collideWithBarriers(spec: CarSpec, pose: Pose): BarrierResult {
-  const { s, u } = boxCoords(spec, pose.x, pose.z, pose.heading);
-  const road = roadHeading(s);
+export function collideWithBarriers(spec: CarSpec, pose: Pose, corridor: Corridor = COAST_CORRIDOR): BarrierResult {
+  const { s, u } = boxCoords(spec, pose.x, pose.z, pose.heading, corridor);
+  const road = corridor.heading(s);
   const relative = wrapAngle(pose.heading - road);
   const extent = reachAcross(spec, relative);
-  const over = u + extent - barrierSea(s);
-  const under = landLimit(s) - (u - extent);
+  const over = u + extent - corridor.right(s);
+  const under = corridor.left(s) - (u - extent);
   if (over <= 0 && under <= 0) return { pose, impact: 0, scrape: 0 };
 
   // `side` points from the road into the barrier being touched.

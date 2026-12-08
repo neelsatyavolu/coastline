@@ -4,7 +4,9 @@ import { loadPreferences } from './core/settings';
 import { createGame, type Game } from './game/game';
 import { loadProgress, saveProgress } from './game/progress';
 import { createStage } from './game/scene';
-import { initialChoice, withChoice } from './garage/choice';
+import { initialChoice, withChoice, type GarageChoice } from './garage/choice';
+import type { CircuitApp } from './circuit/app';
+import type { Preferences } from './core/settings';
 import { setUpInvites } from './net/panel';
 import { roomFromQuery } from './net/room';
 import { PROFILES } from './render/quality';
@@ -41,6 +43,10 @@ async function boot(): Promise<void> {
   // Before the menu is made: its summary reads whether this is a shared drive.
   setUpInvites(room, () => conditions);
   setUpRaceMode(race);
+  if (race !== null) {
+    await bootCircuit(preferences, choice, startMuted);
+    return;
+  }
   const menu = createMenu(preferences, choice, {
     start: (watch) => game?.menu.start(watch),
     resume: () => game?.menu.resume(),
@@ -77,7 +83,7 @@ async function boot(): Promise<void> {
     const entry = carById(choice.car);
     const stage = await createStage(
       renderer, () => farAhead, (f) => menu.progress(f * 0.6, 'Loading the coast'),
-      entry, entry.look.paints[choice.paint]!.colour, room, race !== null,
+      entry, entry.look.paints[choice.paint]!.colour, room,
     );
     // The chosen car would not load and the GT3 came instead: show and keep that.
     const onRoad = stage.entry.spec.id === choice.car ? choice : { car: stage.entry.spec.id, paint: 0 };
@@ -96,6 +102,42 @@ async function boot(): Promise<void> {
   } catch (error) {
     console.error(error);
     menu.fail(`Coastline couldn’t start. ${error instanceof Error ? error.message : 'Reload the page to try again.'}`);
+  }
+}
+
+/** Race mode: the circuit instead of the coast, behind the same menus. */
+async function bootCircuit(preferences: Preferences, choice: GarageChoice, startMuted: boolean): Promise<void> {
+  let app: CircuitApp | null = null;
+  const menu = createMenu(preferences, choice, {
+    start: () => app?.menu.start(),
+    resume: () => app?.menu.resume(),
+    pause: () => app?.menu.pause(),
+    change: (next) => app?.menu.change(next),
+    choose: (next) => app?.menu.choose(next),
+    ui: (cue) => app?.menu.ui(cue),
+  });
+  try {
+    const canvas = element<HTMLCanvasElement>('view');
+    const context = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+    if (!context) {
+      menu.fail('This browser can’t run WebGL 2. Try a current version of Chrome, Edge, Firefox or Safari with hardware acceleration on.');
+      return;
+    }
+    const renderer = new THREE.WebGLRenderer({ canvas, context, antialias: true, powerPreference: 'high-performance' });
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    canvas.addEventListener('webglcontextlost', (event) => {
+      event.preventDefault();
+      menu.fail('The graphics device was reset. Reload the page to carry on.');
+      element('start').classList.remove('gone');
+    });
+    const { createCircuitApp } = await import('./circuit/app');
+    app = createCircuitApp(renderer, menu, preferences, choice, startMuted);
+    await app.run();
+  } catch (error) {
+    console.error(error);
+    menu.fail(`The race couldn’t start. ${error instanceof Error ? error.message : 'Reload the page to try again.'}`);
   }
 }
 

@@ -36,8 +36,8 @@ export function setUpRaceMode(level: Level | null): void {
   document.body.classList.add('in-race');
   chooseLevel(level);
   remember(level);
-  element('lede').textContent = 'Race four drivers down 11.8 km of closed coast road: four hairpins, '
-    + 'five bridges and a tunnel. Choose how hard they drive, then line up.';
+  element('lede').textContent = 'Three laps of Punta Brava, a 4.5 km circuit with a long straight, esses, a hairpin '
+    + 'and a chicane. Four drivers race the same car as yours; choose how well they drive, then start from the back.';
   element('drive').textContent = 'Go to the grid';
 
   const form = element<HTMLFormElement>('garage');

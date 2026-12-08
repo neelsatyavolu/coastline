@@ -5,10 +5,10 @@
  * increases turning right; `vr` is speed to the right.
  */
 import { approach, clamp, damp, lerp, smoothstep, wrapAngle } from '../core/math';
-import { LANE_CENTRE, roadGrade, roadHeading, lateralX, toRoadCoords } from '../world/road';
+import { LANE_CENTRE, roadGrade, roadHeading, lateralX } from '../world/road';
 import { SHOULDER, onBridge } from '../world/terrain';
 import { extraWidth, narrow } from '../world/lanes';
-import { collideWithBarriers, leaningOn } from './barriers';
+import { COAST_CORRIDOR, collideWithBarriers, leaningOn, type Corridor } from './barriers';
 import type { CarSpec } from './catalog/types';
 import { initialDrivetrain, stepDrivetrain, type Drivetrain, type ShiftEvent, type Transmission } from './drivetrain';
 import { surfaceGrip } from '../world/conditions/grip';
@@ -37,11 +37,32 @@ export const NO_CONTROLS: Controls = {
   steer: 0, throttle: 0, brake: 0, handbrake: false, shiftUp: false, shiftDown: false,
 };
 
+/** What the car drives on: the walls either side, and the surface's grip, slope and rumble strips. */
+export interface Ground {
+  readonly corridor: Corridor;
+  /** 0 on the road, rising to 1 well off it. */
+  offroad(s: number, u: number): number;
+  /** Rise per metre along the road. */
+  grade(s: number): number;
+  /** Offset either side of the rumble strips. */
+  strip(s: number): number;
+}
+
+/** The coast road. */
+export const COAST_GROUND: Ground = {
+  corridor: COAST_CORRIDOR,
+  offroad: (s, u) => (onBridge(s) ? 0 : smoothstep(SHOULDER - 0.4, SHOULDER + 1.1, Math.abs(narrow(s, u)))),
+  grade: roadGrade,
+  strip: (s) => STRIP + extraWidth(s),
+};
+
 export interface Settings {
   /** The car being driven. */
   readonly spec: CarSpec;
   readonly assist: Assist;
   readonly transmission: Transmission;
+  /** Where it is driven; the coast road unless given. */
+  readonly ground?: Ground;
 }
 
 export interface CarState {
@@ -193,14 +214,16 @@ export function stepCar(
   car: CarState, controls: Controls, settings: Settings, dt: number,
 ): { car: CarState; telemetry: Telemetry } {
   const { spec } = settings;
-  const { s, u } = toRoadCoords(car.x, car.z);
-  const offroad = onBridge(s) ? 0 : smoothstep(SHOULDER - 0.4, SHOULDER + 1.1, Math.abs(narrow(s, u)));
+  const ground = settings.ground ?? COAST_GROUND;
+  const { corridor } = ground;
+  const { s, u } = corridor.coords(car.x, car.z);
+  const offroad = ground.offroad(s, u);
   const grip = spec.grip * surfaceGrip.value * (1 - 0.42 * offroad) * (car.flat ? FLAT_GRIP : 1);
   const analogue = controls.analogue === true;
   const throttle = damp(car.throttle, controls.throttle, analogue ? TRIGGER_RATE : controls.throttle > car.throttle ? 11 : 18, dt);
   const brakeInput = damp(car.brake, controls.brake, analogue ? TRIGGER_RATE : controls.brake > car.brake ? 13 : 20, dt);
   // Tyres cranked into a rail would only grind the car to a halt against it.
-  const into = leaningOn(spec, car.x, car.z, car.heading);
+  const into = leaningOn(spec, car.x, car.z, car.heading, corridor);
   const wheel = into * controls.steer > 0 ? into * Math.min(Math.abs(controls.steer), LEAN_STEER) : controls.steer;
   const [steerPosition, steerAngle] = steer(car, wheel, analogue, settings, dt);
 
@@ -281,7 +304,7 @@ export function stepCar(
   const resist = 0.5 * AIR * spec.dragArea * speed * car.vf
     + forwardSign * spec.mass * GRAVITY * (spec.rollingResistance + offroad * 0.09)
     + offroad * car.vf * 85;
-  const slope = spec.mass * GRAVITY * roadGrade(s) * Math.cos(car.heading - roadHeading(s));
+  const slope = spec.mass * GRAVITY * ground.grade(s) * Math.cos(car.heading - corridor.heading(s));
   // Front drive pulls the way the wheels point.
   const pullAcross = pull * Math.sin(steerAngle);
   const forceForward = drive + pull * Math.cos(steerAngle) - brakeForce - rearBrake * (handbrake ? 1 : 0)
@@ -335,7 +358,7 @@ export function stepCar(
     z: car.z + (-Math.cos(heading) * vf + Math.sin(heading) * vr) * dt,
     heading, vf, vr, yawRate,
   };
-  const contact = collideWithBarriers(spec, moved);
+  const contact = collideWithBarriers(spec, moved, corridor);
 
   const slide = Math.max(
     smoothstep(0.11, 0.34, Math.abs(slipRear)) * smoothstep(4, 12, speed),
@@ -344,7 +367,7 @@ export function stepCar(
     handbrake && speed > 4 ? 0.75 : 0,
   );
 
-  const rumble = speed > 1 ? rumbleSide(spec, u, car.heading - roadHeading(s), STRIP + extraWidth(s)) : 0;
+  const rumble = speed > 1 ? rumbleSide(spec, u, car.heading - corridor.heading(s), ground.strip(s)) : 0;
 
   return {
     car: {
