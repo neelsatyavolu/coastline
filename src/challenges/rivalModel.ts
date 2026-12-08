@@ -28,7 +28,9 @@ export interface RivalModel {
   }): void;
 }
 
-export async function createRivalModel(loader: Loader, sun: SunDirection): Promise<RivalModel> {
+export async function createRivalModel(
+  loader: Loader, sun: SunDirection, paint: readonly [number, number, number] = PAINT,
+): Promise<RivalModel> {
   const assets = await loadSingleVehicle(loader, 'coupe');
   const model = assets.vehicles[0]!;
   const wheelModel = assets.wheels[0];
@@ -39,12 +41,12 @@ export async function createRivalModel(loader: Loader, sun: SunDirection): Promi
   const states: THREE.InstancedBufferAttribute[] = [];
 
   const part = (geometry: THREE.BufferGeometry, material: THREE.Material, count: number): THREE.InstancedMesh => {
-    const paint = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
-    for (let i = 0; i < count; i++) paint.setXYZ(i, ...PAINT);
+    const colour = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
+    for (let i = 0; i < count; i++) colour.setXYZ(i, ...paint);
     const state = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4);
     state.setUsage(THREE.DynamicDrawUsage);
     states.push(state);
-    geometry.setAttribute('aPaint', paint).setAttribute('aState', state);
+    geometry.setAttribute('aPaint', colour).setAttribute('aState', state);
     const mesh = new THREE.InstancedMesh(geometry, material, count);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled = false;

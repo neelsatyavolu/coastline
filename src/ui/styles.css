@@ -190,6 +190,17 @@ body:has(#pause:not([hidden])) :is(#hud, .rear-mirror) { visibility: hidden; }
 
 /* A drive shared with friends: the sky is the link creator's, and there is no traffic. */
 body:not(.in-room) .room-only { display: none !important; }
+body:not(.in-race) .race-only { display: none !important; }
+body.in-race :is(.alone-only, fieldset[data-setting='traffic']) { display: none; }
+.race-leave { margin: 0 0 12px; }
+.garage .race-best { display: inline; padding: 0; border: 0; margin-left: 8px; color: var(--line); font-variant-numeric: tabular-nums; }
+.race-results { display: grid; gap: 2px; min-width: 220px; margin: 8px 0 0; padding: 0; list-style: none; text-align: left; counter-reset: place; }
+.race-results:empty, .garage .race-best:empty { display: none; }
+.race-results li { display: flex; gap: 12px; align-items: baseline; counter-increment: place; font-size: 17px; }
+.race-results li::before { content: counter(place); width: 1.2em; color: var(--haze); font-variant-numeric: tabular-nums; }
+.race-results b { flex: 1; font-weight: 500; }
+.race-results em { font-style: normal; color: var(--haze); font-variant-numeric: tabular-nums; }
+.race-results li.you b, .race-results li.you em { color: var(--line); font-weight: 600; }
 body.in-room :is(.alone-only, fieldset[data-setting='conditions'], fieldset[data-setting='traffic'], fieldset[data-setting='damage']) { display: none; }
 .invite { display: grid; gap: 8px; width: 100%; }
 .invite-row { display: flex; gap: 8px; }

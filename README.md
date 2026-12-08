@@ -61,6 +61,27 @@ Add `?mute` to the address to start silent without changing the saved volume
 (or `?mute&samples` in dev builds to load and decode audio samples silently),
 and `?stats` for frame rate, render scale, draw calls, triangles and distance.
 
+## Race the AI
+
+**Race the AI** on the start screen opens race mode (`?race=easy`, `medium`,
+`hard` or `insane`). Four drivers line up with you on a grid on the opening
+straight and race 11.8 km of closed coast road to a finish gate past the tunnel:
+four hairpin S-bends, five bridges and stretches where the road widens. There is
+no traffic, police, people, speed traps or points. Choose the difficulty in the
+garage; it applies at the next start. The other cars are tuned against your own
+car, so a level is as hard in a Supra as in a Jesko:
+
+| Level | Their power and top speed | Cornering | Off the line | When far from you |
+|---|---|---|---|---|
+| Easy | 74% of yours | gentle | slow | ease off when ahead |
+| Medium | 87% | firm | quick | ease off a little ahead, push a little behind |
+| Hard | 97% | hard | sharp | push when behind |
+| Insane | 106% | near the limit | instant | push harder when behind |
+
+The car is held until the lights go green. Enter starts the race again from the
+grid at any time; letting the car drive itself stops it. Your best time is kept
+for each level and car. **Leave race mode** goes back to the open road.
+
 ## Controls
 
 Driving needs a keyboard or a gamepad. On a touch screen you can watch the car
@@ -75,7 +96,7 @@ drive itself.
 | Q, E | Shift down, up (manual gearbox) |
 | C, or 1 to 7 | Camera: chase, wide chase, cockpit, bonnet, front splitter, wheel, cinematic |
 | R | Put the car back on the road, and repair it unless the police are after you |
-| Enter | Race a rival you have stopped beside |
+| Enter | Race a rival you have stopped beside; in race mode, restart from the grid |
 | V | PIT assist: spin the car you are lined up on |
 | P | Let the car drive itself (steer or use a pedal to take over) |
 | M | Mute |

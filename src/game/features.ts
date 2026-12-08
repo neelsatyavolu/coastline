@@ -15,6 +15,7 @@ import { createPoliceFeature } from '../police/feature';
 import { createPeopleFeature } from '../police/peopleFeature';
 import { createPitFeature } from '../pit/feature';
 import { createFriendsFeature } from '../net/feature';
+import { createGrandPrixFeature } from '../race/feature';
 import type { FeatureFactory } from './feature';
 
 export const FEATURES: readonly FeatureFactory[] = [
@@ -46,7 +47,15 @@ const ALONE_ONLY: readonly FeatureFactory[] = [
   createTrafficFeature, createSpeedTrapFeature, createRaceFeature, createPoliceFeature, createPitFeature,
 ];
 
-/** The features for this visit: all of them alone, or the scenery and friends in a shared drive. */
-export const featuresFor = (room: string | null): readonly FeatureFactory[] => (room === null
-  ? FEATURES
-  : [...FEATURES.filter((f) => !ALONE_ONLY.includes(f)), createFriendsFeature(room)]);
+/** Everything that would share the road with a race: it is closed to them. */
+const NOT_IN_RACES: readonly FeatureFactory[] = [...ALONE_ONLY, createPeopleFeature, createScoringFeature];
+
+/**
+ * The features for this visit: all of them alone, the scenery and friends in a
+ * shared drive, or the scenery and the race in race mode.
+ */
+export function featuresFor(room: string | null, race = false): readonly FeatureFactory[] {
+  if (race) return [...FEATURES.filter((f) => !NOT_IN_RACES.includes(f)), createGrandPrixFeature];
+  if (room === null) return FEATURES;
+  return [...FEATURES.filter((f) => !ALONE_ONLY.includes(f)), createFriendsFeature(room)];
+}

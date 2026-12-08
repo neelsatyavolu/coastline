@@ -10,6 +10,8 @@ import { roomFromQuery } from './net/room';
 import { PROFILES } from './render/quality';
 import { element } from './ui/hud';
 import { createMenu } from './ui/menu';
+import { levelFromQuery } from './race/level';
+import { setUpRaceMode } from './race/menu';
 import { applyConditions } from './world/conditions/apply';
 import { conditionsFromQuery } from './world/conditions/presets';
 import './ui/styles.css';
@@ -31,12 +33,14 @@ async function boot(): Promise<void> {
   const params = new URLSearchParams(location.search);
   const startMuted = params.has('mute');
   const allowMutedFetch = import.meta.env.DEV && params.has('samples');
-  // `?room=` is a drive shared with friends.
-  const room = roomFromQuery(location.search);
+  // `?race=<level>` is race mode; otherwise `?room=` is a drive shared with friends.
+  const race = levelFromQuery(location.search);
+  const room = race === null ? roomFromQuery(location.search) : null;
   let conditions = preferences.conditions;
   let game: Game | null = null;
   // Before the menu is made: its summary reads whether this is a shared drive.
   setUpInvites(room, () => conditions);
+  setUpRaceMode(race);
   const menu = createMenu(preferences, choice, {
     start: (watch) => game?.menu.start(watch),
     resume: () => game?.menu.resume(),
@@ -73,7 +77,7 @@ async function boot(): Promise<void> {
     const entry = carById(choice.car);
     const stage = await createStage(
       renderer, () => farAhead, (f) => menu.progress(f * 0.6, 'Loading the coast'),
-      entry, entry.look.paints[choice.paint]!.colour, room,
+      entry, entry.look.paints[choice.paint]!.colour, room, race !== null,
     );
     // The chosen car would not load and the GT3 came instead: show and keep that.
     const onRoad = stage.entry.spec.id === choice.car ? choice : { car: stage.entry.spec.id, paint: 0 };

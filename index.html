@@ -48,8 +48,16 @@
             </div>
             <p><span class="invite-note" role="status">Send this link to up to three friends.</span> <a href="./">Leave the drive</a></p>
           </div>
+          <p class="race-only race-leave"><a href="./">Leave race mode</a></p>
           <div class="garage-slot" id="start-garage">
             <form id="garage" class="garage" aria-label="Garage">
+              <fieldset class="race-only race-level">
+                <legend>Race difficulty <span id="race-best" class="race-best"></span></legend>
+                <label><input type="radio" name="race-level" value="easy" /><span>Easy</span></label>
+                <label><input type="radio" name="race-level" value="medium" /><span>Medium</span></label>
+                <label><input type="radio" name="race-level" value="hard" /><span>Hard</span></label>
+                <label><input type="radio" name="race-level" value="insane" /><span>Insane</span></label>
+              </fieldset>
               <fieldset class="car-pick">
                 <legend class="visually-hidden">Car</legend>
                 <div class="car-head">
@@ -96,6 +104,7 @@
             <div class="go-more alone-only">
               <button id="watch" class="plain" type="button">Watch it drive itself</button>
               <button id="friends" class="plain" type="button">Play with friends</button>
+              <button id="race" class="plain" type="button">Race the AI</button>
             </div>
           </div>
           <p class="touch-note">Driving needs a keyboard or a gamepad. On this device you can watch.</p>

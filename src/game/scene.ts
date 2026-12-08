@@ -44,7 +44,7 @@ export interface Stage {
 /** `paint` is the sRGB colour of the first car's body. */
 export async function createStage(
   renderer: THREE.WebGLRenderer, farAhead: () => number, onProgress: (fraction: number) => void,
-  first: CarEntry, paint: number, room: string | null = null,
+  first: CarEntry, paint: number, room: string | null = null, race = false,
 ): Promise<Stage> {
   installAtmosphere();
   const loader = createLoader(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
@@ -87,7 +87,7 @@ export async function createStage(
   const features: Feature[] = [];
   const events = createEventBus();
   // One at a time, so a failure names the feature that caused it.
-  for (const factory of featuresFor(room)) features.push(await factory({ renderer, loader, sky, events, features }));
+  for (const factory of featuresFor(room, race)) features.push(await factory({ renderer, loader, sky, events, features }));
   const world = createWorld(materials, props, sky.sunDirection, farAhead, features);
   const effects = createEffects();
   scene.add(sunLight, sunLight.target, sky.mesh, ocean.mesh, world.group, car.root, effects.group);
