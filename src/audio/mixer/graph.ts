@@ -453,7 +453,7 @@ export class SoundGraph {
     if (this.carId !== id) this.samples.unloadCar(this.carId);
     this.carId = id;
     this.fData[F_REDLINE] = carById(id).spec.redlineRpm;
-    this.openTop = id === 'vanquish';
+    this.openTop = id === 'vanquish' || id === '720s';
     this.cabin.setOpenTop(this.openTop);
     const lpHz = this.openTop ? 5_800 : 1_600;
     const engLpHz = this.openTop ? 5_800 : 1_850;

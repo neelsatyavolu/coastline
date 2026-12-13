@@ -70,7 +70,7 @@ import { pathToFileURL } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
-import { LIMITS, readGlbJson, summariseGlb } from '../../src/car/modelContract.ts';
+import { LIMITS, summariseGlb } from '../../src/car/modelContract.ts';
 import { assemble, placement } from './car/assemble.mjs';
 import { compress, copyCredit, editMaterials, shrinkTextures } from './car/finish.mjs';
 import { classify, findHubs, GROUPS } from './car/select.mjs';
@@ -143,7 +143,7 @@ for (const part of parts) part.primitive.dispose();
 
 editMaterials(doc, config.materials);
 await shrinkTextures(doc, config.textures);
-copyCredit(doc, readGlbJson(new Uint8Array(readFileSync(source))).asset);
+copyCredit(doc, root.getAsset());
 await compress(doc);
 await io.write(target, doc);
 

@@ -26,7 +26,9 @@ export type GameEvent =
   | { type: 'busted' }
   | { type: 'escaped'; seconds: number; level: number }
   | { type: 'speedTrap'; speed: number }
-  | { type: 'race'; outcome: 'won' | 'lost' | 'cancelled' };
+  | { type: 'race'; outcome: 'won' | 'lost' | 'cancelled' }
+  /** The self-driving car has begun to pass something, on this side of it (1 towards the sea). */
+  | { type: 'overtake'; side: -1 | 1 };
 
 export interface EventBus {
   emit(e: GameEvent): void;

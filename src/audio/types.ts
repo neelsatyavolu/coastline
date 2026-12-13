@@ -20,7 +20,10 @@ export type CarId =
   | 'laferrari'
   | 'huayra'
   | 'rb19'
-  | 'm4gt3';
+  | 'm4gt3'
+  | '720s'
+  | 'revuelto'
+  | 'patrol';
 
 export type ConditionsId = 'golden' | 'dusk' | 'night' | 'rain' | 'fog';
 

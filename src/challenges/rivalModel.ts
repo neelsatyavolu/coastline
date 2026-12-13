@@ -20,6 +20,25 @@ const MARKER_HEIGHT = 1.7;
 const MARKER_SIZE = 0.5;
 const MARKER_PER_METRE = 0.014;
 
+export function createTargetMarker(): THREE.Sprite {
+  return new THREE.Sprite(new THREE.SpriteMaterial({
+    toneMapped: false, fog: false, transparent: true, depthWrite: false,
+    map: paintedTexture(64, 64, (c) => {
+      c.beginPath();
+      c.moveTo(6, 10);
+      c.lineTo(58, 10);
+      c.lineTo(32, 56);
+      c.closePath();
+      c.fillStyle = LINE;
+      c.fill();
+      c.lineWidth = 5;
+      c.lineJoin = 'round';
+      c.strokeStyle = SEA;
+      c.stroke();
+    }),
+  }));
+}
+
 export interface RivalModel {
   readonly group: THREE.Group;
   /** `waiting` flashes its hazard lamps; `marked` shows the marker over it (not in photos). */
@@ -62,22 +81,7 @@ export async function createRivalModel(loader: Loader, sun: SunDirection): Promi
   shadow.matrixAutoUpdate = false;
   shadow.frustumCulled = false;
   shadow.renderOrder = 1;
-  const marker = new THREE.Sprite(new THREE.SpriteMaterial({
-    toneMapped: false, fog: false, transparent: true, depthWrite: false,
-    map: paintedTexture(64, 64, (c) => {
-      c.beginPath();
-      c.moveTo(6, 10);
-      c.lineTo(58, 10);
-      c.lineTo(32, 56);
-      c.closePath();
-      c.fillStyle = LINE;
-      c.fill();
-      c.lineWidth = 5;
-      c.lineJoin = 'round';
-      c.strokeStyle = SEA;
-      c.stroke();
-    }),
-  }));
+  const marker = createTargetMarker();
   group.add(shadow, marker);
   group.visible = false;
 

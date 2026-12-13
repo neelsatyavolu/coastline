@@ -97,9 +97,11 @@ export function patience(car: Vehicle, player: Player | null, dt: number): numbe
   const lead = car.s - player.s;
   // Once pulled over, stay there until the player is well past (or gives up).
   if (pulledOver(car)) return lead > -14 && lead < 90 ? car.held : 0;
-  const tailing = car.cruise < SLOW && lead > 0 && lead < 42 && Math.abs(player.u - laneU(car.lane, car.dir)) < 1.6
-    && player.vs > 4 && player.vs < car.cruise + 5;
-  return tailing ? car.held + dt : Math.max(0, car.held - 2 * dt);
+  // A pushy driver on their bumper moves anyone over, and sooner.
+  const push = player.push ?? 1;
+  const tailing = (car.cruise < SLOW || push > 1) && lead > 0 && lead < 42 && Math.abs(player.u - laneU(car.lane, car.dir)) < 1.6
+    && player.vs > 4 && (player.vs < car.cruise + 5 || push > 1);
+  return tailing ? car.held + dt * push : Math.max(0, car.held - 2 * dt);
 }
 
 /**
@@ -148,7 +150,10 @@ export function drive(car: Vehicle, others: readonly Vehicle[], player: Player |
   const since = lane === car.lane ? car.since + dt : 0;
   // With a lane free outside, a driver holding someone up moves over instead of onto the verge.
   const outermost = laneCount(car.s) < lane + 1.92;
-  const waiting = pulledOver({ held }) && outermost;
+  // Once over on the verge it stays there while the road widens beside it: coming
+  // back would be into the path of whoever it pulled over for.
+  const over = (car.u - laneU(lane, car.dir)) * car.dir > 0.8;
+  const waiting = pulledOver({ held }) && (outermost || over);
   const wanted = Math.min(waiting ? Math.min(TURNOUT_SPEED, cruising) : cruising, mergeLimit(car));
   let accel = idm(car.v, wanted, leader?.gap ?? Infinity, leader?.speed ?? 0, spec.accel);
   // The model alone eases off too gently to follow a falling limit into a bend.

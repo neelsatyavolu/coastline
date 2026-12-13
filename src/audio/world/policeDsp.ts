@@ -11,6 +11,7 @@ import type { PlaySampleOptions, SamplePlayer } from '../samples/player';
 import type {
   AudioFrame,
   BusBuffers,
+  CarId,
   ListenerState,
   PoliceAudioState,
   SirenMode,
@@ -107,6 +108,10 @@ export class PoliceDsp implements SoundModule {
   private heliSampleHandle = -1;
 
   private lastDecodedBytes = -1;
+  private wailId = 'siren_wail';
+  private yelpId = 'siren_yelp';
+  private phaserId = 'siren_phaser';
+  private sirenLevel = 1;
   private hasWailSample = false;
   private hasYelpSample = false;
   private hasPhaserSample = false;
@@ -178,19 +183,29 @@ export class PoliceDsp implements SoundModule {
     this.tmp3 = new Float32Array(n);
   }
 
+  setCar(id: CarId): void {
+    const own = id === 'patrol';
+    this.wailId = own ? 'patrol_wail' : 'siren_wail';
+    this.yelpId = own ? 'patrol_yelp' : 'siren_yelp';
+    this.phaserId = own ? 'patrol_phaser' : 'siren_phaser';
+    // The player's siren stays within a few metres for the entire chase.
+    this.sirenLevel = own ? 0.36 : 1;
+    this.lastDecodedBytes = -1;
+  }
+
   private syncSamples(): void {
     if (!this.samples) return;
     const b = this.samples.getDecodedBytes();
     if (b === this.lastDecodedBytes) return;
     this.lastDecodedBytes = b;
-    this.hasWailSample = this.samples.hasSample('siren_wail');
-    this.hasYelpSample = this.samples.hasSample('siren_yelp');
-    this.hasPhaserSample = this.samples.hasSample('siren_phaser');
+    this.hasWailSample = this.samples.hasSample(this.wailId);
+    this.hasYelpSample = this.samples.hasSample(this.yelpId);
+    this.hasPhaserSample = this.samples.hasSample(this.phaserId);
     this.hasHeliSample = this.samples.hasSample('heli_rotor');
     // Match pre-spatial mono RMS to synth siren (~0.21) and synth helicopter (~0.09)
-    if (this.hasWailSample) this.smpGains[0] = this.measureSampleGain('siren_wail', 0.21);
-    if (this.hasYelpSample) this.smpGains[1] = this.measureSampleGain('siren_yelp', 0.21);
-    if (this.hasPhaserSample) this.smpGains[2] = this.measureSampleGain('siren_phaser', 0.21);
+    if (this.hasWailSample) this.smpGains[0] = this.measureSampleGain(this.wailId, 0.21);
+    if (this.hasYelpSample) this.smpGains[1] = this.measureSampleGain(this.yelpId, 0.21);
+    if (this.hasPhaserSample) this.smpGains[2] = this.measureSampleGain(this.phaserId, 0.21);
     if (this.hasHeliSample) this.smpGains[3] = this.measureSampleGain('heli_rotor', 0.092);
   }
 
@@ -301,9 +316,9 @@ export class PoliceDsp implements SoundModule {
   }
 
   private sampleIdForMode(mode: SirenMode): string | null {
-    if (mode === 'wail' && this.hasWailSample) return 'siren_wail';
-    if (mode === 'yelp' && this.hasYelpSample) return 'siren_yelp';
-    if (mode === 'phaser' && this.hasPhaserSample) return 'siren_phaser';
+    if (mode === 'wail' && this.hasWailSample) return this.wailId;
+    if (mode === 'yelp' && this.hasYelpSample) return this.yelpId;
+    if (mode === 'phaser' && this.hasPhaserSample) return this.phaserId;
     return null;
   }
 
@@ -325,7 +340,7 @@ export class PoliceDsp implements SoundModule {
       return false;
     }
     const gainIdx = slot.mode === 'yelp' ? 1 : slot.mode === 'phaser' ? 2 : 0;
-    const g = this.smpGains[gainIdx]!;
+    const g = this.smpGains[gainIdx]! * this.sirenLevel;
     const rate = slot.st[4]! * slot.spatial.currentDoppler;
     if (slot.sampleHandle >= 64 && slot.sampleMode === slot.mode && this.samples.isPlaying(slot.sampleHandle)) {
       this.voiceScratch[0] = g;
@@ -333,7 +348,8 @@ export class PoliceDsp implements SoundModule {
       this.samples.setVoiceParamsFrom(slot.sampleHandle, this.voiceScratch, 0);
       return true;
     }
-    if (slot.sampleHandle >= 64) this.samples.stopVoice(slot.sampleHandle, false);
+    // A manually rendered voice cannot finish releasing after the handle is replaced.
+    if (slot.sampleHandle >= 64) this.samples.stopVoice(slot.sampleHandle, true);
     this.playOptsManual.gain = g;
     this.playOptsManual.rate = rate;
     slot.sampleHandle = this.samples.play(smpId, this.playOptsManual as PlaySampleOptions);
@@ -405,7 +421,7 @@ export class PoliceDsp implements SoundModule {
         // Horn-driver saturated carrier (strong fundamental + 3rd harmonic brassiness)
         const s1 = Math.sin(carPh * TWO_PI);
         const raw = s1 * 0.78 + Math.sin(carPh * TWO_PI * 3) * 0.16 + Math.sin(carPh * TWO_PI * 2) * 0.08;
-        mono[i] = Math.tanh(raw * 1.55) * env * 0.3;
+        mono[i] = Math.tanh(raw * 1.55) * env * 0.3 * this.sirenLevel;
       }
       st[1] = env > -1e-20 && env < 1e-20 ? 0 : env;
       st[2] = lfoPh;

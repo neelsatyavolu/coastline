@@ -7,6 +7,7 @@ import { clamp, damp, smoothstep, wrapAngle } from '../core/math';
 import { barrierSea, narrow, sceneX } from '../world/lanes';
 import { lateralX, roadHeading, toRoadCoords } from '../world/road';
 import { terrainHeight } from '../world/terrain';
+import { inTunnel } from '../world/tunnels';
 import { landLimit } from '../car/barriers';
 import { wheelCameraOffset } from './wheelMount';
 
@@ -43,6 +44,8 @@ export interface CameraRig {
   snap(): void;
   /** Jolts the camera for a collision at this closing speed in m/s. */
   impact(speed: number): void;
+  /** The self-driving car has begun a pass to this side (1 towards the sea): the director may cut to it. */
+  pass(side: -1 | 1): void;
 }
 
 /** The views fixed to the car; where each sits comes from the car's look. */
@@ -51,7 +54,12 @@ const MOUNTED = new Set<View>(['cockpit', 'hood', 'bumper', 'wheel']);
 const FAR = { distance: 10.5 / 5.9, height: 3.1 / 1.72 };
 
 const SHOT_SECONDS = 6.5;
-const SHOTS = ['roadside', 'orbit', 'lead', 'drone', 'tracking', 'sea'] as const;
+const SHOTS = ['roadside', 'orbit', 'crane', 'lead', 'drone', 'rear', 'tracking', 'sea', 'nose'] as const;
+/** Shots from off the road or high above it, which a tunnel's rock would block. */
+const OUTSIDE = new Set<string>(['roadside', 'crane', 'drone', 'sea']);
+const PASS_SECONDS = 5;
+/** A shot runs at least this long before a pass may cut it short. */
+const MIN_SHOT = 2.5;
 
 export function createCameraRig(aspect: number): CameraRig {
   const camera = new THREE.PerspectiveCamera(62, aspect, 0.08, 16000);
@@ -71,8 +79,12 @@ export function createCameraRig(aspect: number): CameraRig {
   let shotTime = SHOT_SECONDS;
   let time = 0;
   let roadsideS = 0;
+  /** The side of a pass being filmed, else 0 while the usual shots run. */
+  let passSide: -1 | 0 | 1 = 0;
   let wheelSide: 1 | -1 = 1;
   let cut = false;
+  /** A cut asked for between frames, reported on the next one. */
+  let cutPending = false;
   let kick = 0;
   let lift = 0;
   let clearance: Headroom | undefined;
@@ -164,11 +176,17 @@ export function createCameraRig(aspect: number): CameraRig {
   const cinema = (car: CarState, model: CarModel, originS: number, dt: number): void => {
     shotTime += dt;
     const here = toRoadCoords(car.x, car.z).s;
-    const passed = SHOTS[shot] === 'roadside' && here > roadsideS + 45;
-    if (shotTime >= SHOT_SECONDS || passed || !settled) {
+    const passed = passSide === 0 && SHOTS[shot] === 'roadside' && here > roadsideS + 45;
+    const covered = (ahead: number): boolean => inTunnel(here) || inTunnel(here + ahead);
+    const blocked = passSide === 0 && OUTSIDE.has(SHOTS[shot]!) && covered(25);
+    if (shotTime >= (passSide === 0 ? SHOT_SECONDS : PASS_SECONDS) || passed || blocked || !settled) {
       if (settled) {
-        shot = (shot + 1) % SHOTS.length;
+        if (passSide === 0) shot = (shot + 1) % SHOTS.length;
+        passSide = 0;
         cut = true;
+      }
+      for (let tries = 0; tries < SHOTS.length && OUTSIDE.has(SHOTS[shot]!) && covered(160); tries++) {
+        shot = (shot + 1) % SHOTS.length;
       }
       shotTime = 0;
       roadsideS = here + clamp(speedOf(car) * 2.4, 22, 110);
@@ -185,10 +203,32 @@ export function createCameraRig(aspect: number): CameraRig {
     const placeRoad = (ahead: number, u: number, up: number): void => {
       eye.set(sceneX(here + ahead, u), p.y + up, originS - here - ahead);
     };
-    const t = shotTime / SHOT_SECONDS;
+    const t = shotTime / (passSide === 0 ? SHOT_SECONDS : PASS_SECONDS);
     let fov = 45;
     aim.copy(p).y += 0.7;
-    switch (SHOTS[shot]!) {
+    switch (passSide === 0 ? SHOTS[shot]! : 'pass') {
+      case 'pass':
+        // Low behind the far corner, looking up the road past the car at what it is passing.
+        place(-7.2 + t * 2.2, -passSide * (2.3 - t * 0.9), 1.05 + t * 0.25);
+        aim.set(p.x + sin * 7, p.y + 0.8, p.z - cos * 7);
+        fov = 50;
+        break;
+      case 'crane':
+        // Rises from beyond the sea rail as the car comes by, the cliffs behind it.
+        placeRoad(30 - t * 34, 8.8, 2.2 + t * 7.5);
+        fov = 34;
+        break;
+      case 'rear':
+        // Sweeps low across the tail.
+        place(-8.6 + t * 1.4, 2 - t * 4, 0.85 + t * 0.4);
+        aim.set(p.x + sin * 4, p.y + 0.75, p.z - cos * 4);
+        fov = 48;
+        break;
+      case 'nose':
+        // Low off the seaward front corner.
+        place(6.4 - t * 1.4, 2.5 - t * 0.7, 0.55);
+        fov = 38;
+        break;
       case 'roadside':
         eye.set(roadside.x, roadside.y, roadside.z + originS);
         fov = clamp(900 / (eye.distanceTo(p) + 12), 16, 55);
@@ -236,6 +276,7 @@ export function createCameraRig(aspect: number): CameraRig {
       cut = true;
       orbitYaw = orbitPitch = 0;
       shotTime = SHOT_SECONDS;
+      passSide = 0;
       wheelSide = 1;
     },
     setCar(entry) {
@@ -252,7 +293,8 @@ export function createCameraRig(aspect: number): CameraRig {
       distance = clamp(distance * Math.pow(1.1, steps), 0.7, 2.4);
     },
     update(car, model, originS, dt, headroom) {
-      cut = !settled;
+      cut = !settled || cutPending;
+      cutPending = false;
       clearance = headroom;
       time += dt;
       idle += dt;
@@ -298,6 +340,12 @@ export function createCameraRig(aspect: number): CameraRig {
     },
     impact(speed) {
       if (!calm) kick = Math.max(kick, clamp(speed / 16, 0.12, 1));
+    },
+    pass(side) {
+      if (view !== 'cinema' || passSide !== 0 || shotTime < MIN_SHOT) return;
+      passSide = side;
+      shotTime = 0;
+      cutPending = true;
     },
   };
 }

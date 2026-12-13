@@ -125,6 +125,10 @@ export function createGarageScreen(
   };
 
   const drawCredit = (entry: CarEntry): void => {
+    if (!entry.look.credit.url) {
+      parts.credit.textContent = entry.look.credit.title;
+      return;
+    }
     const credit = creditOf(entry.look);
     parts.credit.replaceChildren(
       'Model: ', link(credit.url, `“${credit.title}”`), ` by ${credit.author}, `, link(credit.licenceUrl, credit.licence), '.',
@@ -148,6 +152,7 @@ export function createGarageScreen(
   };
 
   const pick = (next: GarageChoice): void => {
+    if (initial.car === 'patrol') return;
     const carChanged = next.car !== choice.car;
     choice = next;
     paints.set(next.car, next.paint);
@@ -162,7 +167,7 @@ export function createGarageScreen(
     pick({ car: id, paint: paintFor(carById(id), paints.get(id) ?? 0, points) });
   };
 
-  carRow(parts.cars, choice.car);
+  if (initial.car !== 'patrol') carRow(parts.cars, choice.car);
   draw(true);
   form.addEventListener('input', (event) => {
     const target = event.target;
@@ -203,7 +208,7 @@ export function createGarageScreen(
       if (form.parentElement !== slot) slot.append(form);
     },
     focus() {
-      form.querySelector<HTMLInputElement>('input[name="car"]:checked')?.focus({ focusVisible: true } as FocusOptions);
+      form.querySelector<HTMLInputElement>(choice.car === 'patrol' ? 'input[name="conditions"]:checked' : 'input[name="car"]:checked')?.focus({ focusVisible: true } as FocusOptions);
     },
   };
 }

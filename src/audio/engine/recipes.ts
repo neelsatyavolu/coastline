@@ -1,4 +1,4 @@
-/** Verified acoustic recipes for all 18 Coastline cars, linked directly to src/car/catalog. */
+/** Acoustic recipes for Coastline cars, linked directly to src/car/catalog. */
 
 import { carById } from '../../car/catalog';
 import type { CarId, CarSpec } from '../../car/catalog/types';
@@ -520,6 +520,56 @@ export const ENGINE_RECIPES: Readonly<Record<CarId, EngineRecipe>> = {
     gearWhine: { hzPerMps: 33, gain: 0.064, h2Gain: 0.017 },
     shiftCutMs: 38, shiftBark: 1.25, shiftClack: 1.05, overrunRate: 15, overrunGain: 0.95, overrunToneHz: 270,
     masterGain: 0.200, offLoadMakeup: 1.70, idleMakeup: 1.35,
+  },
+
+  // Patrol sedan: 5.7 L cross-plane V8 with muffled dual exhaust and a torque converter.
+  patrol: {
+    ...catalogFields('patrol'),
+    powertrain: 'ice', cylinders: 8, crank: 'cross-plane', bankPattern: CROSS_PLANE_BANKS, cylGains: V8_CROSS_GAINS,
+    pipeHz: [72, 85], pipeFeedback: 0.34, pipeLpHz: 1250, bankSpread: 0.17,
+    pulseGain: 1.22, pulseDecayMs: 2.65, exhaustGrit: 0.48, harmonicMix: 0.32, idleLope: 0.06, revSlew: 0.85,
+    harmonics: [0.42, 0.28, 0.78, 0.32, 0.15, 0.07],
+    satDriveOn: 2.3, satDriveOff: 0.74, satAsym: 0.20,
+    formants: [f(90, 1.5, 5.2), f(245, 1.7, 4.8), f(640, 1.7, 3.8), f(1850, 1.4, 2.7)],
+    intakeBaseHz: 165, intakeSlopePerRpm: 0.1, intakeQ: 1.6, intakeGain: 0.48,
+    headerFireMult: 1.5, headerQ: 1.8, headerGain: 0.28,
+    wotLpHz: 3150, offLpHz: 305, gasNoiseGain: 0.18, overrunHollowGain: 0.32,
+    shiftCutMs: 110, shiftBark: 0.28, shiftClack: 0.18, overrunRate: 0, overrunGain: 0, overrunToneHz: 180,
+    masterGain: 0.227, offLoadMakeup: 1.5, idleMakeup: 1.58,
+  },
+
+  // McLaren 720S: twin-turbo flat-plane V8, smoother pipes and softer shifts than the 765LT.
+  '720s': {
+    ...catalogFields('720s'),
+    powertrain: 'ice', cylinders: 8, crank: 'flat-plane', bankPattern: FLAT_PLANE_BANKS, cylGains: V8_FLAT_GAINS,
+    pipeHz: [115, 128], pipeFeedback: 0.42, pipeLpHz: 2700, bankSpread: 0.12,
+    pulseGain: 1.25, pulseDecayMs: 1.95, exhaustGrit: 0.67, harmonicMix: 0.31, idleLope: 0.035, revSlew: 1.32,
+    harmonics: [0, 0, 0.66, 0.42, 0.34, 0.16],
+    satDriveOn: 2.85, satDriveOff: 0.74, satAsym: 0.20,
+    formants: [f(122, 1.6, 3.8), f(430, 2.0, 6.2), f(1170, 2.2, 5.7), f(2850, 1.9, 4.4)],
+    intakeBaseHz: 290, intakeSlopePerRpm: 0.14, intakeQ: 1.8, intakeGain: 0.32,
+    headerFireMult: 2.0, headerQ: 2.2, headerGain: 0.36,
+    wotLpHz: 4700, offLpHz: 380, gasNoiseGain: 0.20, overrunHollowGain: 0.36,
+    turbo: { minHz: 3200, maxHz: 8900, gain: 0.05, spoolUpSec: 0.21, spoolDownSec: 0.27, rushGain: 0.22, bovKind: 'whoosh', bovGain: 0.82 },
+    shiftCutMs: 35, shiftBark: 0.92, shiftClack: 0.52, overrunRate: 12, overrunGain: 0.68, overrunToneHz: 340,
+    masterGain: 0.190, offLoadMakeup: 1.85, idleMakeup: 0.96,
+  },
+
+  // Lamborghini Revuelto: 6.5 L naturally aspirated V12 with electric drive low in the range.
+  revuelto: {
+    ...catalogFields('revuelto'),
+    powertrain: 'hybrid', cylinders: 12, crank: 'v12-60', bankPattern: V12_BANKS, cylGains: V12_GAINS,
+    pipeHz: [158, 167], pipeFeedback: 0.44, pipeLpHz: 4400, bankSpread: 0.14,
+    pulseGain: 1.16, pulseDecayMs: 1.48, exhaustGrit: 0.58, harmonicMix: 0.35, idleLope: 0.025, revSlew: 2.0,
+    harmonics: [0, 0.02, 0.72, 0.40, 0.60, 0.24],
+    satDriveOn: 2.60, satDriveOff: 0.64, satAsym: 0.16,
+    formants: [f(162, 1.8, 3.2), f(605, 2.0, 4.6), f(1760, 2.3, 6.4), f(4100, 2.2, 4.8)],
+    intakeBaseHz: 355, intakeSlopePerRpm: 0.27, intakeQ: 2.4, intakeGain: 0.47,
+    headerFireMult: 2, headerQ: 2.4, headerGain: 0.40,
+    wotLpHz: 7100, offLpHz: 410, gasNoiseGain: 0.20, overrunHollowGain: 0.38,
+    hybridMotor: { minHz: 310, maxHz: 2250, gain: 0.14, lowRpmBias: 0.78 },
+    shiftCutMs: 32, shiftBark: 1.05, shiftClack: 0.47, overrunRate: 12, overrunGain: 0.82, overrunToneHz: 390,
+    masterGain: 0.115, offLoadMakeup: 3.45, idleMakeup: 0.88, intakeHowl: 0.72,
   },
 };
 

@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CARS } from '../src/car/catalog';
+import { PATROL } from '../src/car/catalog/patrol';
 import { rpmLabel } from '../src/car/dashScreen';
 import {
   LIMITS, REQUIRED_NODES, WHEELS, apply, meshCentreInParent, originOf, readGlbJson, summariseGlb, type GlbSummary,
@@ -11,7 +12,7 @@ import { camberOf, cornerOf, smallestAxis } from '../src/car/modelGeometry';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const built = (model: string): string => path.join(ROOT, 'public/assets', model);
 
-describe.each(CARS.map((entry) => [entry.spec.id, entry] as const))('the %s model', (_id, { spec, look }) => {
+describe.each([...CARS, PATROL].map((entry) => [entry.spec.id, entry] as const))('the %s model', (_id, { spec, look }) => {
   const file = built(look.model);
   let glb: GlbSummary;
   beforeAll(() => {
@@ -76,10 +77,11 @@ describe.each(CARS.map((entry) => [entry.spec.id, entry] as const))('the %s mode
     expect(glb.assetExtras.license).toBe(look.credit.licence);
     expect(glb.assetExtras.title).toBe(look.credit.title);
     // The raw models are not in the repository; check them when they are here.
-    const source = path.join(ROOT, 'assets-raw/cars', `${spec.id}.glb`);
+    const source = path.join(ROOT, 'assets-raw/cars', spec.id === '765lt' ? '765lt-v2.glb' : `${spec.id}.glb`);
     if (existsSync(source)) {
       const raw = readGlbJson(new Uint8Array(readFileSync(source)));
-      expect(raw.asset?.extras?.license).toBe(look.credit.licence);
+      // The supplied patrol GLB has no attribution block.
+      expect(raw.asset?.extras?.license).toBe(spec.id === 'patrol' ? undefined : look.credit.licence);
     }
   });
 

@@ -56,6 +56,8 @@ export interface Player {
   /** Half the body's length and width, from the car's spec. */
   readonly halfLength: number;
   readonly halfWidth: number;
+  /** How hard it presses whoever it is stuck behind to move over; 1 (or absent) is a patient driver. */
+  readonly push?: number;
 }
 
 /** World heading (0 faces -Z, positive turns right). */

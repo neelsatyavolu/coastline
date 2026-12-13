@@ -10,10 +10,12 @@ import { createDamageKeeper } from '../car/damage/state';
 import { createWear } from '../car/damage/visuals';
 import { speedOf } from '../car/physics';
 import { createInput, type Action } from '../core/input';
+import { driveStyle, nextDriveStyle } from '../car/driveStyle';
 import { savePreferences, staysMuted, type Preferences } from '../core/settings';
 import { createCarSwap } from '../garage/carSwap';
 import { withChoice, type GarageChoice } from '../garage/choice';
 import { createTurntable } from '../garage/turntable';
+import { PATROL_START, rolling } from '../patrol/pursuit';
 import { createPhotoSession } from '../photo/session';
 import { createRadio } from '../radio/radio';
 import { createRadioPanel } from '../radio/panel';
@@ -61,7 +63,9 @@ export function createGame(
   const mirror = createMirror(renderer, stage, element('hud'));
   const rig = createCameraRig(innerWidth / innerHeight);
   rig.setCar(stage.entry);
-  const simulation = createSimulation(60, stage.features, stage.events);
+  const patrol = stage.entry.spec.id === 'patrol';
+  const startS = patrol ? PATROL_START : 60;
+  const simulation = createSimulation(startS, stage.features, stage.events);
   let spec = stage.entry.spec;
   let chosen = initialChoice;
   const turntable = createTurntable();
@@ -261,6 +265,7 @@ export function createGame(
   }
 
   function act(action: Action): void {
+    if (patrol && (action === 'autopilot' || action === 'driveStyle' || action === 'pit')) return;
     if (action === 'photo') {
       if (photo.active) leavePhoto();
       else enterPhoto();
@@ -273,6 +278,14 @@ export function createGame(
     } else if (action.startsWith('view')) {
       setView(Number(action.slice(4)) - 1);
     } else if (action === 'reset') {
+      if (patrol) {
+        simulation.reset(rolling(spec, PATROL_START, 25));
+        damage.reset();
+        setOff = simulation.distance;
+        rig.snap();
+        hud.announce('New pursuit');
+        return;
+      }
       simulation.reset();
       rig.snap();
       const repair = shared ? 'none' : damage.repair();
@@ -280,7 +293,15 @@ export function createGame(
     } else if (action === 'autopilot') {
       auto = !auto;
       if (!auto && rig.view === 'cinema') setView(0);
-      hud.announce(auto ? 'The car is driving. Steer to take over.' : 'You have the wheel');
+      // The director's cuts are the view to watch it from.
+      if (auto && phase === 'driving') rig.view = 'cinema';
+      hud.announce(auto ? `Self-driving: ${driveStyle(preferences.selfDrive).name}. Steer to take over.` : 'You have the wheel');
+    } else if (action === 'driveStyle') {
+      const style = nextDriveStyle(preferences.selfDrive);
+      preferences = { ...preferences, selfDrive: style.id };
+      savePreferences(preferences);
+      menu.showPreferences(preferences);
+      hud.announce(auto ? `Self-driving: ${style.name}` : `Self-driving mode: ${style.name}. P to let the car drive.`);
     } else if (action === 'mute') {
       muted = !muted;
       applyVolume();
@@ -317,10 +338,11 @@ export function createGame(
     const { selfDriving, tookOver } = running ? wheel.frame(auto) : { selfDriving: auto, tookOver: false };
     if (tookOver) simulation.takeOver();
     const events = running
-      ? simulation.advance(step, controls, { ...preferences, spec }, auto)
+      ? simulation.advance(step, controls, { ...preferences, spec }, auto, driveStyle(preferences.selfDrive))
       : { shifts: [], impact: 0 };
     // Held back while paused, so nothing is scored or chased on a still frame.
     const happened = running ? stage.events.drain() : [];
+    for (const event of happened) if (event.type === 'overtake') rig.pass(event.side);
     const bumps = events.bumps ?? [];
     damage.step(shared ? bumps.map((b) => ({ ...b, speed: b.speed * shared.dentScale })) : bumps, happened, step, selfDriving);
     const car = simulation.view;
@@ -490,7 +512,7 @@ export function createGame(
 
     hud.update({
       speed, distance: phase === 'title' ? 0 : simulation.distance - setOff, gear, revs, units: preferences.units,
-      flag: auto ? 'Self-driving' : preferences.assist === 'off' ? 'Help off' : '',
+      flag: auto ? `Self-driving · ${driveStyle(preferences.selfDrive).name}` : preferences.assist === 'off' ? 'Help off' : '',
     });
 
     // Sharp bend warnings are for traffic going up the road.
@@ -581,10 +603,11 @@ export function createGame(
       start(watch) {
         if (phase !== 'title' || swap.busy) return;
         phase = 'driving';
+        if (patrol) watch = false;
         auto = watch;
-        // Driving starts from rest; watching carries on from where the tour is.
+        // Patrol starts at speed. Watching carries on from where the tour is.
         if (!watch) {
-          simulation.reset(20);
+          simulation.reset(patrol ? rolling(spec, PATROL_START, 25) : 20);
           damage.reset();
         }
         setOff = simulation.distance;
@@ -631,7 +654,7 @@ export function createGame(
     },
     async run() {
       setFarAhead(PROFILES[preferences.quality].farAhead);
-      await stage.world.ready(60, (f) => menu.progress(0.6 + f * 0.4, 'Shaping the cliffs'));
+      await stage.world.ready(startS, (f) => menu.progress(0.6 + f * 0.4, 'Shaping the cliffs'));
       applyQuality();
       addEventListener('resize', resize);
       document.addEventListener('visibilitychange', () => {

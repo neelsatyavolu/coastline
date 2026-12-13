@@ -3,7 +3,7 @@ import type { Controls } from '../car/physics';
 import { browserPad, createGamepadDriver } from './gamepad';
 
 export type Action =
-  | 'camera' | 'reset' | 'autopilot' | 'mute' | 'hud' | 'fullscreen' | 'menu' | 'race' | 'photo' | 'warp' | 'pit'
+  | 'camera' | 'reset' | 'autopilot' | 'driveStyle' | 'mute' | 'hud' | 'fullscreen' | 'menu' | 'race' | 'photo' | 'warp' | 'pit'
   | `view${1 | 2 | 3 | 4 | 5 | 6 | 7}`;
 
 const HELD = {
@@ -15,7 +15,7 @@ const HELD = {
 } as const;
 
 const PRESSED: Record<string, Action> = {
-  KeyC: 'camera', KeyR: 'reset', KeyP: 'autopilot', KeyM: 'mute', KeyH: 'hud', KeyF: 'fullscreen', Escape: 'menu',
+  KeyC: 'camera', KeyR: 'reset', KeyP: 'autopilot', KeyN: 'driveStyle', KeyM: 'mute', KeyH: 'hud', KeyF: 'fullscreen', Escape: 'menu',
   Enter: 'race', NumpadEnter: 'race',
   KeyO: 'photo',
   KeyT: 'warp',

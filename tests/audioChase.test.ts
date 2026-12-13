@@ -277,6 +277,27 @@ describe('S5: Traffic, Police, Crashes, bendAhead & Game/UI Audio', () => {
     expect(yelp.cyclesPerSec).toBeLessThanOrEqual(4.0);
   });
 
+  it('switches the patrol recordings without leaking voices, muffles them inside and releases on shutdown', () => {
+    const r = new OfflineRenderer(RATE);
+    r.graph.registerModule(new PoliceDsp(RATE, r.graph.samples));
+    r.graph.setCar('patrol');
+    for (const id of ['patrol_wail', 'patrol_yelp', 'patrol_phaser']) {
+      r.graph.samples.loadSample({ ...decodeSharedSample(id)!, car: 'patrol' });
+    }
+    const base = defaultAudioFrame();
+    const play = (siren: 'wail' | 'yelp' | 'phaser' | 'off', view: 'chase' | 'cockpit') => {
+      r.graph.setPolice({ units: [{ id: 1, pos: [0, 1.4, 0], vel: [0, 0, 0], siren }], helicopter: null });
+      const out = r.render(1, () => ({ ...base, camera: { ...base.camera, view } }));
+      expect(r.graph.samples.activeVoiceCount()).toBe(siren === 'off' ? 0 : 1);
+      return integratedLufs(out.left.subarray(RATE / 2), out.right.subarray(RATE / 2), RATE);
+    };
+    expect(play('wail', 'chase')).toBeGreaterThan(-40);
+    const outside = play('yelp', 'chase');
+    expect(play('yelp', 'cockpit')).toBeLessThan(outside);
+    expect(play('phaser', 'chase')).toBeGreaterThan(-40);
+    play('off', 'cockpit');
+  });
+
   it('spatialises recorded sirens and helicopter through SpatialProcessor and matches synth loudness within 2 dB', () => {
     const polSamples = ['siren_wail', 'siren_yelp', 'siren_phaser', 'heli_rotor']
       .map(decodeSharedSample)

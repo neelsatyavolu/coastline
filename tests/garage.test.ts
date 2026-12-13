@@ -137,7 +137,7 @@ describe('the figures', () => {
     for (const { spec, look } of CARS) {
       const credit = creditOf(look);
       expect(credit.title, spec.id).toBe(look.credit.title);
-      expect(credit.author, spec.id).toMatch(/^[\w ]+$/);
+      expect(credit.author, spec.id).toMatch(/^[\w ]+(?:™\uFE0F?)?$/u);
       expect(credit.url, spec.id).toMatch(/^https:\/\/sketchfab\.com\//);
       // The Supra's author published it under Sketchfab's own licence, not Creative Commons.
       if (spec.id === 'supra') {

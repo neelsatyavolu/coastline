@@ -341,7 +341,9 @@ export class SampleBank {
 
     for (const entry of carEntries(manifest, this.activeCar)) {
       if (!this.carLoaded.has(entry.id) && !queuedIds.has(entry.id)) {
-        this.pendingQueue.push({ entry, epoch });
+        // The cruiser starts with its siren already sounding.
+        if (entry.car === 'patrol' && !entry.rpm) this.pendingQueue.unshift({ entry, epoch });
+        else this.pendingQueue.push({ entry, epoch });
         queuedIds.add(entry.id);
       }
     }

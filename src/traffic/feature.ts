@@ -9,6 +9,7 @@ import { blend } from './render/pose';
 import { createTrafficSound } from './sound';
 import { pitTargets } from '../pit/targets';
 import { createEncounters } from './sim/encounters';
+import { createOvertaker } from './sim/overtake';
 import { createTraffic, playerOn, type Body } from './sim/traffic';
 import { createVehicle, createRandom } from './sim/spawn';
 import { headroom } from './sim/headroom';
@@ -20,6 +21,9 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
   const traffic = createTraffic((s, u) => fleet.hidden(s, u));
   const sound = createTrafficSound();
   const encounters = createEncounters(events);
+  /** How hard the self-driving car presses traffic to move over, until the next step. */
+  let push = 1;
+  const overtaker = createOvertaker();
   const forward = new THREE.Vector3();
   const right = new THREE.Vector3();
   /** The vehicles as they were one step ago. */
@@ -61,7 +65,8 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
     camera.getWorldDirection(forward);
     right.crossVectors(forward, camera.up).normalize();
     const speed = speedOf(car);
-    const track = sound.update(shown, {
+    const heard = frame.carId === 'patrol' ? shown.concat(traffic.others) : shown;
+    const track = sound.update(heard, {
       x: camera.position.x, z: camera.position.z - frame.originS, rightX: right.x, rightZ: right.z,
       vx: frame.view === 'cinema' ? 0 : Math.sin(car.heading) * speed,
       vz: frame.view === 'cinema' ? 0 : -Math.cos(car.heading) * speed,
@@ -74,6 +79,7 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
 
   const feature: Feature = {
     group: fleet.group,
+    trafficSim: traffic,
     update(frame) {
       traffic.level = frame.traffic;
       traffic.closed = frame.closedAt();
@@ -85,19 +91,30 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
     collide(car, dt, spec) {
       body = spec;
       before = traffic.vehicles;
-      const hit = traffic.step(car, dt, spec);
+      const hit = traffic.step(car, dt, spec, spec.id === 'patrol' ? 8 : push);
+      push = 1;
       steps++;
       encounters.step(spec, hit?.car ?? car, traffic.vehicles, hit?.contacts ?? [], dt);
       if (hit?.pitted !== undefined) events.emit({ type: 'pit', target: 'traffic', id: hit.pitted });
       if (hit && hit.impact > 0) crash = Math.max(crash, hit.impact);
       return hit;
     },
-    autopilotLimit: (car) => traffic.limit(car),
+    autopilotLimit: (car, style, lane) => traffic.limit(car, style, lane),
+    autopilotPass(car, style, dt) {
+      push = style.push;
+      const plan = overtaker.plan(playerOn(car, body), traffic.others.length > 0 ? traffic.vehicles.concat(traffic.others) : traffic.vehicles, style, dt);
+      if (overtaker.began !== 0) events.emit({ type: 'overtake', side: overtaker.began });
+      return plan;
+    },
     reset(car) {
+      overtaker.reset();
       traffic.clearAround(car);
       encounters.reset();
     },
-    takeOver: () => encounters.forgetPasses(),
+    takeOver() {
+      overtaker.reset();
+      encounters.forgetPasses();
+    },
     headroom: (x, z) => headroom(shown, x, z),
     vehicles: () => shown,
     spinnable: () => pitTargets(shown),

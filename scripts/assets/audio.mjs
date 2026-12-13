@@ -167,6 +167,44 @@ const SOURCES = {
     downloadUrl: `${WM_DL}6/6a/Jaguar_F-Pace_with_Fi_Exhaust_-_engine_and_exhaust_sound_%28YouTube_I1VO4DT94gg%29.opus`,
     sha256: 'ddf35080c7cb0e6660f4c4e16ecfcd39f15527db0227b5207e0f59abd5130095',
   },
+  'wm_durango_srt.opus': {
+    author: 'DrivingTheNation (YouTube)',
+    licence: 'CC-BY-3.0',
+    sourceUrl: `${WM}File:Dodge_Durango_-_engine_and_exhaust_sound_(YouTube_9rL59MNOHIg).opus`,
+    downloadUrl: `${WM_DL}9/91/Dodge_Durango_-_engine_and_exhaust_sound_%28YouTube_9rL59MNOHIg%29.opus`,
+    sha256: 'f6a3db4a5335fa33bb7abe0d7a58f591bd1d52c0bf068b984931d05b8e376735',
+    notes: 'Dodge Durango SRT 392 on track, a larger Hemi V8 standing in for the patrol sedan. Low-pass filtered at 540 Hz to reduce wind and tyre noise.',
+    lowpass: 540,
+  },
+  'wm_aventador_svj.opus': {
+    author: 'FiExhaust (YouTube)',
+    licence: 'CC-BY-3.0',
+    sourceUrl: `${WM}File:Lamborghini_Aventador_SVJ_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_NCbywZoYDKE).opus`,
+    downloadUrl: `${WM_DL}c/c5/Lamborghini_Aventador_SVJ_with_Fi_Exhaust_-_engine_and_exhaust_sound_%28YouTube_NCbywZoYDKE%29.opus`,
+    sha256: 'e5353227c48e117b3404fec1176d45d7e2f0dc0aaa0b9c5d5040ed82140218d2',
+    notes: 'Aventador SVJ 6.5 L V12 with Fi Exhaust standing in for the Revuelto',
+  },
+  'fs_whelen_wail.mp3': {
+    author: 'Jefflix',
+    licence: 'CC0',
+    sourceUrl: 'https://freesound.org/people/Jefflix/sounds/157867/',
+    downloadUrl: 'https://cdn.freesound.org/previews/157/157867_2859370-hq.mp3',
+    sha256: '004ed5a25bb4522ff63ebc312254db11640fd3b29a05e36e6f29b52af4764caf',
+  },
+  'fs_whelen_yelp.mp3': {
+    author: 'Jefflix',
+    licence: 'CC0',
+    sourceUrl: 'https://freesound.org/people/Jefflix/sounds/157866/',
+    downloadUrl: 'https://cdn.freesound.org/previews/157/157866_2859370-hq.mp3',
+    sha256: '64b7c532055b476338a87c17f388b8a75fb62471c01b27a94ea1b5add30d95ff',
+  },
+  'fs_whelen_piercer.mp3': {
+    author: 'Jefflix',
+    licence: 'CC0',
+    sourceUrl: 'https://freesound.org/people/Jefflix/sounds/157868/',
+    downloadUrl: 'https://cdn.freesound.org/previews/157/157868_2859370-hq.mp3',
+    sha256: 'ae1348be8d65c5fbf067b93f8e69d6be92cfa395c56b20baa94ea4e9c4b60183',
+  },
   'wm_whelen_siren.ogg': {
     author: 'Heggyhomolit',
     licence: 'CC0',
@@ -355,6 +393,10 @@ const stereo = (id, source, start, duration, loop = false, zipMember, xfadeSec) 
 
 /** Curated, auditioned output assets (engine loops strictly steady within +-1.5% & labelled from measured f0). */
 const ASSETS = [
+  // Direct-miked siren loops load with the player's cruiser, before the ambient sounds.
+  { ...mono('patrol_wail', 'fs_whelen_wail.mp3', 5.11, 4.74, true), car: 'patrol', outPath: 'cars/patrol_wail.m4a' },
+  { ...mono('patrol_yelp', 'fs_whelen_yelp.mp3', 2.24, 3.68, true), car: 'patrol', outPath: 'cars/patrol_yelp.m4a' },
+  { ...mono('patrol_phaser', 'fs_whelen_piercer.mp3', 3.0, 1.72, true), car: 'patrol', outPath: 'cars/patrol_phaser.m4a' },
   // Per-car steady-RPM engine packs
   carLoop('vanquish_on_1', 'vanquish', 1340, 'on', 'wm_dbs_v12.opus', 110.6, 1.9),
   carLoop('vanquish_off_1', 'vanquish', 1390, 'off', 'wm_dbs_v12.opus', 198.2, 1.5),
@@ -380,6 +422,13 @@ const ASSETS = [
   carLoop('m4gt3_on_1', 'm4gt3', 1160, 'on', 'wm_m4comp.opus', 4.1, 0.7),
   carLoop('m4gt3_on_2', 'm4gt3', 3060, 'on', 'wm_m4comp.opus', 22.0, 0.6),
   carLoop('m4gt3_on_3', 'm4gt3', 4680, 'on', 'wm_m3_fi.opus', 35.45, 0.45),
+  carLoop('720s_on_1', '720s', 2110, 'on', 'wm_mclaren_720s_novitec.opus', 116.547, 0.92),
+  carLoop('720s_on_2', '720s', 5550, 'on', 'wm_mclaren_720s_novitec.opus', 12.0, 0.52),
+  carLoop('revuelto_on_1', 'revuelto', 940, 'on', 'wm_aventador_svj.opus', 131.6, 1.2),
+  carLoop('revuelto_on_2', 'revuelto', 2240, 'on', 'wm_aventador_svj.opus', 148.76, 0.25),
+  // Firing frequencies near 180 and 340 Hz. The upper band has a stronger third crank order at 255 Hz.
+  carLoop('patrol_on_1', 'patrol', 2700, 'on', 'wm_durango_srt.opus', 181.24, 0.46),
+  carLoop('patrol_on_2', 'patrol', 5090, 'on', 'wm_durango_srt.opus', 216.95, 1.1),
 
   // Shared engine FX
   mono('start_v8', 'wm_amg_gt.opus', 3.5, 2.5),
@@ -462,12 +511,13 @@ async function ensureRawSources() {
   }
 }
 
-function decodeToFloat32(inputPath, startSec, durationSec, sampleRate, channels) {
+function decodeToFloat32(inputPath, startSec, durationSec, sampleRate, channels, lowpass) {
   const args = ['-v', 'error'];
   if (startSec > 0) args.push('-ss', String(startSec));
   args.push('-i', inputPath);
   if (durationSec > 0) args.push('-t', String(durationSec));
-  args.push('-af', 'highpass=f=22', '-f', 'f32le', '-acodec', 'pcm_f32le', '-ar', String(sampleRate), '-ac', String(channels), 'pipe:1');
+  const filter = lowpass ? `highpass=f=22,lowpass=f=${lowpass}` : 'highpass=f=22';
+  args.push('-af', filter, '-f', 'f32le', '-acodec', 'pcm_f32le', '-ar', String(sampleRate), '-ac', String(channels), 'pipe:1');
   const buf = execFileSync('ffmpeg', args, { maxBuffer: 64 * 1024 * 1024 });
   const frames = Math.floor(buf.byteLength / (4 * channels));
   const left = new Float32Array(frames);
@@ -779,7 +829,7 @@ async function build() {
       const xfadeSec = asset.xfadeSec ?? CROSSFADE_SEC;
       // Decode slightly longer slice for loops so correlation search has room to find the best period
       const extraSec = asset.loop ? xfadeSec + ((asset.duration ?? 0) > 4 ? 0.6 : 0.2) : 0;
-      const decoded = decodeToFloat32(inputPath, asset.start ?? 0, (asset.duration ?? 0) + extraSec, asset.sampleRate, asset.channels);
+      const decoded = decodeToFloat32(inputPath, asset.start ?? 0, (asset.duration ?? 0) + extraSec, asset.sampleRate, asset.channels, srcMeta.lowpass);
       normalizeAndRemoveDc(decoded.left, decoded.right, 0.84);
 
       const stagedOut = path.join(stageDir, asset.outPath);

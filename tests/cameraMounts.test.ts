@@ -62,7 +62,7 @@ function fakeModel(entry: CarEntry): CarModel {
   return { root, body, look: entry.look } as unknown as CarModel;
 }
 
-const RIGHT_HAND_DRIVE = new Set(['supra']);
+const RIGHT_HAND_DRIVE = new Set(['supra', '765lt']);
 /** One seat behind the other, the driver's in the middle. */
 const CENTRE_SEAT = new Set(['czinger', 'rb19']);
 

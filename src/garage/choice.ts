@@ -22,7 +22,7 @@ export function paintFor({ look }: CarEntry, paint: number, points: number): num
  */
 export function initialChoice(progress: Progress, search: string): GarageChoice {
   const asked = new URLSearchParams(search).get('car');
-  const entry = carById(asked ?? progress.car);
+  const entry = CARS.find(({ spec }) => spec.id === (asked ?? progress.car)) ?? carById('gt3');
   return { car: entry.spec.id, paint: asked === null ? paintFor(entry, progress.paint, progress.points) : 0 };
 }
 

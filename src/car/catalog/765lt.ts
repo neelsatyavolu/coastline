@@ -17,7 +17,7 @@ export const LT765: CarEntry = {
     halfLength: 2.3,
     // The body's middle, measured from the built model.
     bodyAhead: 0.14,
-    track: 1.637,
+    track: 1.585,
     wheelRadius: 0.339,
 
     // The lightest and most track-bred of the three: more grip, quicker to turn.
@@ -56,27 +56,29 @@ export const LT765: CarEntry = {
       { name: 'Burton Blue', colour: 0x0b2f7c },
     ],
     materials: [
-      { match: /Paint_Material$/, role: 'paint' },
-      { match: /Window_Material$/, role: 'glass', tune: { color: 0x07090b, opacity: 0.28 } },
-      // Tyre, rim and disc share this one material.
-      { match: /Wheel1D_Material$/, role: 'trim', tune: { roughness: 0.55, envMapIntensity: 0.7 } },
-      { match: /(InteriorA|SeatBelt|Carbon1M|Grille6A)_Material$/, role: 'cabin' },
-      { match: /LightA_Material$/, role: 'lamp' },
-      { match: /./, role: 'trim' },
+      { match: /^Material\.(002|003)$/, role: 'paint' },
+      { match: /^Material\.(001|006)$/, role: 'glass', tune: { color: 0x07090b, opacity: 0.28 } },
+      { match: /^Material\.010$/, role: 'glass', tune: { opacity: 0.12 } },
+      { match: /^Material\.014$/, role: 'tyre' },
+      { match: /^Alloy$/, role: 'metal', tune: { color: 0x65676c, roughness: 0.29 } },
+      { match: /^Material\.(004|012)$/, role: 'metal', tune: { color: 0x575a5d, roughness: 0.36 } },
+      { match: /^Material\.(022|023|024)$/, role: 'cabin', tune: { color: 0x1a1c20 } },
+      { match: /^Material\.(026|027)$/, role: 'cabin', tune: { color: 0x0d1015, roughness: 0.28 } },
+      { match: /^Material\.(028|029)$/, role: 'cabin', tune: { color: 0x25282b } },
     ],
     dash: 'race',
     mounts: {
-      cockpit: { eye: [-0.32, 0.96, -0.15], aim: [-0.3, 0.43, -3], fov: 62 },
+      cockpit: { eye: [0.328, 0.99, -0.22], aim: [0.31, 0.59, -3], fov: 62 },
       hood: { eye: [0, 1.0, -1.3], aim: [0, 0.72, -7], fov: 66 },
       bumper: { eye: [0, 0.4, -2.52], aim: [0, 0.4, -8], fov: 70 },
       wheel: { eye: [1.63, 0.6, 2.35], aim: [0.8, 0.4, -2], fov: 62 },
     },
     chase: { distance: 5.8, height: 1.65 },
     credit: {
-      title: '2022 McLaren 765LT',
-      author: 'Ddiaz Design (https://sketchfab.com/ddiaz-design)',
-      url: 'https://sketchfab.com/3d-models/2022-mclaren-765lt-7c1940823fe94e05b7ced7de8ff9fe48',
-      licence: 'CC-BY-NC-SA-4.0 (http://creativecommons.org/licenses/by-nc-sa/4.0/)',
+      title: 'Mclaren-765lt  ( With Windows ) V2',
+      author: 'Sloftm_Carz (https://sketchfab.com/SLBofficial)',
+      url: 'https://sketchfab.com/3d-models/mclaren-765lt-with-windows-v2-cc1876d0179b42aeb31e004c01a857da',
+      licence: 'CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)',
     },
   },
 };

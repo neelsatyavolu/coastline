@@ -1,3 +1,4 @@
+import { DRIVE_STYLE_IDS, type DriveStyleId } from '../car/driveStyle';
 import type { Assist } from '../car/physics';
 import type { Transmission } from '../car/drivetrain';
 import type { Quality } from '../render/quality';
@@ -16,11 +17,13 @@ export interface Preferences {
   readonly conditions: ConditionsId;
   /** Whether knocks mark the car. */
   readonly damage: 'on' | 'off';
+  /** How the car drives while it drives itself. */
+  readonly selfDrive: DriveStyleId;
 }
 
 export const DEFAULTS: Preferences = {
   assist: 'full', transmission: 'auto', units: 'mph', quality: 'auto', volume: 0.8, traffic: 'light', conditions: 'golden',
-  damage: 'on',
+  damage: 'on', selfDrive: 'standard',
 };
 
 const KEY = 'coastline.preferences';
@@ -41,6 +44,7 @@ export function parsePreferences(raw: unknown): Preferences {
     traffic: oneOf(data.traffic, ['off', 'light', 'busy'], DEFAULTS.traffic),
     conditions: oneOf(data.conditions, CONDITIONS, DEFAULTS.conditions),
     damage: oneOf(data.damage, ['on', 'off'], DEFAULTS.damage),
+    selfDrive: oneOf(data.selfDrive, DRIVE_STYLE_IDS, DEFAULTS.selfDrive),
   };
 }
 

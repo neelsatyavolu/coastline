@@ -7,12 +7,14 @@ import type * as THREE from 'three';
 import type { Audio } from '../audio/audio';
 import type { View } from '../camera/rig';
 import type { CarEntry, CarId, CarSpec } from '../car/catalog/types';
+import type { DriveStyle } from '../car/driveStyle';
 import type { CarState, Controls } from '../car/physics';
 import type { PitTarget } from '../car/pit';
 import type { Damage } from '../car/damage/state';
 import type { Loader } from '../core/assets';
 import type { Quality } from '../render/quality';
 import type { Box } from '../traffic/sim/collision';
+import type { Traffic } from '../traffic/sim/traffic';
 import type { TrafficLevel, Vehicle } from '../traffic/sim/state';
 import type { MapMarker } from '../ui/minimap';
 import type { Lod } from '../world/chunkTypes';
@@ -90,13 +92,24 @@ export interface CollisionResult {
 }
 
 export interface Feature {
+  /** Live traffic at the current physics step, for the fleeing driver. */
+  readonly trafficSim?: Traffic;
   /** Added to the scene once. The feature positions its children itself. */
   readonly group?: THREE.Object3D;
   /** Called when a chunk is shown. Must be deterministic in `index` and cheap. */
   buildChunk?(index: number, lod: Lod): ChunkContent | null;
   update?(frame: FrameContext): void;
-  /** Top speed in m/s the self-driving car should hold, e.g. behind another car. */
-  autopilotLimit?(car: CarState): number | null;
+  /**
+   * Top speed in m/s the self-driving car should hold, e.g. behind another car.
+   * `lane` is the offset it is moving to when it is passing, else undefined.
+   */
+  autopilotLimit?(car: CarState, style?: DriveStyle, lane?: number): number | null;
+  /**
+   * Once a physics step while the car drives itself: the offset across the road
+   * to hold while passing traffic, and a speed to keep under (to drop back from
+   * a pass it has given up); null to keep its lane. `autopilotLane` comes first.
+   */
+  autopilotPass?(car: CarState, style: DriveStyle, dt: number): { readonly u: number; readonly limit?: number } | null;
   /**
    * Offset across the road the self-driving car should hold instead of its lane
    * (`now`), and where it is heading (`ahead`: the gap in a roadblock, past the

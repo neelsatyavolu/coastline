@@ -22,6 +22,8 @@ export interface Menu {
   garageView(): FreeArea | null;
   /** Shows the garage at `choice` without reporting it back (the car actually on the road). */
   showChoice(choice: GarageChoice): void;
+  /** Shows settings changed from outside the menu (a key), without reporting them back. */
+  showPreferences(next: Preferences): void;
 }
 
 export interface MenuEvents {
@@ -188,7 +190,7 @@ export function createMenu(initial: Preferences, choice: GarageChoice, on: MenuE
       refresh();
       element('loading').hidden = true;
       element('ready').hidden = false;
-      const first = matchMedia('(pointer: coarse)').matches ? 'watch' : 'drive';
+      const first = matchMedia('(pointer: coarse)').matches && choice.car !== 'patrol' ? 'watch' : 'drive';
       element(first).focus();
     },
     fail(message) {
@@ -197,6 +199,10 @@ export function createMenu(initial: Preferences, choice: GarageChoice, on: MenuE
       const box = element('error');
       box.textContent = message;
       box.hidden = false;
+    },
+    showPreferences(next) {
+      preferences = next;
+      fill(settings, next);
     },
     hideStart() {
       start.classList.add('gone');

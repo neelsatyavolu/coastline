@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import type { Loader } from '../core/assets';
 import { clamp, damp } from '../core/math';
+import { glowMaterial } from '../police/glow';
+import { flash } from '../police/render';
 import { surfaceHeight } from '../world/terrain';
 import { toRoadCoords } from '../world/road';
 import { cabinFill, refine, texturesOf, type Refined } from './carMaterials';
@@ -166,6 +168,20 @@ export async function createCarModel(
   shadow.position.set(0, 0.025, -ahead);
   root.add(body, shadow);
 
+  // The patrol car's roof, grille and deck lamps share two lens materials.
+  const strobes = [...cache.values()].flatMap(({ material }) => {
+    if (!(material instanceof THREE.MeshStandardMaterial) || !/^bar_(red|blue)$/.test(material.name)) return [];
+    const red = material.name === 'bar_red';
+    const colour = red ? 0xff1606 : 0x075aff;
+    material.emissive.set(colour);
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(5, 8), glowMaterial('round', colour, 0));
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(red ? -1 : 1, 0.035, 0);
+    root.add(pool);
+    owned.add(pool.material);
+    return [{ material, pool, red }];
+  });
+
   const halfTrack = spec.track / 2;
   const pitch: Spring = { position: 0, velocity: 0 };
   const roll: Spring = { position: 0, velocity: 0 };
@@ -230,6 +246,14 @@ export async function createCarModel(
       }
 
       sun.value = damp(sun.value, extras.sunVisibility, 7, dt);
+      if (strobes.length) {
+        const beat = flash(time);
+        for (const { material, pool, red } of strobes) {
+          const pulse = red ? beat.red : beat.blue;
+          material.emissiveIntensity = 0.12 + 8 * pulse;
+          pool.material.uniforms.uOpacity.value = 0.25 * pulse;
+        }
+      }
       for (const lamp of lamps.brake) lamp.emissiveIntensity = state.brake > 0.08 && state.drivetrain.gear > 0 ? 5.5 : 0.55;
       dash.draw(extras.readout);
 

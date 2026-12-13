@@ -8,8 +8,8 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTMeshoptCompression, KHRMeshQuantization } from '@gltf-transform/extensions';
-import { dequantize, prune, quantize, reorder, weld } from '@gltf-transform/functions';
-import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
+import { dequantize, prune, quantize, reorder, simplifyPrimitive, weldPrimitive, weld } from '@gltf-transform/functions';
+import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import { fetchSources, RAW } from './traffic-fetch.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
@@ -92,11 +92,28 @@ async function supercarSources(io) {
   await fs.mkdir(path.join(RAW, 'supercars'), { recursive: true });
   for (const id of SUPERCARS) {
     const doc = await io.read(path.join(ROOT, 'public/assets/models/cars', `${id}.glb`));
+    // The windowed 765LT uses numbered materials. Name them for the traffic part classifier.
+    if (id === '765lt') for (const material of doc.getRoot().listMaterials()) {
+      const name = material.getName();
+      if (/^Material\.(001|006|010)$/.test(name)) material.setName('glass');
+      else if (/^Material\.(022|023|024|028|029)$/.test(name)) material.setName('interior');
+      else if (!/^Material\.(002|003)$/.test(name)) material.setName('black');
+    }
     for (const texture of doc.getRoot().listTextures()) texture.dispose();
     for (const name of ['EXT_meshopt_compression', 'KHR_mesh_quantization', 'KHR_texture_basisu', 'EXT_texture_webp']) {
       doc.getRoot().listExtensionsUsed().find((e) => e.extensionName === name)?.dispose();
     }
     await doc.transform(dequantize(), prune());
+    // Thin doubled panels on this model leave spikes when decimated directly in Blender.
+    if (id === '765lt') {
+      await MeshoptSimplifier.ready;
+      for (const mesh of doc.getRoot().listMeshes()) for (const part of mesh.listPrimitives()) {
+        if (part.getIndices().getCount() < 3000) continue;
+        part.setAttribute('NORMAL', null);
+        weldPrimitive(part);
+        simplifyPrimitive(part, { simplifier: MeshoptSimplifier, ratio: 0.12, error: 0.01 });
+      }
+    }
     await new NodeIO().registerExtensions(ALL_EXTENSIONS).write(path.join(RAW, 'supercars', `${id}.glb`), doc);
   }
 }

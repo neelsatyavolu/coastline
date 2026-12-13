@@ -1,5 +1,6 @@
 /** Runs the car at a fixed rate and blends between steps for smooth frames. */
 import { autopilot } from '../car/autopilot';
+import { STANDARD, type DriveStyle } from '../car/driveStyle';
 import { sideOf, type Bump } from '../car/damage/state';
 import { spawn, speedOf, stepCar, type CarState, type Controls, type Settings, type Telemetry } from '../car/physics';
 import { lerp, wrapAngle } from '../core/math';
@@ -37,9 +38,10 @@ export interface Simulation {
   readonly view: CarState;
   readonly telemetry: Telemetry;
   readonly distance: number;
-  advance(dt: number, controls: Controls, settings: Settings, auto: boolean): Events;
-  /** Puts the car back in its lane, stationary. */
-  reset(s?: number): void;
+  /** `style` is how the car drives while it drives itself. */
+  advance(dt: number, controls: Controls, settings: Settings, auto: boolean, style?: DriveStyle): Events;
+  /** Return to the lane at rest, or start with a supplied rolling state. */
+  reset(s?: number | CarState): void;
   /** The player has taken the wheel: what the car had begun is not theirs. */
   takeOver(): void;
 }
@@ -72,6 +74,15 @@ function laneFor(features: readonly Feature[], car: CarState): { now: number; ah
   for (const feature of features) {
     const lane = feature.autopilotLane?.(car);
     if (lane) return lane;
+  }
+  return null;
+}
+
+/** Where the first feature with a view on passing traffic wants the self-driving car, else null. */
+function passFor(features: readonly Feature[], car: CarState, style: DriveStyle): { u: number; limit?: number } | null {
+  for (const feature of features) {
+    const pass = feature.autopilotPass?.(car, style, STEP);
+    if (pass) return pass;
   }
   return null;
 }
@@ -109,7 +120,7 @@ export function createSimulation(
     get view() { return view; },
     get telemetry() { return telemetry; },
     get distance() { return distance; },
-    advance(dt, controls, settings, auto) {
+    advance(dt, controls, settings, auto, style = STANDARD) {
       carry = Math.min(carry + dt, STEP * MAX_STEPS);
       // A tap between physics steps must not be lost.
       queuedUp ||= controls.shiftUp;
@@ -125,9 +136,14 @@ export function createSimulation(
         carry -= STEP;
         previous = current;
         const lane = auto ? laneFor(features, current) : null;
+        const pass = auto && !lane ? passFor(features, current, style) : null;
         const probe = lane ? across(current, lane.ahead) : current;
         const input = auto
-          ? autopilot(settings.spec, current, Math.min(31, ...features.map((f) => f.autopilotLimit?.(probe) ?? 31)), lane?.now)
+          ? autopilot(
+            settings.spec, current,
+            Math.min(style.cruise, pass?.limit ?? Infinity, ...features.map((f) => f.autopilotLimit?.(probe, style, pass?.u) ?? Infinity)),
+            lane?.now ?? pass?.u, style,
+          )
           : features.reduce((now, f) => f.steer?.(current, now, settings.spec, STEP) ?? now,
             { ...controls, shiftUp: queuedUp, shiftDown: queuedDown });
         queuedUp = queuedDown = false;
@@ -179,14 +195,14 @@ export function createSimulation(
       view = interpolate(previous, current, carry / STEP);
       return { shifts, impact, barrierSide, recovered, bumps };
     },
-    reset(s = toRoadCoords(current.x, current.z).s) {
-      current = previous = view = idling(spawn(s));
+    reset(start: number | CarState = -current.z) {
+      current = previous = view = idling(typeof start === 'number' ? spawn(start) : start);
       telemetry = AT_REST;
       carry = 0;
       stalled = 0;
       barriers.clear();
       drift.reset();
-      bends.reset(s);
+      bends.reset(-current.z);
       for (const feature of features) feature.reset?.(current);
     },
     takeOver() {

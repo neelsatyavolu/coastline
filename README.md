@@ -1,6 +1,6 @@
 # Coastline
 
-A driving game that runs in the browser: an endless Pacific coast highway, twenty
+A driving game that runs in the browser: an endless Pacific coast highway, 22
 cars to choose from, five skies from golden hour to night, rain and fog, and
 other traffic. Built with Vite, TypeScript
 and three.js on WebGL 2. The road and terrain are generated as you drive, and
@@ -19,6 +19,19 @@ You need Node 22.12 or newer and a browser with WebGL 2.
 npm install
 npm run dev          # http://localhost:5273
 ```
+
+## Highway patrol
+
+Choose **Highway patrol** or open `/?patrol` to chase a Toyota Supra in the
+supplied American Highway Patrol Car. The cruiser and suspect start at speed.
+Both run the same vehicle physics. Self-driving and PIT assist are disabled.
+Stop within 10 m of the stopped suspect for two seconds to catch them.
+If the gap exceeds 450 m for five seconds, the suspect escapes.
+
+Use `Enter` (gamepad B) to cycle the wail, yelp, piercer and silent settings.
+Press `R` (gamepad X) for a new pursuit. Leave patrol from the pause menu
+to return to the garage. The cruiser model has no licence metadata in the
+supplied GLB. Confirm redistribution rights before publishing it.
 
 ## Play with friends
 
@@ -230,7 +243,7 @@ from Sketchfab (links below) and save it as `assets-raw/cars/<id>.glb`.
 
 ### Player cars
 
-All twenty are from Sketchfab. Each was regrouped into moving parts, simplified and
+The 22 garage cars are from Sketchfab. Each was regrouped into moving parts, simplified and
 recompressed by `scripts/assets/optimize-car.mjs` (`public/assets/models/cars/<id>.glb`),
 and some were repainted or given a live dash display.
 
@@ -241,7 +254,9 @@ and some were repainted or given a live dash display.
 | Lotus Emira | ["2022 Lotus Emira V6"](https://sketchfab.com/3d-models/2022-lotus-emira-v6-cea1fdedebca461dabba65d3df809d9e) | Ddiaz Design | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
 | Porsche Taycan | ["Porshe Taycan"](https://sketchfab.com/3d-models/porshe-taycan-c6004141452e4d3ab048bf0fee52666d) | Mikhail Hamanovich | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | McLaren P1 | ["Mclaren P1 | www.vecarz.com"](https://sketchfab.com/3d-models/mclaren-p1-wwwvecarzcom-adae2edc721e4ce7b31c1d06a581e30a) | vecarz | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| McLaren 765LT | ["2022 McLaren 765LT"](https://sketchfab.com/3d-models/2022-mclaren-765lt-7c1940823fe94e05b7ced7de8ff9fe48) | Ddiaz Design | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
+| McLaren 765LT | [McLaren 765LT (With Windows) V2](https://sketchfab.com/3d-models/mclaren-765lt-with-windows-v2-cc1876d0179b42aeb31e004c01a857da) | Sloftm_Carz | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| McLaren 720S Spider | [McLaren 720S Spider](https://sketchfab.com/3d-models/mclaren-720s-spider-e820cf40821940bcafebf24bec693d16) | Mpgs Studios | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Lamborghini Revuelto | [Revuelto 3.0™](https://sketchfab.com/3d-models/revuelto-30tm-669d08892c9048e0897b053ab3f8e251) | SDC PERFORMANCE™ | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | McLaren W1 | ["2025 McLaren W1"](https://sketchfab.com/3d-models/2025-mclaren-w1-519ee6f9089b4d548cd4384ef159f62e) | Ddiaz Design | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
 | Rimac Nevera R | ["Rimac Nevera R 2025 | www.vecarz.com"](https://sketchfab.com/3d-models/rimac-nevera-r-2025-wwwvecarzcom-d408d2db07f7432c9e7538406298e712) | vecarz | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
 | Koenigsegg One:1 | ["Koenigsegg One Pro"](https://sketchfab.com/3d-models/koenigsegg-one-pro-26d50f742f3241f5a36081d93205c764) | Allay Design | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -328,6 +343,10 @@ and re-encoded to 48 kHz AAC-LC (`scripts/assets/audio.mjs`).
 
 | Sample IDs | Source | Author | Licence | Notes / changes |
 |---|---|---|---|---|
+| `patrol_wail`, `patrol_yelp`, `patrol_phaser` | Whelen [Wail](https://freesound.org/people/Jefflix/sounds/157867/), [Yelp](https://freesound.org/people/Jefflix/sounds/157866/) and [Piercer](https://freesound.org/people/Jefflix/sounds/157868/) | Jefflix | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Recorded directly at the siren box and looped for the player’s cruiser |
+| `patrol_on_1`, `patrol_on_2` | [Dodge Durango SRT 392](https://commons.wikimedia.org/wiki/File:Dodge_Durango_-_engine_and_exhaust_sound_(YouTube_9rL59MNOHIg).opus) | DrivingTheNation (YouTube) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Larger Hemi V8 standing in for the patrol sedan. Low-pass filtered at 540 Hz to reduce wind and tyre noise |
+| `720s_on_1`, `720s_on_2` | [McLaren 720S with Novitec exhaust](https://commons.wikimedia.org/wiki/File:McLaren_720S_with_Novitec_exhaust_-_engine_and_exhaust_sound_(YouTube_XfgP-gX7KNg).opus) | Supercars67 (YouTube) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | 720S V8 standing in for the Spider |
+| `revuelto_on_1`, `revuelto_on_2` | [Lamborghini Aventador SVJ with Fi Exhaust](https://commons.wikimedia.org/wiki/File:Lamborghini_Aventador_SVJ_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_NCbywZoYDKE).opus) | FiExhaust (YouTube) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | 6.5 L V12 standing in for the Revuelto |
 | `vanquish_on_1`, `vanquish_off_1` | [Aston Martin DBS Superleggera engine and exhaust](https://commons.wikimedia.org/wiki/File:Aston_Martin_DBS_Superleggera_-_engine_and_exhaust_sound_(YouTube_UmWT8g7eE4o).opus) | QuickSilver Sound Architects (YouTube) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, 40 ms loop crossfaded, 48 kHz AAC-LC |
 | `gt3_on_1`, `start_v8` | [Mercedes-Benz AMG GT with Fi Exhaust](https://commons.wikimedia.org/wiki/File:Mercedes-Benz_AMG_GT_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_7gjJqa_xtV0).opus) | FiExhaust (YouTube) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Trimmed, HPF 22 Hz, DC-removed, peak-normalised, loop crossfaded / faded, 48 kHz AAC-LC |
 | `765lt_on_1`, `765lt_off_1`, `shift_dct`, `backfire_1` | [McLaren 765LT with Fi Exhaust](https://commons.wikimedia.org/wiki/File:McLaren_765LT_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_oBSbWk46miI).opus) | FiExhaust (YouTube) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | McLaren 720S w/ 765LT kit & Fi Exhaust; trimmed, HPF 22 Hz, DC-removed, peak-normalised, loop crossfaded / faded, 48 kHz AAC-LC |

@@ -379,7 +379,7 @@ describe('audio lifecycle & S6 cutover invariants', () => {
 
   it('leaves node count unchanged and decoded sample bytes <= 48 MB across 40 setCar cycles', async () => {
     const env = createFakeAudioEnv();
-    const cars: CarId[] = ['gt3', 'vanquish', 'emira', 'taycan', 'p1', '765lt', 'w1', 'nevera', 'one1', 'jesko', 'gt3rs', 'f296', 'supra', 'czinger', 'valkyrie', '918', 'laferrari', 'huayra', 'rb19', 'm4gt3'];
+    const cars: CarId[] = ['gt3', 'vanquish', 'emira', 'taycan', 'p1', '765lt', 'w1', 'nevera', 'one1', 'jesko', 'gt3rs', 'f296', 'supra', 'czinger', 'valkyrie', '918', 'laferrari', 'huayra', 'rb19', 'm4gt3', '720s', 'revuelto', 'patrol'];
     const handle = await startAudio(0.7, {
       initialCar: 'gt3',
       muted: false,

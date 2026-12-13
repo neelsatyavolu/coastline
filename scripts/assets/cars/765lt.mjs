@@ -1,55 +1,36 @@
-// McLaren 765LT (Ddiaz Design, Sketchfab). Faces +Z. The body is one mesh per
-// material; the wheels are hundreds of small meshes, split by quadrant. The
-// source's vertex colours are dropped by the pipeline. See car-models.md, "765lt".
-import { Document } from '@gltf-transform/core';
-import sharp from 'sharp';
-
-// The tail lamps share the head lamps' near-white texture, which glows weakly through a
-// red emissive. They get their own copy of the material with a red texture (two shades,
-// because the pipeline turns a texture of one colour back into a plain factor).
-const shades = [[150, 8, 4], [132, 6, 3]];
-const lampRed = await sharp(
-  Buffer.from(Array.from({ length: 64 }, (_, i) => shades[(i >> 5) & 1]).flat()),
-  { raw: { width: 8, height: 8, channels: 3 } },
-).png().toBuffer();
-const paintRed = (material) => {
-  const doc = Document.fromGraph(material.getGraph());
-  material.setBaseColorTexture(doc.createTexture('tail_lamp').setImage(lampRed).setMimeType('image/png'));
-};
-
+// McLaren 765LT with windows V2 (Sloftm_Carz, Sketchfab). +Z forward,
+// right-hand drive. Numbered materials, with the rims shared with the body.
 export default {
-  source: '765lt.glb',
+  source: '765lt-v2.glb',
   forward: '+z',
   up: '+y',
-  centre: [0, 0.0002],
-  // Body as near the spec's centre as the 6 cm axle tolerance allows.
-  axleMid: 0,
-  tyres: { material: /Wheel1D_Material$/ },
+  tyres: { material: /^Material\.014$/ },
+  axles: { material: /^Material\.019$/ },
   wheelSplit: 'quadrant',
+  prepare(doc) {
+    // No textures. Drop UV seams before simplifying the source's two million faces.
+    for (const mesh of doc.getRoot().listMeshes()) for (const part of mesh.listPrimitives()) {
+      part.setAttribute('TEXCOORD_0', null);
+      part.getAttribute('NORMAL').getArray().fill(0);
+    }
+  },
   groups: [
-    { group: 'spin', material: /Wheel1D_Material$/ },
-    { group: 'hub', material: /CallipersCalliperGloss_Material$/ },
-    // The inner face of the glass would only darken the view twice.
-    { group: 'hidden', material: /WindowInside_Material$/ },
-    {
-      group: 'steering', material: /(InteriorA|Carbon1M|Badge[A-Za-z]*|Coloured)_Material$/,
-      islandIn: { min: [0.13, 0.535, 0.36], max: [0.51, 0.885, 0.6] },
-    },
-    // The tinted lenses over the tail lamps left the brake light too faint to see.
-    {
-      group: 'hidden', material: /Window_Material$/,
-      islandIn: { min: [-0.86, 0.68, -2.2], max: [0.86, 0.83, -1.7] },
-    },
-    // The upright centre display.
-    { group: 'screen', material: /InteriorA_Material$/, islandIn: { min: [-0.11, 0.5, 0.51], max: [0.035, 0.71, 0.65] } },
-    { group: 'mirrors', material: /Coloured_Material$/, where: (t) => Math.abs(t.c[0]) > 0.89 && t.island.triangles === 35 },
-    { group: 'lamps_head', material: /LightA_Material$/, where: (t) => t.c[2] > 1 },
-    { group: 'lamps_brake', material: /LightA_Material$/, where: (t) => t.c[2] < -1, rename: 'TailLamp' },
+    { group: 'spin', material: /^Material\.(014|019)$/ },
+    { group: 'hub', material: /^Material\.020$/ },
+    { group: 'spin', material: /^Material\.(004|005|012|015|017|018)$/, wheel: { reach: 0.285, side: 0.18 }, rename: 'Alloy' },
+    { group: 'steering', islandIn: { min: [-0.52, 0.52, 0.37], max: [-0.13, 0.92, 0.58] } },
+    { group: 'mirrors', material: /^Material\.012$/, where: (t) => Math.abs(t.c[0]) > 0.89 && t.c[1] > 0.81 },
+    { group: 'lamps_head', material: /^Material\.011$/ },
+    { group: 'lamps_brake', material: /^Material\.021$/ },
   ],
-  materials: [{ match: /^TailLamp$/, edit: paintRed }],
-  textures: { size: 1024, quality: 85 },
-  // The cluster behind the wheel is an empty hood in the source: a display is added there.
-  screenQuad: { centre: [-0.32, 0.715, -0.79], width: 0.21, height: 0.075, tilt: 25 },
+  creaseNormals: [{ degrees: 42 }],
+  simplify: [
+    { material: /^Material\.(001|014|021)$/, ratio: 0.55, error: 0.002 },
+    { material: /^Material\.(002|003)$/, ratio: 0.32, error: 0.001 },
+    { group: 'spin', ratio: 0.16, error: 0.008 },
+    { ratio: 0.08, error: 0.005 },
+  ],
+  screenQuad: { centre: [0.328, 0.8, -0.8], width: 0.234, height: 0.082, tilt: 12 },
   screenUv: 'planar',
-  steeringRake: 10,
+  steeringRake: 11,
 };

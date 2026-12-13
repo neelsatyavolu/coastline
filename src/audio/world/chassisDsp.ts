@@ -152,7 +152,7 @@ export class ChassisDsp implements SoundModule {
   }
 
   setCar(id: CarId): void {
-    this.openTop = id === 'vanquish';
+    this.openTop = id === 'vanquish' || id === '720s';
     const spec = carById(id).spec;
     this.st[C_WHEEL_R] = spec.wheelRadius > 0.15 ? spec.wheelRadius : 0.35;
     this.st[C_WHEELBASE] = spec.wheelbase > 1.5 ? spec.wheelbase : 2.65;

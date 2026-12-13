@@ -1,5 +1,6 @@
 /** The population of the road: stepping, spawning, collisions and the self-drive limit. */
 import type { CarSpec } from '../../car/catalog/types';
+import { STANDARD, type DriveStyle } from '../../car/driveStyle';
 import { PIT_CLEAR, PIT_KNOCK } from '../../car/pit';
 import { speedOf, type CarState } from '../../car/physics';
 import { toRoadCoords, roadHeading } from '../../world/road';
@@ -10,6 +11,7 @@ import {
   ALWAYS_HIDDEN, CLEAR_AHEAD, CLEAR_BEHIND, DROP_AHEAD, DROP_BEHIND, createRandom, populate, replenish, type Hidden,
 } from './spawn';
 import { laneU } from './lanes';
+import { inPath, lookRange, speedBehind } from './overtake';
 import { halfLength, halfWidth, type Player, type TrafficLevel, type Vehicle } from './state';
 
 const SPAWN_EVERY = 0.3;
@@ -80,11 +82,17 @@ export interface Traffic {
   /** A spot the police have closed, as a distance down the road, or null. */
   closed: number | null;
   /** Advances one fixed step; returns the pushed player, a `spec` car, if anything touched. */
-  step(player: CarState, dt: number, spec: CarSpec): Hit | null;
+  /** `push`: how hard the player presses traffic ahead to move over (see `Player.push`). */
+  step(player: CarState, dt: number, spec: CarSpec, push?: number): Hit | null;
+  /** Resolve a second simulated car against the live traffic without advancing time again. */
+  contact(car: CarState, spec: CarSpec, allowPit?: boolean): Hit | null;
   /** Takes away whatever is around a car that has just been put on the road. */
   clearAround(car: CarState): void;
-  /** Speed the self-driving car should hold for what is ahead, or null. */
-  limit(car: CarState): number | null;
+  /**
+   * Speed the self-driving car should hold for what is ahead, or null. `lane`
+   * is the offset it is holding or moving to, its own lane unless given.
+   */
+  limit(car: CarState, style?: DriveStyle, lane?: number): number | null;
   /**
    * Replaces everything, for inspection and tests, and stops further spawning.
    * With `parked`, nothing drives itself; collisions still move things.
@@ -154,10 +162,10 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
       nextId = list.reduce((n, c) => Math.max(n, c.id + 1), nextId);
       frozen = true;
     },
-    step(car, dt, spec) {
+    step(car, dt, spec, push = 1) {
       body = spec;
       clock += dt;
-      const player = playerOn(car, body);
+      const player = { ...playerOn(car, body), push };
       const speed = speedOf(car);
       const moved = last === null || Math.abs(player.s - last.s) > TELEPORT;
       if (moved && !frozen) refill(player);
@@ -167,9 +175,33 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
       const before = vehicles;
       const blocked = closed === null ? others : others.concat(barriersAt(closed));
       const seen = blocked.length > 0 ? before.concat(blocked) : before;
-      let cars = still
+      vehicles = still
         ? before.map((c) => (c.stun > 0 ? drive(c, seen, player, dt) : c))
         : separate(before.map((c) => (closed === null ? null : backedOut(c, closed, before, dt)) ?? drive(c, seen, player, dt)));
+      const hit = this.contact(car, spec, spec.id !== 'patrol');
+      let cars = vehicles;
+      wait -= dt;
+      if (wait <= 0 && !frozen) {
+        wait = SPAWN_EVERY;
+        // Left far behind, a vehicle goes once nobody can be looking at it.
+        cars = cars.filter((c) => {
+          if (closed !== null && Math.abs(c.s - closed) < CLOSED_REACH && hidden(c.s, c.u)) return false;
+          const offset = c.s - player.s;
+          if (offset >= DROP_AHEAD) return false;
+          return offset > -DROP_BEHIND || (offset > -ALWAYS_HIDDEN * 1.5 && !hidden(c.s, c.u));
+        });
+        const fresh = replenish(cars, level, turn, player, random, nextId, hidden);
+        if (fresh && !(closed !== null && Math.abs(fresh.s - closed) < CLOSED_REACH)) {
+          cars = [...cars, fresh];
+          nextId++;
+        }
+        turn = turn > 0 ? -1 : 1;
+      }
+      vehicles = cars;
+      return hit;
+    },
+    contact(car, spec, allowPit = false) {
+      let cars = vehicles;
       let pushed = car;
       let impact = 0;
       const contacts: Touch[] = [];
@@ -179,7 +211,8 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
         const other = cars[i]!;
         if (Math.abs(other.s + pushed.z) > halfLength(other) + 6) continue;
         if (clock - (spunAt.get(other.id) ?? -Infinity) < PIT_CLEAR) continue;
-        const spun = pit(spec, pushed, other);
+        // Scripted spins belong to free drive only. Patrol and suspect use impulses.
+        const spun = allowPit ? pit(spec, pushed, other) : null;
         if (spun) {
           pushed = spun.player;
           cars = cars.map((c, j) => (j === i ? spun.vehicle : c));
@@ -205,23 +238,6 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
         if (contact.closing > 1.2) impact = Math.max(impact, contact.closing);
       }
 
-      wait -= dt;
-      if (wait <= 0 && !frozen) {
-        wait = SPAWN_EVERY;
-        // Left far behind, a vehicle goes once nobody can be looking at it.
-        cars = cars.filter((c) => {
-          if (closed !== null && Math.abs(c.s - closed) < CLOSED_REACH && hidden(c.s, c.u)) return false;
-          const offset = c.s - player.s;
-          if (offset >= DROP_AHEAD) return false;
-          return offset > -DROP_BEHIND || (offset > -ALWAYS_HIDDEN * 1.5 && !hidden(c.s, c.u));
-        });
-        const fresh = replenish(cars, level, turn, player, random, nextId, hidden);
-        if (fresh && !(closed !== null && Math.abs(fresh.s - closed) < CLOSED_REACH)) {
-          cars = [...cars, fresh];
-          nextId++;
-        }
-        turn = turn > 0 ? -1 : 1;
-      }
       vehicles = cars;
       if (pitted !== undefined) return { car: pushed, impact, id: hardest?.id ?? pitted, contacts, pitted };
       return hardest ? { car: pushed, impact, id: hardest.id, contacts } : null;
@@ -229,21 +245,24 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
     clearAround(car) {
       if (!frozen) clear(playerOn(car, body));
     },
-    limit(car) {
+    limit(car, style = STANDARD, lane = laneU(0, 1)) {
       const player = playerOn(car, body);
       const speed = speedOf(car);
+      const range = lookRange(speed);
       let best: number | null = null;
       for (const other of vehicles) {
         const ahead = other.s - player.s;
-        if (ahead <= 0 || ahead > 160) continue;
-        // Whatever is in, or drifting into, the lane the car drives in.
-        const reach = halfWidth(other) + 1.2;
-        if (Math.abs(other.u - laneU(0, 1)) > reach && Math.abs(other.u - player.u) > reach) continue;
+        if (ahead <= 0 || ahead > range) continue;
+        // Out passing across the line, braking for what comes the other way only leaves the car
+        // out there longer: the planner finishes the pass or drops back instead.
+        if (lane < 0 && other.dir < 0) continue;
+        // Whatever is in, or coming across into, the lane the car drives in.
+        const inLane = inPath(other, lane);
+        if (!inLane && Math.abs(other.u - player.u) > halfWidth(other) + 1.2) continue;
         const gap = ahead - halfLength(other) - player.halfLength;
-        const their = other.v * other.dir;
-        const room = Math.max(0, gap - 6 - speed * (their < -1 ? 1.1 : 0.45));
-        let safe = Math.sqrt(Math.max(0, their) ** 2 + 2 * 3.8 * room);
-        if (gap < 7) safe = Math.max(0, Math.min(safe, their - 1.5));
+        let safe = speedBehind(gap, other.v * other.dir, speed, style);
+        // Steering out from behind something stopped needs the car to roll.
+        if (!inLane && other.dir > 0 && gap > 4) safe = Math.max(safe, 2.5);
         best = best === null ? safe : Math.min(best, safe);
       }
       return best;

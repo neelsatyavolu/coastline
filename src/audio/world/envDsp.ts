@@ -127,7 +127,7 @@ export class EnvDsp implements SoundModule {
     s[E_GULL_DUR] = 0.7; s[E_THUN_DUR] = 2.8;
   }
 
-  setCar(id: CarId): void { this.openTop = id === 'vanquish'; }
+  setCar(id: CarId): void { this.openTop = id === 'vanquish' || id === '720s'; }
   setFrame(_frame: AudioFrame): void {}
   handleEvent(event: AudioEvent): void { this.events.handleEvent(event); }
 

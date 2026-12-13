@@ -29,7 +29,7 @@ async function boot(): Promise<void> {
   // `?conditions=` and `?car=` set this visit's choice (automated checks use them).
   const preferences = location.search.includes('conditions=')
     ? { ...saved, conditions: conditionsFromQuery(location.search) } : saved;
-  const choice = initialChoice(loadProgress(), location.search);
+
   // `?mute` starts a session muted without touching the saved volume (used by automated checks).
   // In dev builds, `?mute&samples` still fetches and decodes audio samples silently.
   const params = new URLSearchParams(location.search);
@@ -38,11 +38,24 @@ async function boot(): Promise<void> {
   // `?race=<level>` is race mode; otherwise `?room=` is a drive shared with friends.
   const race = levelFromQuery(location.search);
   const room = race === null ? roomFromQuery(location.search) : null;
+  const patrol = race === null && room === null && params.has('patrol');
+  const choice: GarageChoice = patrol ? { car: 'patrol', paint: 0 } : initialChoice(loadProgress(), location.search);
   let conditions = preferences.conditions;
   let game: Game | null = null;
   // Before the menu is made: its summary reads whether this is a shared drive.
   setUpInvites(room, () => conditions);
   setUpRaceMode(race);
+  element('patrol').addEventListener('click', () => {
+    const url = new URL(location.href);
+    url.searchParams.set('patrol', '');
+    location.assign(url);
+  });
+  if (patrol) {
+    document.body.classList.add('in-patrol');
+    element('start').querySelector('h1')!.textContent = 'Highway patrol';
+    element('lede').textContent = 'Stop the fleeing Supra. Stay stopped within two car lengths for two seconds to catch it. PIT assist is off.';
+    element('drive').textContent = 'Start pursuit';
+  }
   if (race !== null) {
     await bootCircuit(preferences, choice, startMuted);
     return;
@@ -87,6 +100,7 @@ async function boot(): Promise<void> {
     );
     // The chosen car would not load and the GT3 came instead: show and keep that.
     const onRoad = stage.entry.spec.id === choice.car ? choice : { car: stage.entry.spec.id, paint: 0 };
+    if (patrol && onRoad !== choice) throw new Error('The patrol car could not be loaded.');
     if (onRoad !== choice) {
       saveProgress(withChoice(loadProgress(), onRoad));
       menu.showChoice(onRoad);

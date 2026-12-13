@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#071318" />
-    <meta name="description" content="An endless drive down the Pacific coast in one of twenty cars, at golden hour, dusk or night, in rain or fog." />
+    <meta name="description" content="An endless drive down the Pacific coast in one of 22 cars, at golden hour, dusk or night, in rain or fog." />
     <title>Coastline</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230F5E49'/%3E%3Cpath d='M17 4h4l-6 10h-4zM12 18h4l-6 10H6z' fill='%23FFB22E'/%3E%3C/svg%3E" />
   </head>
@@ -18,6 +18,11 @@
         <p id="camera-name" role="status"></p>
         <button id="menu-button" type="button">Menu <kbd>Esc</kbd></button>
       </div>
+      <section id="pursuit" hidden>
+        <strong id="pursuit-title" role="status"></strong>
+        <p id="pursuit-detail"></p>
+        <p id="pursuit-status"></p>
+      </section>
       <div class="postmile" aria-label="Distance driven">
         <span id="distance-unit">mi</span>
         <strong id="distance">0.0</strong>
@@ -104,10 +109,12 @@
             <div class="go-more alone-only">
               <button id="watch" class="plain" type="button">Watch it drive itself</button>
               <button id="friends" class="plain" type="button">Play with friends</button>
+              <button id="patrol" class="plain" type="button">Highway patrol</button>
               <button id="race" class="plain" type="button">Race the AI</button>
             </div>
           </div>
-          <p class="touch-note">Driving needs a keyboard or a gamepad. On this device you can watch.</p>
+          <p class="patrol-only"><kbd>Enter</kbd> cycles sirens. <kbd>R</kbd> starts a new pursuit. <a href="./">Leave patrol</a></p>
+          <p class="touch-note">Driving needs a keyboard or a gamepad. <span class="free-drive">On this device you can watch.</span></p>
           <p class="short-keys"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or the arrows drive, <kbd>Space</kbd> drifts, <kbd>C</kbd> changes camera, <kbd>Esc</kbd> pulls over.</p>
           <details class="help">
             <summary>All controls</summary>
@@ -117,7 +124,7 @@
               <div><dt><kbd>A</kbd> <kbd>D</kbd> <kbd>←</kbd> <kbd>→</kbd></dt><dd>Steer</dd></div>
               <div><dt><kbd>Space</kbd></dt><dd>Handbrake drift</dd></div>
               <div><dt><kbd>C</kbd> or <kbd>1</kbd>–<kbd>7</kbd></dt><dd>Change camera</dd></div>
-              <div><dt><kbd>R</kbd></dt><dd>Back on road, repair</dd></div>
+              <div class="free-drive"><dt><kbd>R</kbd></dt><dd>Back on road, repair</dd></div>
               <div><dt><kbd>O</kbd></dt><dd>Photo mode</dd></div>
               <div><dt><kbd>Esc</kbd></dt><dd>Pull over: settings, radio and the garage</dd></div>
               <div class="alone-only"><dt><kbd>Enter</kbd></dt><dd>Race a rival you stop beside</dd></div>
@@ -128,7 +135,7 @@
             <p class="help-note"><strong>Sharp bends.</strong> A yellow plate at the top left names the bend, its safe speed and how far off it is. It turns red when you can no longer brake in time.</p>
             <p class="help-note"><strong>Road strip.</strong> The strip above the distance marker shows the next 600 m: you are the yellow arrow, other traffic white, oncoming grey.</p>
             <p class="help-note alone-only"><strong>Police.</strong> To bust you they have to shut you in front, behind and on both sides, with a barrier or a stopped vehicle counting as a side, and hold you there. Ram or reverse out. A front corner tapped into a car’s rear quarter above 40 km/h spins it.</p>
-            <p class="help-note"><strong>Gamepad.</strong> Left stick and triggers drive, A handbrake, bumpers shift, Y camera, X reset, B races a rival you stop beside, Start pulls over. In menus the d-pad or stick moves, A chooses, B goes back.</p>
+            <p class="help-note"><strong>Gamepad.</strong> Left stick and triggers drive, A handbrake, bumpers shift, Y camera, X reset, B <span class="free-drive">races a rival you stop beside</span><span class="patrol-only">cycles sirens</span>, Start pulls over. In menus the d-pad or stick moves, A chooses, B goes back.</p>
           </details>
           <details class="help records" id="start-records"><summary>Points and records</summary></details>
         </div>
@@ -147,6 +154,7 @@
           </div>
           <p><span class="invite-note" role="status">Send this link to up to three friends.</span> <a href="./">Leave the drive</a></p>
         </div>
+        <p class="patrol-only"><kbd>Enter</kbd> cycles sirens. <kbd>R</kbd> starts a new pursuit. <a href="./">Leave patrol</a></p>
         <button id="open-garage" class="garage-link" type="button">
           <span class="garage-link-title">Garage</span>
           <span id="garage-summary" class="garage-link-summary"></span>
@@ -169,6 +177,14 @@
             <label><input type="radio" name="damage" value="on" /><span>On</span></label>
             <label><input type="radio" name="damage" value="off" /><span>Off</span></label>
           </fieldset>
+          <fieldset data-setting="selfDrive">
+            <legend>Self-driving</legend>
+            <label><input type="radio" name="selfDrive" value="sloth" /><span>Sloth</span></label>
+            <label><input type="radio" name="selfDrive" value="chill" /><span>Chill</span></label>
+            <label><input type="radio" name="selfDrive" value="standard" /><span>Standard</span></label>
+            <label><input type="radio" name="selfDrive" value="hurry" /><span>Hurry</span></label>
+            <label><input type="radio" name="selfDrive" value="madmax" /><span>Mad Max</span></label>
+          </fieldset>
           <fieldset data-setting="units">
             <legend>Units</legend>
             <label><input type="radio" name="units" value="mph" /><span>mph</span></label>
@@ -183,8 +199,9 @@
           <label class="volume">Sound <input type="range" name="volume" min="0" max="1" step="0.05" /></label>
         </form>
         <dl class="keys">
-          <div><dt><kbd>R</kbd></dt><dd>Back on road, repair</dd></div>
-          <div><dt><kbd>P</kbd></dt><dd>Let the car drive</dd></div>
+          <div class="free-drive"><dt><kbd>R</kbd></dt><dd>Back on road, repair</dd></div>
+          <div class="free-drive"><dt><kbd>P</kbd></dt><dd>Let the car drive</dd></div>
+          <div class="free-drive"><dt><kbd>N</kbd></dt><dd>Self-driving mode</dd></div>
           <div><dt><kbd>Q</kbd> <kbd>E</kbd></dt><dd>Shift down, up</dd></div>
           <div><dt><kbd>M</kbd></dt><dd>Mute</dd></div>
           <div><dt><kbd>H</kbd></dt><dd>Hide the dials</dd></div>
@@ -194,7 +211,7 @@
           <div class="room-only"><dt><kbd>T</kbd></dt><dd>Jump to a friend</dd></div>
         </dl>
         <p class="pad-note">A yellow plate at the top left warns of a sharp bend and turns red when it is too late to brake. The strip at the bottom left is the road ahead.</p>
-        <p class="pad-note">Gamepad: left stick and triggers drive, A handbrake, bumpers shift, Y camera, X reset, B race, Start menu. In menus the d-pad moves, A chooses, B goes back.</p>
+        <p class="pad-note">Gamepad: left stick and triggers drive, A handbrake, bumpers shift, Y camera, X reset, B <span class="free-drive">race</span><span class="patrol-only">siren</span>, Start menu. In menus the d-pad moves, A chooses, B goes back.</p>
         <p class="credits">
           Cars, all from Sketchfab and optimised for the web:
           “Mercedes-AMG GT3 Red Bull Racing” by <a href="https://sketchfab.com/3d-models/mercedes-amg-gt3-red-bull-racing-035f061cb6624effbc483d5f9b5ecaba" target="_blank" rel="noreferrer">VTX</a>, <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noreferrer">CC BY-NC-SA 4.0</a>;
@@ -202,7 +219,9 @@
           “2022 Lotus Emira V6” by <a href="https://sketchfab.com/3d-models/2022-lotus-emira-v6-cea1fdedebca461dabba65d3df809d9e" target="_blank" rel="noreferrer">Ddiaz Design</a>, <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noreferrer">CC BY-NC-SA 4.0</a>;
           “Porshe Taycan” by <a href="https://sketchfab.com/3d-models/porshe-taycan-c6004141452e4d3ab048bf0fee52666d" target="_blank" rel="noreferrer">Mikhail Hamanovich</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>;
           “Mclaren P1 | www.vecarz.com” by <a href="https://sketchfab.com/3d-models/mclaren-p1-wwwvecarzcom-adae2edc721e4ce7b31c1d06a581e30a" target="_blank" rel="noreferrer">vecarz</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>;
-          “2022 McLaren 765LT” by <a href="https://sketchfab.com/3d-models/2022-mclaren-765lt-7c1940823fe94e05b7ced7de8ff9fe48" target="_blank" rel="noreferrer">Ddiaz Design</a>, <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noreferrer">CC BY-NC-SA 4.0</a>;
+          “McLaren 765LT (With Windows) V2” by <a href="https://sketchfab.com/3d-models/mclaren-765lt-with-windows-v2-cc1876d0179b42aeb31e004c01a857da" target="_blank" rel="noreferrer">Sloftm_Carz</a>,
+          “McLaren 720S Spider” by <a href="https://sketchfab.com/3d-models/mclaren-720s-spider-e820cf40821940bcafebf24bec693d16" target="_blank" rel="noreferrer">Mpgs Studios</a> and
+          “Revuelto 3.0™” by <a href="https://sketchfab.com/3d-models/revuelto-30tm-669d08892c9048e0897b053ab3f8e251" target="_blank" rel="noreferrer">SDC PERFORMANCE™</a>, all <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>;
           “2025 McLaren W1” by <a href="https://sketchfab.com/3d-models/2025-mclaren-w1-519ee6f9089b4d548cd4384ef159f62e" target="_blank" rel="noreferrer">Ddiaz Design</a>, <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noreferrer">CC BY-NC-SA 4.0</a>;
           “Rimac Nevera R 2025 | www.vecarz.com” by <a href="https://sketchfab.com/3d-models/rimac-nevera-r-2025-wwwvecarzcom-d408d2db07f7432c9e7538406298e712" target="_blank" rel="noreferrer">vecarz</a>, <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noreferrer">CC BY-NC-SA 4.0</a>;
           “Koenigsegg One Pro” by <a href="https://sketchfab.com/3d-models/koenigsegg-one-pro-26d50f742f3241f5a36081d93205c764" target="_blank" rel="noreferrer">Allay Design</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>;
@@ -217,7 +236,7 @@
           “Pagani Huayra [Free]” by <a href="https://sketchfab.com/3d-models/pagani-huayra-free-c2d61a9f53a54a229547bb76e4b71e25" target="_blank" rel="noreferrer">Black Snow</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>;
           “BMW M4 GT3 | www.vecarz.com” by <a href="https://sketchfab.com/3d-models/bmw-m4-gt3-wwwvecarzcom-f3f82f01759a473b8e5110a628582658" target="_blank" rel="noreferrer">vecarz</a>, <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noreferrer">CC BY-NC-SA 4.0</a>;
           “Oracle Red Bull F1 Car RB19 2023” by <a href="https://sketchfab.com/3d-models/oracle-red-bull-f1-car-rb19-2023-e4afe46f3aab4b23a418da06fc163821" target="_blank" rel="noreferrer">Redgrund</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>.
-          Police: “Police car” by <a href="https://sketchfab.com/3d-models/police-car-9166b13b6ae341f4bfc093edb71d74f4" target="_blank" rel="noreferrer">Mateusz Woliński</a> and
+          Highway patrol uses the supplied “American Highway Patrol Car”. Police: “Police car” by <a href="https://sketchfab.com/3d-models/police-car-9166b13b6ae341f4bfc093edb71d74f4" target="_blank" rel="noreferrer">Mateusz Woliński</a> and
           “Police car SUV” by <a href="https://sketchfab.com/3d-models/police-car-suv-3c00056ec42b4552804fe5f4e5af768f" target="_blank" rel="noreferrer">k26_k29</a>, both <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>.
           Sky, ground, rocks and plants: <a href="https://polyhaven.com" target="_blank" rel="noreferrer">Poly Haven</a>, CC0.
           Traffic: <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noreferrer">“Car Concept”</a>
@@ -239,6 +258,9 @@
             CC BY attributions:
             <a href="https://commons.wikimedia.org/wiki/File:Aston_Martin_DBS_Superleggera_-_engine_and_exhaust_sound_(YouTube_UmWT8g7eE4o).opus" target="_blank" rel="noreferrer">Aston Martin DBS Superleggera engine/exhaust</a> by QuickSilver Sound Architects (YouTube), <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a>;
             <a href="https://commons.wikimedia.org/wiki/File:Mercedes-Benz_AMG_GT_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_7gjJqa_xtV0).opus" target="_blank" rel="noreferrer">Mercedes-AMG GT engine/start</a>,
+            <a href="https://commons.wikimedia.org/wiki/File:Dodge_Durango_-_engine_and_exhaust_sound_(YouTube_9rL59MNOHIg).opus" target="_blank" rel="noreferrer">Dodge Durango V8</a> by DrivingTheNation,
+            <a href="https://commons.wikimedia.org/wiki/File:McLaren_720S_with_Novitec_exhaust_-_engine_and_exhaust_sound_(YouTube_XfgP-gX7KNg).opus" target="_blank" rel="noreferrer">McLaren 720S</a> by Supercars67 and
+            <a href="https://commons.wikimedia.org/wiki/File:Lamborghini_Aventador_SVJ_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_NCbywZoYDKE).opus" target="_blank" rel="noreferrer">Aventador SVJ</a> by FiExhaust, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a>;
             <a href="https://commons.wikimedia.org/wiki/File:McLaren_765LT_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_oBSbWk46miI).opus" target="_blank" rel="noreferrer">McLaren 765LT engine/shift/backfire</a> (720S w/ 765LT kit &amp; Fi Exhaust), and
             <a href="https://commons.wikimedia.org/wiki/File:Jaguar_F-Pace_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_I1VO4DT94gg).opus" target="_blank" rel="noreferrer">Jaguar F-Pace exhaust backfires</a> by FiExhaust (YouTube), <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a>;
             <a href="https://opengameart.org/content/car-tire-squeal-skid-loop" target="_blank" rel="noreferrer">Car tire squeal skid loop</a> by audible-edge (Tom Haigh), <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a>;
@@ -247,6 +269,7 @@
             <a href="https://commons.wikimedia.org/wiki/File:Nosferatu_thunderclap_-_Richard_Humphries.wav" target="_blank" rel="noreferrer">Nosferatu thunderclap</a> by Richard Humphries, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>;
             <a href="https://commons.wikimedia.org/wiki/File:Rhumphries_-_rbh-thunder-storm.ogg" target="_blank" rel="noreferrer">Thunder storm</a> by RHumphries, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a>.
             CC0 / Public Domain:
+            Whelen <a href="https://freesound.org/people/Jefflix/sounds/157867/" target="_blank" rel="noreferrer">wail</a>, <a href="https://freesound.org/people/Jefflix/sounds/157866/" target="_blank" rel="noreferrer">yelp</a> and <a href="https://freesound.org/people/Jefflix/sounds/157868/" target="_blank" rel="noreferrer">piercer</a> (Jefflix),
             <a href="https://opengameart.org/content/40-cc0-water-splash-slime-sfx" target="_blank" rel="noreferrer">water splash</a> &amp; <a href="https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx" target="_blank" rel="noreferrer">impacts</a> (rubberduck),
             <a href="https://opengameart.org/content/wind1" target="_blank" rel="noreferrer">wind</a> (Luke.RUSTLTD),
             <a href="https://opengameart.org/content/crash-collision" target="_blank" rel="noreferrer">crash collision</a> (qubodup),

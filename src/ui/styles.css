@@ -88,6 +88,9 @@ fieldset input { position: absolute; opacity: 0; }
 fieldset span { display: block; padding: 4px 16px; border: 2px solid rgb(241 244 240 / 28%); border-radius: 6px; font-weight: 500; }
 fieldset input:checked + span { background: var(--sign); border-color: var(--fog); }
 fieldset input:focus-visible + span { outline: 3px solid var(--line); outline-offset: 2px; }
+/* Five choices on one line beside the label. */
+fieldset[data-setting='selfDrive'] label { margin-right: 2px; }
+fieldset[data-setting='selfDrive'] span { padding-inline: 7px; }
 .volume { display: flex; align-items: center; gap: 16px; color: var(--haze); font-size: 16px; font-weight: 500; }
 .volume input { width: 220px; accent-color: var(--line); }
 #pause .column { width: min(560px, 100%); }
@@ -123,8 +126,8 @@ body:has(#pause:not([hidden])) :is(#hud, .rear-mirror) { visibility: hidden; }
 .car-count { margin-left: 8px; font-variant-numeric: tabular-nums; }
 .car-count::before { content: '·'; margin-right: 8px; }
 /* One slanted dash per car, like the centre line; the chosen one is lit. */
-.car-list { display: flex; gap: 2px; margin-top: 8px; }
-.car-list label { position: relative; display: grid; place-items: center; width: 30px; height: 28px; cursor: pointer; }
+.car-list { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 8px; }
+.car-list label { position: relative; display: grid; place-items: center; width: 20px; height: 28px; cursor: pointer; }
 .car-list input { position: absolute; opacity: 0; }
 .car-list i { width: 18px; height: 8px; background: rgb(241 244 240 / 30%); transform: skewX(-24deg); transition: background 0.2s; }
 .car-list label:hover i { background: rgb(241 244 240 / 60%); }
@@ -187,6 +190,22 @@ body:has(#pause:not([hidden])) :is(#hud, .rear-mirror) { visibility: hidden; }
 .garage-link-title { font-size: 22px; font-weight: 600; }
 .garage-link-summary { color: var(--haze); font-size: 16px; font-weight: 500; }
 #pause-garage .go { margin-top: 8px; }
+
+/* Highway patrol uses its own cruiser and a single suspect. */
+body:not(.in-patrol) .patrol-only { display: none; }
+body.in-patrol :is(.alone-only, .free-drive, .car-list, .car-count, .step, .paints, .records, .model-credit, [data-setting='selfDrive']) { display: none; }
+body.in-patrol .car-head { display: block; margin: 0; }
+body.in-patrol #drive { display: block; }
+body.in-patrol h1 { font-size: clamp(52px, 7vw, 84px); }
+#pursuit {
+  position: absolute; right: var(--edge); top: calc(var(--edge) + 76px);
+  background: rgb(7 19 24 / 78%); padding: 8px 16px; border-radius: 6px;
+  border: 2px solid var(--fog); text-align: right; font-variant-numeric: tabular-nums;
+}
+#pursuit-title { font-size: 22px; font-weight: 600; }
+#pursuit-status { font-size: 15px; color: var(--line); }
+#pursuit.losing { border-color: var(--redline); }
+#pursuit.losing #pursuit-title { color: var(--redline); }
 
 /* A drive shared with friends: the sky is the link creator's, and there is no traffic. */
 body:not(.in-room) .room-only { display: none !important; }
@@ -349,7 +368,7 @@ body.in-race .postmile { display: none; }
   .figures { grid-template-columns: repeat(2, 1fr); }
   .records-figures { grid-template-columns: 1fr; }
   .car-name { font-size: 30px; }
-  .car-list label { width: 26px; }
+  body.mirrored #pursuit { top: calc(var(--edge) + var(--mirror) / 4 + 62px); }
   /* The car shows in the clear band above the column; scroll for the rest. */
   #start .column, #pause-garage { margin: auto 0 0; padding-top: max(32px, 36vh); padding-bottom: 32px; }
   .keys div { grid-template-columns: 140px 1fr; }
