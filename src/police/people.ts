@@ -56,6 +56,8 @@ export interface Mover {
   readonly halfLength: number;
   readonly halfWidth: number;
   readonly player: boolean;
+  /** The car itself, when the rest describes the path it sweeps backwards or sideways. */
+  readonly body?: Pick<Mover, 'heading' | 'halfLength' | 'halfWidth'>;
 }
 
 /** Shoulder spot inland, between the road edge and the barrier. */

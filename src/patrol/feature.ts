@@ -432,7 +432,8 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
       group.visible = true;
       const here = outcome !== 'escaped';
       suspectCar.visible = here && !source;
-      effects.group.visible = here;
+      // The cruiser's own smoke goes on after a suspect gets away.
+      effects.group.visible = true;
       shown = here ? [source ? fleeingVehicle(source, suspect, wheel) : asTraffic(suspect)] : [];
       const ally = here && backup ? interpolate(previousBackup ?? backup.car, backup.car, carry / STEP) : null;
       const drawn = gear.block.map((unit, i) => ({ unit: unitAt(BACKUP_ID - 1 - i, unit), lights: true, braking: false }));
@@ -453,11 +454,11 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
       if (here) effects.engine(dt, noseOf(model.root.position, suspect, pursuit.target.halfLength), velocity, pursuit.wreckage);
       if (frame.view !== 'cockpit' && frame.view !== 'hood') {
         travel.set(Math.sin(car.heading) * car.vf, 0, -Math.cos(car.heading) * car.vf);
-        effects.engine(dt, noseOf(place.set(car.x, model.root.position.y, car.z + originS), car, 2.5), travel, 1 - health);
+        effects.engine(dt, noseOf(place.set(car.x, roadY(carS), car.z + originS), car, 2.5), travel, 1 - health);
       }
       effects.update(dt, {
         contacts: model.rearContacts, speed, velocity, car: suspect, spec: pursuit.target, position: model.root.position,
-        slip: telemetry?.slip ?? 0, offroad: telemetry?.offroad ?? 0, scrape: telemetry?.scrape ?? 0, impact: crash, renderHeight,
+        slip: here ? telemetry?.slip ?? 0 : 0, offroad: here ? telemetry?.offroad ?? 0 : 0, scrape: here ? telemetry?.scrape ?? 0 : 0, impact: crash, renderHeight,
       });
       place.copy(model.root.position);
       place.y += source ? specOf(source.kind).height + 0.5 : 1.65;

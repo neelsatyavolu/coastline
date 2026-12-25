@@ -119,14 +119,16 @@ export function travelling(car: Mover, vf: number, vr: number): Mover {
   if (Math.hypot(vf, vr) < 1) return car;
   const slip = Math.atan2(vr, vf), along = Math.abs(Math.cos(slip)), across = Math.abs(Math.sin(slip));
   return {
-    ...car, heading: car.heading + slip,
+    ...car, body: car, heading: car.heading + slip,
     halfLength: along * car.halfLength + across * car.halfWidth, halfWidth: across * car.halfLength + along * car.halfWidth,
   };
 }
 
+/** The car itself is over a point, whichever way it is moving. */
 const covers = (car: Mover, x: number, z: number): boolean => {
-  const { ahead, right } = inFrame(car, x, z);
-  return Math.abs(ahead) < car.halfLength + SPOT && Math.abs(right) < car.halfWidth + SPOT;
+  const own = car.body ?? car;
+  const { ahead, right } = inFrame({ ...car, ...own }, x, z);
+  return Math.abs(ahead) < own.halfLength + SPOT && Math.abs(right) < own.halfWidth + SPOT;
 };
 
 /** One step for one person; `forced` once the player has driven through where they stood. */

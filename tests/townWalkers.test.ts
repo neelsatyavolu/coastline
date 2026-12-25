@@ -37,6 +37,15 @@ describe('people on the sidewalks', () => {
     expect([slide.halfLength, slide.halfWidth].map((v) => +v.toFixed(2))).toEqual([1, 2.5]);
   });
 
+  it('blames a sliding car only for spots under the car itself', () => {
+    const w = setOut(straight);
+    const blamed: Walker = { ...w, blame: 1, from: { ...w.from, x: 100, z: 100 } };
+    // Sliding at 45 degrees, broadside to a spot this far from its middle.
+    const beside = (gap: number) => travelling({ x: 100 - gap, z: 100, heading: 0, speed: 14, halfLength: 2.5, halfWidth: 1, player: true }, 10, 10);
+    expect(stepWalker(blamed, [beside(2.6)], DT).forced).toBe(false);
+    expect(stepWalker(blamed, [beside(0.5)], DT).forced).toBe(true);
+  });
+
   it('walks up and down its own stretch', () => {
     let w = setOut(straight);
     const seen = new Set<number>();

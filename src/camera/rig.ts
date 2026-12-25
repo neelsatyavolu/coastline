@@ -28,8 +28,7 @@ export type Headroom = (x: number, z: number) => number;
 /** The share of the way from one world point to another before a wall. */
 export type OpenView = (x0: number, z0: number, x1: number, z1: number) => number;
 
-/** The closest a wall can push the chase camera in, as a share of its distance, and how much it rises as it comes in, m. */
-const CLOSEST = 0.12;
+/** How much higher the chase camera goes as a wall behind pushes it in, m. */
 const CLOSE_LIFT = 2.6;
 
 export interface CameraRig {
@@ -126,7 +125,7 @@ export function createCameraRig(aspect: number): CameraRig {
     const car3 = model.root.position;
     eye.set(car3.x - Math.sin(yaw) * flat, car3.y + lift, car3.z + Math.cos(yaw) * flat);
     aim.set(car3.x + Math.sin(yaw) * 2.6, car3.y + 0.92, car3.z - Math.cos(yaw) * 2.6);
-    const open = Math.max(CLOSEST, sight?.(car3.x, car3.z - originS, eye.x, eye.z - originS) ?? 1);
+    const open = sight?.(car3.x, car3.z - originS, eye.x, eye.z - originS) ?? 1;
     room = !settled || open < room ? open : damp(room, open, 3, dt);
     if (room < 0.999) {
       eye.x = car3.x + (eye.x - car3.x) * room;
