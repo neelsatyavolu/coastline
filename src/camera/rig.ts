@@ -147,9 +147,10 @@ export function createCameraRig(aspect: number): CameraRig {
     if (!settled) arrest = over = 0;
     over = damp(over, subject && !subject.held ? overRoof(car, subject) : 0, 2.5, dt);
     if (on) caught = subject;
+    const reach = back * distance * 1.4;
     /** How much of the view is clear from this far round. */
     const open = (round: number): number => sight?.(at.x, at.z - originS,
-      at.x - Math.sin(followYaw + round) * back * 1.4, at.z - originS + Math.cos(followYaw + round) * back * 1.4) ?? 1;
+      at.x - Math.sin(followYaw + round) * reach, at.z - originS + Math.cos(followYaw + round) * reach) ?? 1;
     if (on && arrest < 0.01) {
       arrestTime = 0;
       // Towards whichever side has more room.
@@ -159,8 +160,8 @@ export function createCameraRig(aspect: number): CameraRig {
     arrestTime += dt;
     const next = arrestSide * Math.sin(arrestTime * ARREST.pace) * ARREST.swing * arrest;
     // It stops short of a wall, which would push it in close.
-    if (!settled || Math.abs(next) <= Math.abs(turned)) turned = next;
-    else if (open(turned + arrestSide * 0.12) > 0.85) turned += clamp(next - turned, -ARREST.turn * dt, ARREST.turn * dt);
+    if (!on) turned = settled ? damp(turned, 0, 3.5, dt) : 0;
+    else if (open(turned + Math.sign(next - turned) * 0.12) > 0.85) turned += clamp(next - turned, -ARREST.turn * dt, ARREST.turn * dt);
   };
 
   const chase = (car: CarState, model: CarModel, originS: number, dt: number, back: number, up: number): void => {

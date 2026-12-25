@@ -38,12 +38,15 @@ it('keeps the tip on how to stop them for a suspect within reach', () => {
   let shown = '';
   const readout = createChaseReadout({ show: ({ todo }: { todo: string }) => { shown = todo; } } as unknown as Panel);
   const shift = { number: 2, calls: Array(5).fill({ tip: '' }), call: { tip: 'Spin it' }, points: 0, closed: null };
-  const at = (gap: number) => readout.chase({
-    pursuit: { outcome: null, waiting: false, waited: 0, elapsed: 1, held: 0, wreckage: 0 }, car: spawn(0), suspect: { ...spawn(0), x: gap, vf: 20 },
+  const at = (gap: number, elapsed = 1) => readout.chase({
+    pursuit: { outcome: null, waiting: false, waited: 0, elapsed, held: 0, wreckage: 0 }, car: spawn(0), suspect: { ...spawn(0), x: gap, vf: 20 },
     gap, units: 'mph', dt: 0.1, name: 'Van', backup: null, shift, where: null, health: 1, siren: 'off', roadside: false, repair: false,
   } as unknown as ChaseView);
   at(900);
   expect(shown).toMatch(/^Catch up/);
-  at(60);
+  // However long it took to get there.
+  at(60, 40);
   expect(shown).toBe('Spin it');
+  for (let i = 0; i < 100; i++) at(60, 41 + i / 10);
+  expect(shown).toBe('Close in');
 });

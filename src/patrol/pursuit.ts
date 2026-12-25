@@ -224,7 +224,7 @@ export function createPursuit(traffic: Traffic, start: CarState, seed = 1, targe
           cornered = gap < 9 && speedOf(suspect) < 2.5 ? cornered + dt : 0;
           surrendered = cornered > YIELD;
         }
-        if (pin.step(suspect, gap, dt)) surrendered = true;
+        if (pin.step(suspect, gap, dt) && wreckage < 1) surrendered = true;
         const stopped = speedOf(cop) < 1.5 && speedOf(suspect) < 1.5;
         still = gap <= 7 && stopped ? still + dt : 0;
         held = gap <= 7 && stopped && (driver.contained || down || still > STALEMATE) ? held + dt : 0;

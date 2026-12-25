@@ -93,11 +93,27 @@ it('stops turning short of a wall rather than being pushed in close', () => {
   rig.subject = suspect;
   // Walls along both sides, with room only for part of the way round.
   const walled: OpenView = (_x0, _z0, x1) => (Math.abs(x1 - 10) > 4 ? 0.3 : 1);
-  let nearest = Infinity;
-  for (let i = 0; i < 80; i++) {
+  let nearest = Infinity, widest = 0;
+  // Long enough for it to swing back past where it began and out the other way.
+  for (let i = 0; i < 200; i++) {
     run(0.1, car, walled);
+    widest = Math.max(widest, Math.abs(round()));
     nearest = Math.min(nearest, Math.hypot(rig.camera.position.x - 10, rig.camera.position.z + 53.5));
   }
-  expect(Math.abs(round())).toBeGreaterThan(0.15);
+  expect(widest).toBeGreaterThan(0.15);
   expect(nearest).toBeGreaterThan(6);
+});
+
+it('eases back from where a wall had stopped it when the driver sets off', () => {
+  rig.subject = suspect;
+  const walled: OpenView = (_x0, _z0, x1) => (Math.abs(x1 - 10) > 3 ? 0.3 : 1);
+  run(5, car, walled);
+  let was = round(), most = 0;
+  for (let i = 0; i < 60; i++) {
+    run(1 / 60, { ...car, throttle: 1 }, walled);
+    most = Math.max(most, Math.abs(round() - was));
+    was = round();
+  }
+  expect(most).toBeLessThan(0.05);
+  expect(Math.abs(was)).toBeLessThan(0.05);
 });

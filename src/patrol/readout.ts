@@ -53,8 +53,8 @@ export interface ChaseView {
 }
 
 /** The one thing to do now, given the seconds the suspect and the cruiser have been at a standstill. */
-function todo({ pursuit, gap, shift, roadside, repair, health }: ChaseView, still: number, stranded: number): string {
-  const { outcome, lost, held, disabled, surrendered, contained, elapsed, waiting } = pursuit;
+function todo({ pursuit, gap, shift, roadside, repair, health }: ChaseView, still: number, stranded: number, tip: number): string {
+  const { outcome, lost, held, disabled, surrendered, contained, waiting } = pursuit;
   if (outcome && shift) return shift.over ? 'Shift over' : 'Next call coming in';
   if (outcome) return roadside ? 'R or X to go back to the curb' : 'R or X for another chase';
   // In a chase, stopping lets them get away: only a car near its end is worth it.
@@ -70,7 +70,7 @@ function todo({ pursuit, gap, shift, roadside, repair, health }: ChaseView, stil
   if (disabled) return 'Disabled. Stop alongside';
   if (contained) return 'Boxed in. Stop alongside';
   if (still > 1.2) return 'Block them in, front and back';
-  if (shift && elapsed < TIP && gap <= FOLLOW) return shift.call.tip;
+  if (shift && tip > 0 && gap <= FOLLOW) return shift.call.tip;
   return gap > FOLLOW ? 'Catch up. Follow the line on the map' : gap > 35 ? 'Close in' : 'Tap a rear corner to spin them';
 }
 
@@ -88,6 +88,8 @@ export function createChaseReadout(panel: Panel) {
   let still = 0;
   /** Seconds the cruiser has been spent trying to move, away from the suspect. */
   let stranded = 0;
+  /** Seconds left of the tip on how to stop them, which runs once they are in reach. */
+  let tip = TIP;
   let last: { readonly x: number; readonly z: number } = { x: 0, z: 0 };
 
   const sign = (view: ChaseView): TurnSign | null => {
@@ -120,6 +122,8 @@ export function createChaseReadout(panel: Panel) {
       const { pursuit, car, suspect, gap, units, dt, name, backup, shift, where, health, siren } = view;
       const { outcome, waiting } = pursuit;
       next -= dt;
+      if (waiting || pursuit.elapsed <= dt) tip = TIP;
+      else if (gap <= FOLLOW) tip -= dt;
       // It fades rather than stops, so the advice holds while they shuffle back and forth.
       still = waiting ? 0 : speedOf(suspect) < 2 ? Math.min(3, still + dt) : Math.max(0, still - dt);
       // The same for a cruiser that is wedged: rocking to and fro does not clear it, driving off does.
@@ -141,7 +145,7 @@ export function createChaseReadout(panel: Panel) {
       if (outcome) {
         const closed = shift?.closed;
         panel.show({
-          call, title: outcome === 'caught' ? 'Suspect stopped' : 'Suspect got away', todo: todo(view, still, stranded),
+          call, title: outcome === 'caught' ? 'Suspect stopped' : 'Suspect got away', todo: todo(view, still, stranded, tip),
           figure: closed ? `+${closed.points.toLocaleString('en-US')}` : undefined,
           detail: `Pursuit time ${lapTime(pursuit.elapsed)}`,
           note: closed?.lines.map((l) => `${l.label} ${l.points < 0 ? '−' : ''}${Math.abs(l.points)}`).join(', '),
@@ -152,14 +156,14 @@ export function createChaseReadout(panel: Panel) {
       const cruiser = { id: 'cruiser', value: health, text: `${Math.round(health * 100)}%`, warn: health < 0.5 } as const;
       if (waiting) {
         panel.show({
-          call, title: name, todo: todo(view, still, stranded), turn: sign(view),
+          call, title: name, todo: todo(view, still, stranded, tip), turn: sign(view),
           detail: `${where ? whereabouts(where).replace(/^./, (c) => c.toUpperCase()) : ''}  ·  ${distance(units, route?.length ?? gap)}`,
           gauges: battered ? [cruiser] : [],
         });
         return;
       }
       panel.show({
-        call, title: name, todo: todo(view, still, stranded), losing: pursuit.lost > 0, turn: sign(view),
+        call, title: name, todo: todo(view, still, stranded, tip), losing: pursuit.lost > 0, turn: sign(view),
         figure: fast(units, speedOf(suspect)),
         hold: pursuit.held ? pursuit.held / HOLD : undefined,
         gauges: [
