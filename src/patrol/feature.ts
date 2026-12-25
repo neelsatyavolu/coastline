@@ -14,6 +14,7 @@ import { createUnit, type Unit } from '../police/driver';
 import { createPoliceRender } from '../police/render';
 import { headroom } from '../traffic/sim/headroom';
 import { worldX, type Vehicle } from '../traffic/sim/state';
+import { warmUp } from '../render/warm';
 import { specOf } from '../traffic/specs';
 import { speedIn } from '../ui/hud';
 import { roadHeading, roadY, toRoadCoords } from '../world/road';
@@ -79,6 +80,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
   const fleet = features?.find((f) => f.trafficSim);
   const traffic = fleet?.trafficSim;
   if (!traffic) throw new Error('Highway patrol needs the traffic simulation.');
+  const group = new THREE.Group();
   type Body = { entry: CarEntry; name: string; model: CarModel; wear: Wear };
   // Suspects' cars, each loaded once when it is first needed.
   const bodies = new Map<string, Promise<Body>>();
@@ -89,7 +91,9 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
     const id = suspect.entry.spec.id;
     let body = bodies.get(id);
     if (!body) {
-      body = createCarModel(loader, suspect.entry).then((model) => {
+      body = createCarModel(loader, suspect.entry).then(async (model) => {
+        // Ready for the graphics card before it is needed, so the game does not hitch when it first appears.
+        if (group.parent) await warmUp(renderer, model.root, group.parent as THREE.Scene);
         const made = { ...suspect, model, wear: createWear(model, suspect.entry) };
         loaded.set(id, made);
         return made;
@@ -102,7 +106,6 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
   let body = await loadBody(suspectFor(cruiser));
   const effects = createEffects();
   const marker = createTargetMarker();
-  const group = new THREE.Group();
   const support = createPoliceRender(loader, renderer);
   const suspectCar = new THREE.Group();
   suspectCar.add(body.model.root, body.wear.group);
