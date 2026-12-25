@@ -75,6 +75,8 @@ export async function roadMaterial(loader: Loader): Promise<THREE.MeshStandardMa
         // Far off, the lines blur to the little white they really hold.
         bay = mix(bay, 0.043, smoothstep(0.08, 0.5, fwidth(along)));
         white = bay * step(vInfo.y - 6.0, lat) * step(lat, vInfo.y - 0.8);
+        // No bays across the ways in.
+        white *= 1.0 - step(0.0, across) * step(min(abs(along - vInfo.z), abs(along - vInfo.w)), 4.1);
       }
       // Stop bar and zebra crossing on the approach side at signalled ends.
       float kerb = kind == 2 ? 14.6 : kind == 1 ? 8.2 : 5.2;

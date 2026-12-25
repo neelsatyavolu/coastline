@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { hash } from '../../core/noise';
 import { hazed } from '../../world/atmosphere';
 import type { Breakables } from './breakables';
+import { plantEntrances } from './entrances';
 import { frontYard, type FrontYard } from './frontYard';
 import { nearestRoad } from './ground';
 import { distantHouseGeometry, farHouseGeometry, HOUSE_D, HOUSE_W, houseGeometry, SHAPES } from './houseShapes';
@@ -33,7 +34,7 @@ export interface Yards {
   readonly grass: { readonly map: THREE.Texture; readonly normalMap: THREE.Texture };
 }
 
-/** Where each driveway meets the sidewalk, kept clear of poles and street furniture. */
+/** Where each driveway and each parking lot's entrance meets the sidewalk, kept clear of poles and street furniture. */
 export function plantHouses(t: Town, { instanced, shrub, breakables, stone, grass }: Yards): [number, number][] {
   const cube = new THREE.BoxGeometry().translate(0, 0.5, 0);
   const paint = partsMaterial();
@@ -51,7 +52,7 @@ export function plantHouses(t: Town, { instanced, shrub, breakables, stone, gras
     hazed(new THREE.MeshStandardMaterial({ color: 0x2f9fb4, roughness: 0.06, envMapIntensity: 1.4 })), { reach: YARD_REACH });
   const net = instanced(new THREE.CylinderGeometry(0.5, 0.5, 1, 14).translate(0, 0.5, 0),
     hazed(new THREE.MeshStandardMaterial({ roughness: 0.7 })), { reach: YARD_REACH, shadow: true });
-  const mouths: [number, number][] = [];
+  const mouths = plantEntrances(t, slabs, aprons);
 
   for (const h of t.lots) {
     if (h.kind !== 'house') continue;

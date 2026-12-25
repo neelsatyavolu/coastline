@@ -6,6 +6,7 @@ import { PATROL } from '../../car/catalog/patrol';
 import { hash } from '../../core/noise';
 import { specOf } from '../../traffic/specs';
 import type { Vehicle } from '../../traffic/sim/state';
+import { BAY, ENTRANCE, entrancesOf } from './entrances';
 import { frontYard } from './frontYard';
 import { PROFILES, SegmentIndex, town } from './layout';
 
@@ -27,8 +28,7 @@ const SHARE = 0.55;
 /** A driveway must be at least this long to take a car clear of the sidewalk. */
 const ROOM = 6.5;
 
-/** Width and depth of a painted bay in a mall's lot, and the share of bays taken. */
-const BAY = 2.8;
+/** Depth of a painted bay in a mall's lot, and the share of bays taken. */
 const BAY_DEPTH = 5.2;
 const LOT_SHARE = 0.5;
 /** Cruisers in the bays nearest the police station's door. */
@@ -77,11 +77,13 @@ export function parkedCars(): readonly Parked[] {
   t.pads.forEach((pad, n) => {
     const police = !!station && Math.hypot(pad.x - station.x, pad.z - station.z) < pad.hd + station.hd + 1;
     const c = Math.cos(pad.yaw), s = Math.sin(pad.yaw);
+    const ways = entrancesOf(pad);
     for (const row of [-1, 1]) {
       const b = row * (pad.hd - BAY_DEPTH / 2 - 0.8);
       // Between the painted lines, which fall on whole multiples of a bay's width.
       for (let a = Math.ceil(-pad.hw / BAY) * BAY + BAY / 2; a < pad.hw - BAY / 2; a += BAY) {
         // The far row stands against the building.
+        if (row > 0 && ways.some((way) => Math.abs(a - way) < ENTRANCE / 2)) continue;
         const middle = police && Math.abs(a) < BAY * CRUISERS / 2;
         const cruiser = middle && row < 0;
         // Nobody parks in front of them.

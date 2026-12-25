@@ -1,6 +1,7 @@
 /** Static meshes built once from the town layout: road surfaces, sidewalks and highway walls. */
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { entrancesOf } from './entrances';
 import { CIRCLE, RING } from './frontYard';
 import { carriageway, junctionOutline } from './junction';
 import { KERB, kerbShare, PROFILES, RAMP, type Road, type Town, type Wall } from './layout';
@@ -103,7 +104,10 @@ export function roadGeometry(town: Town): THREE.BufferGeometry {
     if (node.roads.length > 2) b.fan(node.x, node.z, junctionOutline(node, town.roads, carriageway, node.radius + 1, 4), 0.06);
     if (node.roads.length === 1) b.disc(node.x, node.z, CIRCLE, 0.055);
   }
-  for (const pad of town.pads) b.rect(pad.x, pad.z, pad.hw, pad.hd, pad.yaw, 0.045, [3, pad.hd, 0, 0]);
+  for (const pad of town.pads) {
+    const ways = entrancesOf(pad);
+    b.rect(pad.x, pad.z, pad.hw, pad.hd, pad.yaw, 0.045, [3, pad.hd, ways[0]!, ways.at(-1)!]);
+  }
   return b.build();
 }
 
