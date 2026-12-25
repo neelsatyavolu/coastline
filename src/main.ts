@@ -65,7 +65,7 @@ async function boot(): Promise<void> {
       const suspect = suspectFor(car).short;
       element('lede').textContent = highway
         ? `Chase a ${suspect} up the coast highway or clock passing cars from the shoulder. It weaves through traffic at speed, so PIT it or let backup ram it. Disable it, then stop within ${range} for four seconds.`
-        : `A shift is five calls, each with someone different at the wheel. Box them in or wreck them, then stop within ${range} for four seconds.`;
+        : `A shift is five calls, each with someone different at the wheel. Box them in or wreck them, then stop within ${range} for four seconds. Start at golden hour and finish after dark.`;
     };
     lede(choice.car);
     element('drive').textContent = highway ? 'Start pursuit' : 'Start shift';

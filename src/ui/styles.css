@@ -472,7 +472,7 @@ body.in-race .postmile { display: none; }
   #pursuit { width: min(290px, 62vw); padding: 8px 12px; }
   #pursuit-title { font-size: 20px; }
   #pursuit-status { font-size: 16px; }
-  .gauge { grid-template-columns: 72px 1fr 76px; font-size: 14px; }
+  .gauge { grid-template-columns: 80px 1fr 72px; font-size: 14px; white-space: nowrap; }
   #turn { top: auto; bottom: 44%; }
   #radio { bottom: calc(var(--edge) + 250px); max-width: calc(100vw - 2 * var(--edge)); font-size: 16px; }
   #feed { top: 48%; font-size: 20px; }
