@@ -30,7 +30,7 @@ import { createHud, element, speedIn } from '../ui/hud';
 import type { Menu } from '../ui/menu';
 import { createMinimap } from '../ui/minimap';
 import { createTouch } from '../ui/touch';
-import { applyConditions } from '../world/conditions/apply';
+import { applyConditions, rehearse } from '../world/conditions/apply';
 import { createTurn } from '../world/conditions/turn';
 import { narrow } from '../world/lanes';
 import { roadHeading, toRoadCoords } from '../world/road';
@@ -659,7 +659,10 @@ export function createGame(
     });
   }
 
-  if (patrolControl) patrolControl.restart = () => act('reset');
+  if (patrolControl) {
+    patrolControl.restart = () => act('reset');
+    patrolControl.rehearse = () => (preferences.conditions === 'golden' ? rehearse(stage, 'dusk', renderer) : null);
+  }
 
   return {
     menu: {

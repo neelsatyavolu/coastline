@@ -331,6 +331,32 @@ function frame(stage: Stage, state: State, renderer: THREE.WebGLRenderer, camera
   });
 }
 
+/**
+ * An empty scene lit as the stage will be in other conditions, for making shaders before the change.
+ * The stage is switched there and back at once, between frames.
+ */
+export function rehearse(stage: Stage, id: Exclude<ConditionsId, 'golden'>, renderer: THREE.WebGLRenderer): THREE.Scene {
+  const was = states.get(stage)?.id ?? 'golden';
+  applyConditions(stage, id);
+  const state = states.get(stage)!;
+  const pair = state.panoramas.get(id)!;
+  if (!state.environments.has(id)) {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    state.environments.set(id, pmrem.fromEquirectangular(pair.flat).texture);
+    pmrem.dispose();
+  }
+  const scene = new THREE.Scene();
+  scene.environment = state.environments.get(id)!;
+  scene.fog = stage.scene.fog;
+  stage.scene.traverse((object) => {
+    // Street lamps are switched on by the town, once it is dark.
+    const lit = object instanceof THREE.PointLight ? PRESETS[id].city > 0 : object.visible;
+    if (object instanceof THREE.Light && lit) scene.add(Object.assign(object.clone(), { visible: true }));
+  });
+  applyConditions(stage, was);
+  return scene;
+}
+
 /** Image-based light from the condition's sky, made after this frame so the renderer is free. */
 function buildEnvironment(stage: Stage, state: State, renderer: THREE.WebGLRenderer): void {
   const id = state.id;

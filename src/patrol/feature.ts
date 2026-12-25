@@ -16,7 +16,6 @@ import { createStanding } from '../police/standing';
 import { headroom, roomBehind } from '../traffic/sim/headroom';
 import { worldX, type Vehicle } from '../traffic/sim/state';
 import { relight, warmUp } from '../render/warm';
-import type { ConditionsId } from '../world/conditions/presets';
 import { specOf } from '../traffic/specs';
 import { speedIn } from '../ui/hud';
 import { roadHeading, roadY, toRoadCoords } from '../world/road';
@@ -98,14 +97,10 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
     await warmUp(renderer, model.root, group.parent);
     await warmUp(renderer, wear.group, group.parent);
   };
-  /** The light everything was last made ready for. */
-  let readied: ConditionsId = 'golden';
-  /** Another hour lights things another way, which takes other shaders: made now for all that is out of sight, not as each thing appears. */
-  const readyFor = async (hour: ConditionsId): Promise<void> => {
-    const scene = group.parent;
-    if (hour === readied || !(scene instanceof THREE.Scene)) return;
-    readied = hour;
-    await relight(renderer, [group, ...[...loaded.values()].flatMap(({ model, wear }) => [model.root, wear.group]), scene], scene);
+  /** The evening lights things another way, which takes other shaders: made a call ahead, a few at a time, so nothing waits for them. */
+  const readyForEvening = async (lit: THREE.Scene | null): Promise<void> => {
+    if (!lit || !group.parent) return;
+    await relight(renderer, [group.parent, ...[...loaded.values()].flatMap(({ model, wear }) => [model.root, wear.group])], lit);
   };
   const loadBody = (suspect: { entry: CarEntry; name: string }): Promise<Body> => {
     const id = suspect.entry.spec.id;
@@ -148,7 +143,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
   const readout = createChaseReadout(panel);
   const nearMisses = createNearMisses();
   const repairs = createRepairs();
-  const events = { restart: () => {} };
+  const events: { restart: () => void; rehearse: () => THREE.Scene | null } = { restart: () => {}, rehearse: () => null };
   const sheet = createShiftSheet(() => events.restart());
 
   let controller = createSiren();
@@ -213,7 +208,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
     }
     pursuit = createPursuit(traffic, before, seed(), call.spec, call.cruise, { ...call, waiting: !running });
     traffic.others = shown = [source ?? asTraffic(before)];
-    readyFor(hourOf(run)).catch((error: unknown) => console.warn('Some shaders compile on first sight instead.', error));
+    if (run.number === 2) readyForEvening(events.rehearse()).catch((error: unknown) => console.warn('Some shaders compile on first sight instead.', error));
     panel.say(call.report(whereabouts(where ?? { site: null, street: at.street })));
   };
 
@@ -318,6 +313,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
       },
       get rate() { return slow > 0 ? SLOW.rate : 1; },
       set restart(run: () => void) { events.restart = run; },
+      set rehearse(run: () => THREE.Scene | null) { events.rehearse = run; },
     },
     reset(car) {
       if (keeping) {

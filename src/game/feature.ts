@@ -115,6 +115,8 @@ export interface PatrolControl {
   readonly rate: number;
   /** What the button at the end of a shift does. */
   set restart(run: () => void);
+  /** Gives a scene lit as the evening will be, or null when the hour is not going to change. */
+  set rehearse(run: () => THREE.Scene | null);
 }
 
 export interface Feature {
