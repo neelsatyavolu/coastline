@@ -40,6 +40,10 @@ export function leafyMaterial(vertexColors = true): THREE.MeshStandardMaterial {
       .replace('#include <normal_fragment_begin>', /* glsl */ `#include <normal_fragment_begin>
         {
           vec3 q = vLeaf * ${FINE.toFixed(1)};
+          // Clumps of growth in light and shade, broad enough to show where the leaves no longer do.
+          float wide = length(fwidth(vLeaf));
+          float clump = sin(vLeaf.x * 6.1 + 2.0 * sin(vLeaf.z * 3.7)) * sin(vLeaf.z * 5.3 + 2.0 * sin(vLeaf.y * 4.9 + vLeaf.x * 2.3));
+          diffuseColor.rgb *= mix(0.72, 0.8 + 0.42 * clump, 1.0 - smoothstep(0.25, 0.9, wide));
           // Leaves smaller than a pixel would only shimmer.
           float seen = 1.0 - smoothstep(0.35, 1.1, length(fwidth(q)));
           if (seen > 0.01) {

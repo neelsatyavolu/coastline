@@ -17,7 +17,7 @@ import { createEncounters } from './sim/encounters';
 import { createOvertaker } from './sim/overtake';
 import { createTraffic, playerOn, type Body } from './sim/traffic';
 import { createVehicle, createRandom } from './sim/spawn';
-import { headroom } from './sim/headroom';
+import { headroom, roomBehind } from './sim/headroom';
 import type { Vehicle } from './sim/state';
 import { isPolice } from '../car/catalog';
 
@@ -156,6 +156,7 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
       encounters.forgetPasses();
     },
     headroom: (x, z) => headroom(shown, x, z),
+    openView: (x0, z0, x1, z1) => roomBehind(shown, x0, z0, x1, z1),
     vehicles: () => shown,
     spinnable: () => pitTargets(shown),
     mapMarkers: () => shown.map(({ s, u, dir }) => ({ s, u, dir, kind: 'traffic' })),

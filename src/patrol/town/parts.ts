@@ -217,12 +217,12 @@ export function partsMaterial(signs?: THREE.Texture): THREE.MeshStandardMaterial
         q += dot(q, q.yzx + 33.33);
         return fract((q.x + q.y) * q.z);
       }
-      /** Lines of width w every 1 unit, fading out before they shimmer. */
-      float seams(float u, float w) {
-        float aa = fwidth(u);
+      /** Lines of width w every 1 unit, evening out to the share they cover before they shimmer. \`aa\` is the pixel's size. */
+      float seams(float u, float w, float aa) {
         float d = abs(fract(u - 0.5) - 0.5);
-        return (1.0 - smoothstep(w, w + aa, d)) * (1.0 - smoothstep(0.25, 0.7, aa));
-      }`).replace('#include <color_fragment>', `#include <color_fragment>
+        return mix(1.0 - smoothstep(w, w + aa, d), 2.0 * w, smoothstep(0.14, 0.42, aa));
+      }
+      float seams(float u, float w) { return seams(u, w, fwidth(u)); }`).replace('#include <color_fragment>', `#include <color_fragment>
       int part = int(floor(vPart.x + 0.5));
       float seed = vPart.y;
       float partRough = 0.85;
@@ -235,16 +235,16 @@ export function partsMaterial(signs?: THREE.Texture): THREE.MeshStandardMaterial
       } else if (part == ${PART.shingle}) {
         float row = vFace.y / 0.28;
         float tab = vFace.x / 0.42 + 0.5 * mod(floor(row), 2.0);
-        float fade = 1.0 - smoothstep(0.2, 0.7, fwidth(row));
+        float fade = 1.0 - smoothstep(0.14, 0.42, fwidth(row));
         float each = partHash(vec2(floor(tab), floor(row)) + seed);
-        diffuseColor.rgb = vRoof * (0.86 + 0.26 * mix(0.5, each, fade)) * (1.0 - 0.3 * seams(row, 0.07)) * (1.0 - 0.16 * seams(tab, 0.05));
+        diffuseColor.rgb = vRoof * (0.86 + 0.26 * mix(0.5, each, fade)) * (1.0 - 0.3 * seams(row, 0.07)) * (1.0 - 0.16 * seams(tab, 0.05, max(fwidth(vFace.x) / 0.42, 0.5 * fwidth(row))));
         partRough = 0.93;
       } else if (part == ${PART.brick}) {
         float row = vFace.y / 0.085;
         float col = vFace.x / 0.24 + 0.5 * mod(floor(row), 2.0);
-        float fade = 1.0 - smoothstep(0.25, 0.8, fwidth(row));
+        float fade = 1.0 - smoothstep(0.14, 0.42, fwidth(row));
         vec3 clay = mix(vec3(0.36, 0.17, 0.12), vec3(0.5, 0.27, 0.19), mix(0.5, partHash(vec2(floor(col), floor(row))), fade));
-        diffuseColor.rgb = mix(clay, vec3(0.6, 0.56, 0.5), 0.75 * max(seams(row, 0.08), seams(col, 0.035))) * vColor.rgb;
+        diffuseColor.rgb = mix(clay, vec3(0.6, 0.56, 0.5), 0.75 * max(seams(row, 0.08), seams(col, 0.035, max(fwidth(vFace.x) / 0.24, 0.5 * fwidth(row))))) * vColor.rgb;
         partRough = 0.92;
       } else if (part == ${PART.glass}) {
         float lit = step(0.52, partHash(vec2(seed * 7.0 + floor(vPart.z / 2.9), floor(seed * 91.0))));

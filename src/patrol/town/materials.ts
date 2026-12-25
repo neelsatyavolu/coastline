@@ -177,7 +177,7 @@ export async function grassMaterial(loader: Loader): Promise<THREE.MeshStandardM
       // Open ground: greener in the hollows, cured to straw on the rises, with paths of bare soil.
       float dry = airNoise(vLawn / 61.) * 0.6 + airNoise(vLawn / 17.) * 0.4;
       float bare = smoothstep(0.7, 0.86, airNoise(vLawn / 9. + 40.) * 0.5 + dry * 0.55);
-      vec3 meadow = mix(vec3(0.78, 1.02, 0.6), vec3(1.55, 1.24, 0.72), smoothstep(0.35, 0.68, dry));
+      vec3 meadow = mix(vec3(0.8, 1.12, 0.58), vec3(1.3, 1.26, 0.64), smoothstep(0.38, 0.8, dry));
       diffuseColor.rgb *= mix(near, far, 0.45) * 1.5 * mix(meadow, vec3(1.25, 0.98, 0.76), bare * 0.6);`);
   };
   return grass;

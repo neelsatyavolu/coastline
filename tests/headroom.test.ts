@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { headroom } from '../src/traffic/sim/headroom';
+import { headroom, roomBehind } from '../src/traffic/sim/headroom';
 import { drive } from '../src/traffic/sim/driver';
 import { createRandom, createVehicle } from '../src/traffic/sim/spawn';
 import { halfLength, worldX, type Player, type Vehicle } from '../src/traffic/sim/state';
@@ -22,5 +22,16 @@ describe('room for the camera', () => {
     expect(car.v).toBeLessThan(0.5);
     // Rear of the player's car to the nose of the camper.
     expect(player.s - 2.32 - car.s - halfLength(car)).toBeGreaterThan(8);
+  });
+
+  it('stops in front of a car queued behind, but not for one passing or in the next lane', () => {
+    const queued = { ...camper, v: 0 };
+    const x = worldX(queued), nose = -queued.s - halfLength(queued);
+    // The player's middle 4 m ahead of its nose, and a camera 7 m further back.
+    const share = (car: Vehicle, across = 0) => roomBehind([car], x + across, nose - 4, x + across, nose + 3);
+    expect(share(queued) * 7).toBeGreaterThan(2.4);
+    expect(share(queued) * 7).toBeLessThan(3.5);
+    expect(share({ ...queued, v: 15 })).toBe(1);
+    expect(share(queued, 3.5)).toBe(1);
   });
 });
