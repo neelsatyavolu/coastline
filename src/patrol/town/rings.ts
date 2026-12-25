@@ -11,7 +11,7 @@ import { covers, inSector, widened, type Sector } from './sector';
 export const CELL = 80;
 /** The rings are filled again after the driver moves this far. */
 const STEP = 24;
-/** Things this close cast shadows: a little beyond the reach of the sun's shadow map. */
+/** Things this close cast shadows in the town: a little beyond the reach of the sun's shadow map. */
 const SHADOW_REACH = 80;
 const GRID = 128;
 /** Metres from the middle of a cell to the far side of the largest thing placed in it. */
@@ -58,7 +58,7 @@ function cellDistance(i: number, j: number, x: number, z: number): number {
 
 interface Drawn { readonly mesh: THREE.InstancedMesh; readonly extras: readonly THREE.InstancedBufferAttribute[] }
 
-function createRing(group: THREE.Group, geometry: THREE.BufferGeometry, material: THREE.Material, options: RingOptions) {
+function createRing(group: THREE.Group, geometry: THREE.BufferGeometry, material: THREE.Material, options: RingOptions, shadowReach: number) {
   const { reach = Infinity, from = 0, shadow = false } = options;
   const names = Object.keys(options.extras ?? {});
   const sizes = names.map((n) => options.extras![n]!);
@@ -176,7 +176,7 @@ function createRing(group: THREE.Group, geometry: THREE.BufferGeometry, material
         if (starts[cell] === starts[cell + 1]) continue;
         const distance = cellDistance(i, j, x, z);
         if (distance >= reach || distance < from) continue;
-        if (distance < SHADOW_REACH) near.push(cell);
+        if (distance < shadowReach) near.push(cell);
         else if (!view || inSector(view, (i - GRID / 2 + 0.5) * CELL, (j - GRID / 2 + 0.5) * CELL, CELL_RADIUS)) rest.push(cell);
       }
     }
@@ -233,13 +233,14 @@ function createRing(group: THREE.Group, geometry: THREE.BufferGeometry, material
   return { put: Object.defineProperty(Object.assign(put, { hide }), 'count', { get: () => count }) as unknown as Put, seal, fill };
 }
 
-export function createRings(group: THREE.Group): Rings {
+/** Things within `shadowReach` metres of the driver cast shadows. */
+export function createRings(group: THREE.Group, shadowReach = SHADOW_REACH): Rings {
   const rings: ReturnType<typeof createRing>[] = [];
   let lastX = Infinity, lastZ = Infinity;
   let cut: Sector | null = null;
   return {
     instanced(geometry, material, options = {}) {
-      const ring = createRing(group, geometry, material, options);
+      const ring = createRing(group, geometry, material, options, shadowReach);
       rings.push(ring);
       return ring.put;
     },

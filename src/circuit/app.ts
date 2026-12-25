@@ -33,7 +33,7 @@ import { racingLine, speedProfile } from './line';
 import { PENALTY, WARNINGS, order, sinceGo, startRace, stepRace, lightsOn, type Race, type Runner } from './race';
 import { createScenery } from './scenery';
 import { createBuildings } from './buildings';
-import { createTrees } from './trees';
+import { createTrees, type Trees } from './trees';
 import { createSurfaces, sceneryHeight } from './surfaces';
 import { sampleAt, trackCoords } from './track';
 import { standingView } from './view';
@@ -43,6 +43,8 @@ const DRIVERS = ['Vega', 'Okafor', 'Lindqvist', 'Moreau'];
 const SPARE_PAINTS = [0xb8231c, 0x1d4f91, 0xe8e4da, 0x1e7a4c, 0xe0a21a];
 const PLAYER = DRIVERS.length;
 const STEP = 1 / 120;
+/** Half the width of the sun's shadow map, m. */
+const SHADOW_HALF = 60;
 const VIEWS = ['chase', 'far', 'cockpit', 'hood', 'bumper'] as const;
 type View = (typeof VIEWS)[number];
 
@@ -84,6 +86,7 @@ export function createCircuitApp(
   let choice = initialChoice;
   let entry = carById(choice.car);
   let models: CarModel[] = [];
+  let trees: Trees | null = null;
   let field: Entrant[] = [];
   let race: Race = startRace([], () => 0);
   let level: Level = currentLevel();
@@ -372,6 +375,7 @@ export function createCircuitApp(
       sun.position.copy(model.root.position).addScaledVector(sunDirection, 80);
       sun.target.position.copy(model.root.position);
       sun.target.updateMatrixWorld();
+      trees?.update(camera, model.root.position.x, model.root.position.z);
     }
     if (running) sound(dt);
     if (me) {
@@ -399,7 +403,7 @@ export function createCircuitApp(
     sun.color.copy(sky.sunColour);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 220 });
+    Object.assign(sun.shadow.camera, { left: -SHADOW_HALF, right: SHADOW_HALF, top: SHADOW_HALF, bottom: -SHADOW_HALF, near: 1, far: 220 });
     sun.shadow.bias = -0.0004;
     sun.shadow.camera.updateProjectionMatrix();
     scene.add(sun, sun.target);
@@ -407,7 +411,9 @@ export function createCircuitApp(
     const buildings = createBuildings(track);
     scene.add(buildings.group);
     menu.progress(0.45, 'Planting the trees');
-    scene.add(await createTrees(track, loader, sky.sunDirection, buildings.clearings));
+    // The sun is low, so its shadow map reaches further over the ground than it is wide.
+    trees = await createTrees(track, loader, sky.sunDirection, buildings.clearings, Math.hypot(SHADOW_HALF, SHADOW_HALF / sky.sunDirection.y));
+    scene.add(trees.group);
     menu.progress(0.6, 'Rolling the cars out');
     lineUp();
     await loadCars();

@@ -1,12 +1,14 @@
 /**
  * Woods and lone trees round the circuit, using the coast's own tree models:
  * groves where a noise field is high, kept clear of the track, its run-off and
- * anything built beside it.
+ * anything built beside it. Only those in view are drawn, and only near ones into the shadow map.
  */
 import * as THREE from 'three';
 import type { Loader } from '../core/assets';
 import { noise2, randomStream } from '../core/noise';
 import { foliageDepthMaterial, foliageMaterial } from '../world/foliage';
+import { createRings, type Put } from '../patrol/town/rings';
+import { sectorOf } from '../patrol/town/sector';
 import { SPECIES, treeGeometry, type TreeKind } from '../world/flora/trees';
 import { sceneryHeight } from './surfaces';
 import type { Track } from './track';
@@ -28,6 +30,12 @@ export interface Clearing {
   readonly radius: number;
 }
 
+export interface Trees {
+  readonly group: THREE.Group;
+  /** Shows the trees `camera` can see, and the shadows of those near (x, z). */
+  update(camera: THREE.Camera, x: number, z: number): void;
+}
+
 function nearestCentre(track: Track, x: number, z: number): number {
   let best = Infinity;
   for (let i = 0; i < track.count; i += 3) best = Math.min(best, (track.x[i]! - x) ** 2 + (track.z[i]! - z) ** 2);
@@ -35,8 +43,8 @@ function nearestCentre(track: Track, x: number, z: number): number {
 }
 
 export async function createTrees(
-  track: Track, loader: Loader, sun: THREE.Vector3, clear: readonly Clearing[],
-): Promise<THREE.Group> {
+  track: Track, loader: Loader, sun: THREE.Vector3, clear: readonly Clearing[], shadowReach: number,
+): Promise<Trees> {
   const [atlas, bark] = await Promise.all([
     loader.texture('vegetation/atlas.webp', { colour: true, repeat: false }),
     loader.texture('tex/bark_diff.webp', { colour: true }),
@@ -54,7 +62,10 @@ export async function createTrees(
     maxZ = Math.max(maxZ, track.z[i]!);
   }
   const random = randomStream(77);
-  const planted = new Map<string, Array<{ x: number; y: number; z: number; yaw: number; height: number; width: number; tint: number }>>();
+  const group = new THREE.Group();
+  group.name = 'trees';
+  const rings = createRings(group, shadowReach);
+  const planted = new Map<string, Put>();
   for (let n = 0; n < TRIES; n++) {
     const x = minX - PLANT_REACH + random() * (maxX - minX + 2 * PLANT_REACH);
     const z = minZ - PLANT_REACH + random() * (maxZ - minZ + 2 * PLANT_REACH);
@@ -68,39 +79,16 @@ export async function createTrees(
     const [low, high] = HEIGHTS[kind];
     const height = low + (high - low) * random();
     const key = `${kind}:${Math.floor(random() * VARIANTS)}`;
-    const list = planted.get(key) ?? [];
-    list.push({
-      x, z, y: sceneryHeight(track, x, z) - 0.3, yaw: random() * Math.PI * 2, height,
-      width: height * (0.85 + random() * 0.3), tint: random(),
-    });
-    planted.set(key, list);
+    let put = planted.get(key);
+    if (!put) {
+      const variant = Number(key.split(':')[1]);
+      put = rings.instanced(treeGeometry(kind, 700 + KINDS.indexOf(kind) * 10 + variant), material, { shadow: true, depth, extras: { info: 3 } });
+      planted.set(key, put);
+    }
+    const y = sceneryHeight(track, x, z) - 0.3, yaw = random() * Math.PI * 2;
+    const width = height * (0.85 + random() * 0.3);
+    put(x, y, z, width, height, width, yaw, undefined, [SPECIES[kind].cell, random(), 1]);
   }
-
-  const group = new THREE.Group();
-  group.name = 'trees';
-  const place = new THREE.Object3D();
-  for (const [key, list] of planted) {
-    const [kind, variant] = key.split(':') as [TreeKind, string];
-    const template = treeGeometry(kind, 700 + KINDS.indexOf(kind) * 10 + Number(variant));
-    const info = new Float32Array(list.length * 3);
-    const geometry = new THREE.BufferGeometry();
-    geometry.index = template.index;
-    Object.assign(geometry.attributes, template.attributes);
-    geometry.setAttribute('info', new THREE.InstancedBufferAttribute(info, 3));
-    const mesh = new THREE.InstancedMesh(geometry, material, list.length);
-    list.forEach((tree, n) => {
-      place.position.set(tree.x, tree.y, tree.z);
-      place.rotation.set(0, tree.yaw, 0);
-      place.scale.set(tree.width, tree.height, tree.width);
-      place.updateMatrix();
-      mesh.setMatrixAt(n, place.matrix);
-      info.set([SPECIES[kind].cell, tree.tint, 1], n * 3);
-    });
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.customDepthMaterial = depth;
-    mesh.computeBoundingSphere();
-    group.add(mesh);
-  }
-  return group;
+  rings.seal();
+  return { group, update: (camera, x, z) => rings.update(x, z, sectorOf(camera)) };
 }
