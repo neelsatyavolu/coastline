@@ -20,7 +20,7 @@ import { specOf } from '../traffic/specs';
 import { speedIn } from '../ui/hud';
 import { roadHeading, roadY, toRoadCoords } from '../world/road';
 import { patrolRoad } from '../world/roadProfile';
-import { SUSPECT_ID, whereabouts } from './calls';
+import { SUSPECT_ID, suspectPaint, whereabouts } from './calls';
 import { createChaseReadout } from './readout';
 import { createNearMisses } from './nearMiss';
 import { createPanel } from './panel';
@@ -208,7 +208,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
     suspectName = call.name;
     if (call.entry) drawAs(loaded.get(call.entry.spec.id) ?? body);
     else {
-      source = { ...asTraffic(before, call.kind), id: SUSPECT_ID + run.number, paint: seed() % specOf(call.kind!).paints.length };
+      source = { ...asTraffic(before, call.kind), id: SUSPECT_ID + run.number, paint: suspectPaint(call.kind!, seed()) };
       traffic.pursued = source;
     }
     pursuit = createPursuit(traffic, before, seed(), call.spec, call.cruise, { ...call, waiting: !running });

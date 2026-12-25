@@ -102,6 +102,12 @@ export const OFFENDERS: readonly Offender[] = [
   },
 ];
 
+/** One of a kind of car's paints for a suspect, by number: any but the whites, which burn out in the headlights and are everywhere in traffic. */
+export function suspectPaint(kind: number, roll: number): number {
+  const choices = VEHICLES[kind]!.paints.flatMap((paint, i) => (Math.min(...paint) < 0.5 ? [i] : []));
+  return choices[roll % choices.length]!;
+}
+
 const PLACES: Partial<Record<SiteKind, string>> = {
   school: 'by the school', playground: 'by the playground', library: 'at the library', gas: 'at the gas station',
   diner: 'at the diner', church: 'outside the church', court: 'by the basketball court',
