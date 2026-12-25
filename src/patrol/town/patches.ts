@@ -1,16 +1,20 @@
 /**
  * Ground built as one mesh for the whole town (roads, kerbs, walls), of which only the part
- * round the driver is drawn. Its triangles are sorted by map cell once; as the driver moves,
- * the cells in reach are copied into the index the graphics card reads.
+ * round the driver is drawn. Its triangles are sorted by map cell once; as the driver moves or
+ * the camera turns, the cells in reach and in view are copied into the index the graphics card reads.
  */
 import * as THREE from 'three';
+import { covers, inSector, widened, type Sector } from './sector';
 
 const CELL = 120;
 /** The index is filled again after the driver moves this far. */
 const STEP = 30;
+/** Drawn all the way round this close by, for the shadows of walls behind the camera, m. */
+const ROUND = 120;
 
 export interface Patch {
-  update(x: number, z: number): void;
+  /** Without a `view`, the ground all the way round is drawn. */
+  update(x: number, z: number, view?: Sector | null): void;
 }
 
 /** Limits a mesh or line set to `reach` metres from the driver. */
@@ -34,7 +38,11 @@ export function createPatch(object: THREE.Mesh | THREE.LineSegments, reach: numb
     if (!cell) cells.set(key, cell = { x: (i + 0.5) * CELL, z: (j + 0.5) * CELL, list: [] });
     for (let k = 0; k < corners; k++) cell.list.push(vertex(n + k));
   }
-  const sorted = [...cells.values()].map(({ x, z, list }) => ({ x, z, list: Uint32Array.from(list) }));
+  const sorted = [...cells.values()].map(({ x, z, list }) => ({
+    x, z, list: Uint32Array.from(list),
+    /** To the furthest corner of its triangles. */
+    radius: list.reduce((most, n) => Math.max(most, Math.hypot(position.getX(n) - x, position.getZ(n) - z)), 0),
+  }));
 
   const index = new THREE.BufferAttribute(new Uint32Array(total), 1).setUsage(THREE.DynamicDrawUsage);
   geometry.setIndex(index);
@@ -42,15 +50,18 @@ export function createPatch(object: THREE.Mesh | THREE.LineSegments, reach: numb
   object.frustumCulled = false;
 
   let lastX = Infinity, lastZ = Infinity;
+  let cut: Sector | null = null;
   return {
-    update(x, z) {
-      if (Math.hypot(x - lastX, z - lastZ) < STEP) return;
+    update(x, z, view = null) {
+      if (Math.hypot(x - lastX, z - lastZ) < STEP && covers(cut, view)) return;
       lastX = x;
       lastZ = z;
+      cut = view && widened(view);
       let count = 0;
       for (const cell of sorted) {
         // To the nearest edge of the cell.
-        if (Math.hypot(Math.max(0, Math.abs(cell.x - x) - CELL / 2), Math.max(0, Math.abs(cell.z - z) - CELL / 2)) > reach + STEP) continue;
+        const distance = Math.hypot(Math.max(0, Math.abs(cell.x - x) - CELL / 2), Math.max(0, Math.abs(cell.z - z) - CELL / 2));
+        if (distance > reach + STEP || (cut && distance > ROUND + STEP && !inSector(cut, cell.x, cell.z, cell.radius))) continue;
         (index.array as Uint32Array).set(cell.list, count);
         count += cell.list.length;
       }

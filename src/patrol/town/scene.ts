@@ -29,6 +29,7 @@ import { partsMaterial } from './parts';
 import { createPatch } from './patches';
 import { REACH as POLE_REACH, utilityLines } from './poles';
 import { createRings } from './rings';
+import { sectorOf } from './sector';
 import { signAtlas } from './signs';
 import { plantLamps } from './streetLights';
 import { streetSigns } from './streetSigns';
@@ -144,7 +145,7 @@ export const createTownScene: FeatureFactory = async ({ renderer, loader, sky, e
       for (let i = 0; i < count; i++) events.emit({ type: 'property' });
       return { car: { ...car, vf: car.vf * keep, vr: car.vr * keep }, impact: 0 };
     },
-    update({ car, time: elapsed, dt, vehicles }) {
+    update({ car, camera, mirror, time: elapsed, dt, vehicles }) {
       // The suspect, backup and anyone shoved off the road go through things too.
       const loose = vehicles().filter((v) => (v.id < 0 || v.id >= SUSPECT_ID || v.stun > 0) && Math.abs(v.v) > 2);
       for (const v of loose) plough(v.u, -v.s, v.yaw + (v.dir < 0 ? Math.PI : 0), v.v, halfLength(v));
@@ -159,8 +160,10 @@ export const createTownScene: FeatureFactory = async ({ renderer, loader, sky, e
       time.value = elapsed;
       signals.update(car.x, car.z, dt);
       lamps.update(car.x, car.z, dt);
-      rings.update(car.x, car.z);
-      for (const patch of patches) patch.update(car.x, car.z);
+      // The mirror looks back at what the camera cannot see.
+      const view = mirror ? null : sectorOf(camera);
+      rings.update(car.x, car.z, view);
+      for (const patch of patches) patch.update(car.x, car.z, view);
     },
   };
 };

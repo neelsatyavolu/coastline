@@ -1,11 +1,12 @@
 /**
  * Instanced scenery drawn only in a ring round the driver. Each kind of thing keeps every
- * placement in cells of the map; as the driver moves, the cells in reach are copied into its
- * meshes. Rings are whole circles, not view cones, so the mirror and the shadows always agree
- * with the picture, and paired near and far versions of a thing swap on the same frame.
+ * placement in cells of the map; as the driver moves or the camera turns, the cells in reach
+ * and in view are copied into its meshes. Close by, rings are whole circles, for the shadows
+ * of things behind the camera. Paired near and far versions of a thing swap on the same frame.
  */
 import * as THREE from 'three';
 import { ownDepth } from '../../render/instancedDepth';
+import { covers, inSector, widened, type Sector } from './sector';
 
 export const CELL = 80;
 /** The rings are filled again after the driver moves this far. */
@@ -13,6 +14,8 @@ const STEP = 24;
 /** Things this close cast shadows: a little beyond the reach of the sun's shadow map. */
 const SHADOW_REACH = 80;
 const GRID = 128;
+/** Metres from the middle of a cell to the far side of the largest thing placed in it. */
+const CELL_RADIUS = CELL * Math.SQRT1_2 + 45;
 
 export interface RingOptions {
   /** Drawn out to this distance; everywhere when left out. */
@@ -41,8 +44,8 @@ export interface Rings {
   readonly instanced: Instanced;
   /** Sorts everything placed so far into cells. Nothing can be placed after. */
   seal(): void;
-  /** Refills the rings when the driver has moved, or when `force` is set. */
-  update(x: number, z: number, force?: boolean): void;
+  /** Refills the rings when the driver has moved or the camera turned. Without a `view`, things all the way round are drawn. */
+  update(x: number, z: number, view?: Sector | null): void;
 }
 
 const cellOf = (v: number) => Math.max(0, Math.min(GRID - 1, Math.floor(v / CELL) + GRID / 2));
@@ -155,7 +158,7 @@ function createRing(group: THREE.Group, geometry: THREE.BufferGeometry, material
     meshes = shadow && reach > SHADOW_REACH ? [make(Math.max(1, mostWithin(SHADOW_REACH)), true), make(most, false)] : [make(most, shadow)];
   };
 
-  const fill = (x: number, z: number) => {
+  const fill = (x: number, z: number, view: Sector | null) => {
     if (!count) return;
     drawn.clear();
     const split = meshes.length > 1;
@@ -168,6 +171,7 @@ function createRing(group: THREE.Group, geometry: THREE.BufferGeometry, material
         if (a === b) continue;
         const distance = cellDistance(i, j, x, z);
         if (distance >= reach || distance < from) continue;
+        if (view && distance >= SHADOW_REACH && !inSector(view, (i - GRID / 2 + 0.5) * CELL, (j - GRID / 2 + 0.5) * CELL, CELL_RADIUS)) continue;
         const which = split && distance >= SHADOW_REACH ? 1 : 0;
         const target = meshes[which]!;
         const { mesh, extras: attributes } = target;
@@ -224,6 +228,7 @@ function createRing(group: THREE.Group, geometry: THREE.BufferGeometry, material
 export function createRings(group: THREE.Group): Rings {
   const rings: ReturnType<typeof createRing>[] = [];
   let lastX = Infinity, lastZ = Infinity;
+  let cut: Sector | null = null;
   return {
     instanced(geometry, material, options = {}) {
       const ring = createRing(group, geometry, material, options);
@@ -231,11 +236,12 @@ export function createRings(group: THREE.Group): Rings {
       return ring.put;
     },
     seal() { for (const ring of rings) ring.seal(); },
-    update(x, z, force = false) {
-      if (!force && Math.hypot(x - lastX, z - lastZ) < STEP) return;
+    update(x, z, view = null) {
+      if (Math.hypot(x - lastX, z - lastZ) < STEP && covers(cut, view)) return;
       lastX = x;
       lastZ = z;
-      for (const ring of rings) ring.fill(x, z);
+      cut = view && widened(view);
+      for (const ring of rings) ring.fill(x, z, cut);
     },
   };
 }

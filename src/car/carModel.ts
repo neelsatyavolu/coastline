@@ -6,11 +6,12 @@ import { glowMaterial } from '../police/glow';
 import { flash } from '../police/render';
 import { surfaceHeight } from '../world/terrain';
 import { toRoadCoords } from '../world/road';
-import { cabinFill, refine, texturesOf, type Refined } from './carMaterials';
+import { cabinFill, refine, ruleFor, texturesOf, type Refined } from './carMaterials';
 import { bodyAhead, type CarEntry, type CarLook } from './catalog/types';
 import { createContactShadow } from './contactShadow';
 import { createDashScreen, type DashReadout } from './dashScreen';
 import { trimShadows } from './shadowCasters';
+import { mergeParts } from './mergeParts';
 import { mirrorColours, mirrorTint } from './mirrorGlass';
 import { WHEELS } from './modelContract';
 import { speedOf, type CarState } from './physics';
@@ -134,6 +135,11 @@ export async function createCarModel(
     owned.add(object.material as THREE.Material);
   });
   trimShadows(scene);
+  // Lamps glow and paint is changed later, and damage leaves the cabin whole.
+  for (const material of mergeParts(scene, (mesh, material) => {
+    const { role } = ruleFor(look, material.name);
+    return groupOf(mesh) || role === 'paint' || /^bar_/.test(material.name) ? null : role === 'cabin' ? 'cabin' : 'body';
+  })) owned.add(material);
 
   const root = new THREE.Group();
   const body = new THREE.Group();
