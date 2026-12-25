@@ -1,6 +1,7 @@
 /** Skid marks left on the road, plus tyre smoke and verge dust. */
 import * as THREE from 'three';
 import { bindAtmosphere, ATMOSPHERE_GLSL } from '../world/atmosphere';
+import { smoothstep } from '../core/math';
 import type { CarSpec } from './catalog/types';
 import type { CarState } from './physics';
 import { contactOffset, createSparks } from './sparks';
@@ -10,6 +11,8 @@ const PUFFS = 260;
 
 export interface Effects {
   readonly group: THREE.Group;
+  /** Steam or smoke from the engine of a car `worn` from 0 to 1, at its nose. Before `update`. */
+  engine(dt: number, at: THREE.Vector3, velocity: THREE.Vector3, worn: number): void;
   update(dt: number, state: EffectsState): void;
   /** Moves everything when the render origin jumps. */
   shift(dz: number): void;
@@ -152,7 +155,9 @@ function smoke(): {
         vec2 q = mat2(c, -s, s, c) * p;
         float billow = noise(q * 5.0 + vPuff.w) * 0.65 + noise(q * 11.0) * 0.35;
         float soft = smoothstep(0.5, 0.08, length(p) + (billow - 0.5) * 0.3);
-        vec3 colour = mix(vec3(0.62, 0.58, 0.56), vec3(0.4, 0.27, 0.16), vPuff.z);
+        // From 0 to 1 tyre smoke to dust; 2 is steam from an engine, 3 its black smoke.
+        vec3 colour = vPuff.z < 1.5 ? mix(vec3(0.62, 0.58, 0.56), vec3(0.4, 0.27, 0.16), vPuff.z)
+          : mix(vec3(0.7, 0.71, 0.72), vec3(0.045, 0.042, 0.04), vPuff.z - 2.0);
         colour *= 0.75 + billow * 0.5 + (0.5 - p.y) * 0.25;
         gl_FragColor = vec4(applyHaze(colour, vWorld), soft * vPuff.y);
       }`,
@@ -196,6 +201,14 @@ function smoke(): {
   };
 }
 
+/** An engine steams once a car is this worn out, and its smoke is black by `BLACK`. */
+const STEAMS = 0.4;
+const BLACK = 0.8;
+
+/** What comes out of an engine this worn (0 to 1): puffs a second and how black they are; nothing from a sound one. */
+export const engineSmoke = (worn: number): { rate: number; black: number } => worn < STEAMS ? { rate: 0, black: 0 }
+  : { rate: 9 + 26 * Math.min(1, (worn - STEAMS) / (1 - STEAMS)), black: smoothstep(STEAMS + 0.1, BLACK, worn) };
+
 export function createEffects(): Effects {
   const marks = skidMarks();
   const puffs = smoke();
@@ -221,6 +234,11 @@ export function createEffects(): Effects {
   };
   return {
     group,
+    engine(dt, at, velocity, worn) {
+      const { rate, black } = engineSmoke(worn);
+      // No faster than one a frame: two cars share the chance of each.
+      if (Math.random() < rate * dt) puffs.emit(at, velocity, 2 + black, 0.55 + 0.45 * black);
+    },
     update(dt, state) {
       const { contacts, slip, offroad, speed, velocity, renderHeight } = state;
       const sliding = slip > 0.3 && offroad < 0.4 ? slip : 0;

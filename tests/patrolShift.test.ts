@@ -27,14 +27,24 @@ const parkedBehind = (car: CarState, metres: number): CarState => carAt(PATROL.s
 });
 
 describe('shift rules', () => {
-  it('sends five different people, the easy one first and the hypercar last', () => {
+  it('sends five different people, an easy one first and a hypercar last', () => {
     for (let seed = 1; seed < 20; seed++) {
       const calls = roster(seed);
-      expect(new Set(calls.map((c) => c.id)).size).toBe(OFFENDERS.length);
-      expect(calls[0]!.id).toBe('reckless');
-      expect(calls.at(-1)!.id).toBe('hypercar');
+      expect(new Set(calls.map((c) => c.id)).size).toBe(5);
+      expect(calls.map((c) => c.turn)).toEqual(['first', 'middle', 'middle', 'middle', 'last']);
     }
-    expect(new Set(Array.from({ length: 20 }, (_, i) => roster(i).map((c) => c.id).join())).size).toBeGreaterThan(2);
+    expect(new Set(Array.from({ length: 20 }, (_, i) => roster(i).map((c) => c.id).join())).size).toBeGreaterThan(8);
+    expect(new Set(Array.from({ length: 40 }, (_, i) => roster(i).map((c) => c.id)).flat()).size).toBe(OFFENDERS.length);
+  });
+
+  it('draws each suspect about as often as any other in the same place', () => {
+    const random = randomStream(11);
+    const shifts = Array.from({ length: 2000 }, () => roster(Math.floor(random() * 0x100000000)));
+    for (const { id, turn } of OFFENDERS) {
+      const rivals = OFFENDERS.filter((o) => o.turn === turn).length;
+      const share = shifts.filter((calls) => calls.some((c) => c.id === id)).length / shifts.length;
+      expect(Math.abs(share - (turn === 'middle' ? 3 : 1) / rivals)).toBeLessThan(0.05);
+    }
   });
 
   it('pays for a quick, clean arrest and takes points off for damage', () => {
@@ -130,7 +140,7 @@ describe('routes on divided roads', () => {
     const drives = Array.from({ length: 200 }, (_, i) => {
       const road = beltway[i % beltway.length]!;
       const here = onRoad(road, random() * road.path.length, i % 3 ? 1 : -1, 6);
-      return routeTo(here, callSpot(OFFENDERS[i % 5]!.from, here, random))!.length;
+      return routeTo(here, callSpot(OFFENDERS[i % OFFENDERS.length]!.from, here, random))!.length;
     }).sort((x, y) => x - y);
     expect(drives[100]).toBeLessThan(1200);
     expect(drives.filter((metres) => metres > 2500).length).toBeLessThan(10);
@@ -139,7 +149,7 @@ describe('routes on divided roads', () => {
   it('keeps calls off the divided roads, where a missed suspect is out of reach', () => {
     const random = randomStream(8);
     for (let i = 0; i < 60; i++) {
-      const spot = callSpot(OFFENDERS[i % 5]!.from, { x: (i % 8) * 500 - 1800, z: (i % 7) * 550 - 1700 }, random);
+      const spot = callSpot(OFFENDERS[i % OFFENDERS.length]!.from, { x: (i % 8) * 500 - 1800, z: (i % 7) * 550 - 1700 }, random);
       expect(town().roads[nearestRoad(spot.x, spot.z)!.road]!.cls).not.toBe('highway');
     }
   });
@@ -221,7 +231,7 @@ describe('a call in progress', () => {
 });
 
 describe('spikes and roadblocks', () => {
-  const van = OFFENDERS[1]!;
+  const van = OFFENDERS.find((o) => o.id === 'van')!;
   /** A van with a clear run, and the cruiser 70 m behind it all the way. */
   const run = (kind: 'spikes' | 'roadblock' | null, seconds = 30, seed = 5) => {
     const opening = openings()[1]!;

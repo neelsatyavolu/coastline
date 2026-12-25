@@ -19,7 +19,7 @@ import { specOf } from '../traffic/specs';
 import { speedIn } from '../ui/hud';
 import { roadHeading, roadY, toRoadCoords } from '../world/road';
 import { patrolRoad } from '../world/roadProfile';
-import { OFFENDERS, SUSPECT_ID, whereabouts } from './calls';
+import { SUSPECT_ID, whereabouts } from './calls';
 import { createChaseReadout } from './readout';
 import { createNearMisses } from './nearMiss';
 import { createPanel } from './panel';
@@ -119,6 +119,11 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
   group.visible = false;
   const velocity = new THREE.Vector3();
   const place = new THREE.Vector3();
+  const travel = new THREE.Vector3();
+  const nose = new THREE.Vector3();
+  /** Over the engine of a car standing at `at`. */
+  const noseOf = (at: THREE.Vector3, { heading }: CarState, halfLength: number): THREE.Vector3 =>
+    nose.set(at.x + Math.sin(heading) * halfLength * 0.7, at.y + 0.65, at.z - Math.cos(heading) * halfLength * 0.7);
   const panel = createPanel();
   const readout = createChaseReadout(panel);
   const nearMisses = createNearMisses();
@@ -295,7 +300,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
       fresh = false;
       if (mode === 'shift') {
         shift = createShiftRun(seed(), rank().level);
-        for (const { entry: own, name } of OFFENDERS) if (own) loadBody({ entry: own, name }).catch((error) => {
+        for (const { entry: own, name } of shift.calls) if (own) loadBody({ entry: own, name }).catch((error) => {
           missing.add(own.spec.id);
           console.error(`The ${name}'s car could not be loaded.`, error);
         });
@@ -445,6 +450,11 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
       origin = originS;
       velocity.set(Math.sin(suspect.heading) * suspect.vf + Math.cos(suspect.heading) * suspect.vr, 0,
         -Math.cos(suspect.heading) * suspect.vf + Math.sin(suspect.heading) * suspect.vr);
+      if (here) effects.engine(dt, noseOf(model.root.position, suspect, pursuit.target.halfLength), velocity, pursuit.wreckage);
+      if (frame.view !== 'cockpit' && frame.view !== 'hood') {
+        travel.set(Math.sin(car.heading) * car.vf, 0, -Math.cos(car.heading) * car.vf);
+        effects.engine(dt, noseOf(place.set(car.x, model.root.position.y, car.z + originS), car, 2.5), travel, 1 - health);
+      }
       effects.update(dt, {
         contacts: model.rearContacts, speed, velocity, car: suspect, spec: pursuit.target, position: model.root.position,
         slip: telemetry?.slip ?? 0, offroad: telemetry?.offroad ?? 0, scrape: telemetry?.scrape ?? 0, impact: crash, renderHeight,
