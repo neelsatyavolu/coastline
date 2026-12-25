@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { hash } from '../../core/noise';
 import { hazed } from '../../world/atmosphere';
 import type { Breakables } from './breakables';
+import { frontYard, type FrontYard } from './frontYard';
 import { nearestRoad } from './ground';
 import { distantHouseGeometry, farHouseGeometry, HOUSE_D, HOUSE_W, houseGeometry, SHAPES } from './houseShapes';
 import { KERB, PROFILES, type Lot, type Town } from './layout';
@@ -16,6 +17,7 @@ const NEAR_HOUSE = 280;
 const FAR_HOUSE = 800;
 const YARD_REACH = 260;
 const PANEL = 2.4;
+const DRIVE = 4.9;
 const FENCES = [0xc29a70, 0xb08a66, 0xe9e5da, 0x9c8063];
 const HEDGE = [0x4f6d33, 0x5d7c3a, 0x476430];
 const WALLS = [0xe9e2d2, 0xdccba9, 0xb9c6c6, 0xaebb9f, 0xe6d2ba, 0x9fb0be, 0xcfa98c, 0xf2eee4, 0x8f9a92, 0x7f95a5, 0xc9b79a, 0xd9d9d2];
@@ -69,30 +71,34 @@ export function plantHouses(t: Town, { instanced, shrub, breakables, stone, gras
     const front = hit ? Math.max(2, hit.distance - h.hd - PROFILES[t.roads[hit.road]!.cls].walk + 0.05) : 4;
     const back = h.yard > 0 ? h.yard : 4;
     // The lot's own mown grass, a shade apart from its neighbours'.
-    const [gx, gz] = at(0, (front - back) / 2);
-    lawns(gx, 0.012 + hash(h.seed, 60) * 0.02, gz, h.hw * 2 + 3.4, 1, h.hd * 2 + front + back, h.yaw,
+    const yard = frontYard(t, h, front);
+    const grassy = Math.max(yard.room(-h.hw), yard.room(0), yard.room(h.hw));
+    const [gx, gz] = at(0, (grassy - back) / 2);
+    lawns(gx, 0.012 + hash(h.seed, 60) * 0.02, gz, h.hw * 2 + 3.4, 1, h.hd * 2 + grassy + back, h.yaw,
       new THREE.Color().setHSL(0.2 + hash(h.seed, 61) * 0.08, 0.34 + hash(h.seed, 62) * 0.2, 0.52 + hash(h.seed, 63) * 0.12).getHex());
 
     fenceYard(h, at, boards, breakables);
     yardThings(h, at, garage, { plain, water, net, shrub });
     if (h.backs) continue;
 
-    // The drive out to the road, over a dropped kerb.
+    // The drive out to the road, over a dropped kerb, or level with the paving round a turning circle.
     const side = garage * h.hw * 0.55;
-    const [dx, dz] = at(side, h.hd + front / 2);
-    slabs(dx, 0, dz, 4.9, KERB + 0.012, front, h.yaw);
-    const mouth = at(side, h.hd + front);
+    const drive = yard.drive(side, DRIVE), level = yard.onCircle(side, DRIVE);
+    const [dx, dz] = at(side, h.hd + drive / 2);
+    slabs(dx, 0, dz, DRIVE, level ? 0.047 : KERB + 0.012, drive, h.yaw);
+    const mouth = at(side, h.hd + drive);
     mouths.push([mouth[0], mouth[1]]);
-    if (hit) {
+    if (hit && !level) {
       const prof = PROFILES[t.roads[hit.road]!.cls];
       const [kx, kz] = at(side, hit.distance - prof.kerb);
       aprons(kx, 0, kz, 5.4, 1, 1, h.yaw);
     }
     // A path from the drive or the sidewalk to the door.
     const door = -garage * 0.6 * (h.hw / 7.25);
-    const [px, pz] = at(door, h.hd + front / 2);
-    if (hash(h.seed, 64) < 0.65) slabs(px, 0, pz, 1.2, 0.06, front, h.yaw);
-    frontGarden(h, at, garage, front, { plain, hedges, shrub, breakables });
+    const path = yard.room(door);
+    const [px, pz] = at(door, h.hd + path / 2);
+    if (hash(h.seed, 64) < 0.65) slabs(px, 0, pz, 1.2, 0.06, path, h.yaw);
+    frontGarden(h, at, garage, yard, { plain, hedges, shrub, breakables });
   }
   return mouths;
 }
@@ -158,7 +164,7 @@ function yardThings(h: Lot, at: At, garage: number, { plain, water, net, shrub }
 }
 
 /** Beds along the house, a hedge or a picket fence by the sidewalk, a mailbox and the bins. */
-function frontGarden(h: Lot, at: At, garage: number, front: number, { plain, hedges, shrub, breakables }: {
+function frontGarden(h: Lot, at: At, garage: number, yard: FrontYard, { plain, hedges, shrub, breakables }: {
   plain: Put; hedges: Put; shrub: Yards['shrub']; breakables: Breakables;
 }) {
   const beds = 2 + Math.floor(hash(h.seed, 5) * 3);
@@ -168,22 +174,25 @@ function frontGarden(h: Lot, at: At, garage: number, front: number, { plain, hed
     shrub(x, z, 0.8 + hash(h.seed, 10 + k) * 0.6, h.seed + 40 + k);
   }
   const roll = hash(h.seed, 73);
-  if (front > 4 && roll < 0.42) {
+  const x0 = 2, x1 = h.hw + 1;
+  const depth = yard.room(-garage * x0);
+  // None round a turning circle, where the panels could not follow the curve.
+  if (depth > 4 && yard.room(-garage * x1) === depth && roll < 0.42) {
     // Set back from the sidewalk, from the edge of the lot to beside the path.
     const hedge = roll < 0.24;
     const colour = hedge ? HEDGE[Math.floor(hash(h.seed, 74) * HEDGE.length)]! : 0xefece4;
-    const x0 = 2, x1 = h.hw + 1;
     const n = Math.max(1, Math.round((x1 - x0) / 1.8));
     for (let k = 0; k < n; k++) {
       const across = -garage * (x0 + (k + 0.5) * (x1 - x0) / n);
-      const [x, z] = at(across, h.hd + front - 0.8);
+      const out = h.hd + depth - 0.8;
+      const [x, z] = at(across, out);
       const length = (x1 - x0) / n;
       const parts: [Put, number][] = [];
       if (hedge) parts.push([hedges, hedges(x, 0, z, length + 0.02, 0.8 + hash(h.seed, 75) * 0.35, 0.7, h.yaw, colour)]);
       else {
         for (const y of [0.3, 0.7]) parts.push([plain, plain(x, y, z, length, 0.08, 0.04, h.yaw, colour)]);
         for (let q = 0; q < 6; q++) {
-          const [qx, qz] = at(across + (q / 6 - 0.42) * length, h.hd + front - 0.78);
+          const [qx, qz] = at(across + (q / 6 - 0.42) * length, out + 0.02);
           parts.push([plain, plain(qx, 0, qz, 0.1, 0.98, 0.03, h.yaw, colour)]);
         }
       }
@@ -192,7 +201,8 @@ function frontGarden(h: Lot, at: At, garage: number, front: number, { plain, hed
   }
   // The mailbox stands by the drive, on the far side from the house's bins.
   const side = garage * h.hw * 0.55;
-  const [mx, mz] = at(side + garage * 2.9, h.hd + front - 0.35);
+  const post = side + garage * 2.9;
+  const [mx, mz] = at(post, h.hd + yard.room(post) - 0.35);
   const metal = hash(h.seed, 6) < 0.6 ? 0x2b2f33 : 0xe8e4da;
   breakables.add({ x: mx, z: mz, hw: 0.18, hd: 0.25, yaw: h.yaw, height: 1.2, colour: metal, kind: 'metal', parts: [
     [plain, plain(mx, 0, mz, 0.1, 1.05, 0.1, h.yaw, 0x8b7258)], [plain, plain(mx, 1.05, mz, 0.26, 0.24, 0.5, h.yaw, metal)],
@@ -201,7 +211,8 @@ function frontGarden(h: Lot, at: At, garage: number, front: number, { plain, hed
     const bins = [0x2f4a35, 0x27486b, 0x3a3d40];
     const count = 1 + Math.floor(hash(h.seed, 77) * 2);
     for (let k = 0; k < count; k++) {
-      const [x, z] = at(side - garage * (2.95 + k * 0.75), h.hd + front - 0.5);
+      const across = side - garage * (2.95 + k * 0.75);
+      const [x, z] = at(across, h.hd + yard.room(across) - 0.5);
       const colour = bins[(k + Math.floor(hash(h.seed, 78) * 3)) % 3]!;
       breakables.add({ x, z, hw: 0.3, hd: 0.35, yaw: h.yaw, height: 1.1, colour, kind: 'plastic', parts: [
         [plain, plain(x, 0, z, 0.55, 0.98, 0.6, h.yaw, colour)], [plain, plain(x, 0.98, z, 0.6, 0.07, 0.68, h.yaw, colour)],

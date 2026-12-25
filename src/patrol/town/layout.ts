@@ -3,11 +3,12 @@
  * ring and a cross-town expressway, curving four-lane main roads between them, and
  * winding neighbourhood streets with cul-de-sacs, houses and strip malls.
  */
+import { CIRCLE, RING } from './frontYard';
 import { groves, openGround, type Clump } from './meadows';
 import { smoothstep } from '../../core/math';
 import { fbm2, randomStream } from '../../core/noise';
 import {
-  bezier2, bezier3, facing, makePath, project, projectSegment, sampleAt, splitPath, type Path,
+  bezier2, bezier3, facing, makePath, project, projectSegment, rectDistance, sampleAt, splitPath, type Path,
 } from './path';
 import { withSites, type Site } from './sites';
 
@@ -591,15 +592,35 @@ export function buildTown(seed = SEED): Town {
   // At a corner, a tree beside one road can stand against the edge of the other, where cars pass at speed.
   const kerbsides = new SegmentIndex(roads.map((r) => r.path), 40);
   roads.forEach((r) => kerbsides.add(r.id));
+  const ends = nodes.filter((n) => n.roads.length === 1);
   const clear = trees.filter((tree) => {
+    if (ends.some((n) => Math.hypot(n.x - tree.x, n.z - tree.z) < RING + 0.5)) return false;
     const hit = kerbsides.nearest(tree.x, tree.z, 30);
     return !hit || !roads.some((r) => (r.from === roads[hit.road]!.from || r.from === roads[hit.road]!.to
       || r.to === roads[hit.road]!.from || r.to === roads[hit.road]!.to)
       && project(r.path, tree.x, tree.z).distance < PROFILES[r.cls].walk + EDGE_ROOM);
   });
-  const finished = withSites({ roads, nodes, lots, pads, trees: clear, meadows: [], lamps, walls });
+  const finished = withSites({ roads, nodes, lots: offStreet(lots, roads, kerbsides, ends), pads: offStreet(pads, roads, kerbsides, ends), trees: clear, meadows: [], lamps, walls });
   const meadows = openGround(finished, kerbsides);
   return { ...finished, meadows, trees: [...finished.trees, ...groves(meadows)] };
+}
+
+/** The buildings or lots no street runs under: a long mall can pass the check of its corners and still have one. */
+function offStreet<T extends Pad>(rects: readonly T[], roads: readonly Road[], streets: SegmentIndex, ends: readonly TownNode[]): T[] {
+  return rects.filter((r) => {
+    if (ends.some((n) => rectDistance(n.x, n.z, r.x, r.z, r.hw, r.hd, r.yaw).distance < CIRCLE)) return false;
+    const c = Math.cos(r.yaw), s = Math.sin(r.yaw);
+    // Points closer together than a street is wide.
+    const across = Math.ceil(r.hw * 2 / 6), deep = Math.ceil(r.hd * 2 / 6);
+    for (let i = 0; i <= across; i++) {
+      for (let k = 0; k <= deep; k++) {
+        const a = r.hw * (2 * i / across - 1), b = r.hd * (2 * k / deep - 1);
+        const hit = streets.nearest(r.x + a * c + b * s, r.z - a * s + b * c, 12);
+        if (hit && hit.distance < PROFILES[roads[hit.road]!.cls].kerb) return false;
+      }
+    }
+    return true;
+  });
 }
 
 let built: Town | null = null;

@@ -6,6 +6,7 @@ import { PATROL } from '../../car/catalog/patrol';
 import { hash } from '../../core/noise';
 import { specOf } from '../../traffic/specs';
 import type { Vehicle } from '../../traffic/sim/state';
+import { frontYard } from './frontYard';
 import { PROFILES, SegmentIndex, town } from './layout';
 
 export interface Parked {
@@ -58,12 +59,12 @@ export function parkedCars(): readonly Parked[] {
     if (h.kind !== 'house' || h.backs || hash(h.seed, 31) > SHARE) continue;
     const hit = roads.nearest(h.x, h.z, 60);
     if (!hit) continue;
-    const length = hit.distance - h.hd - PROFILES[t.roads[hit.road]!.cls].walk;
-    if (length < ROOM) continue;
     const kind = KINDS[Math.floor(hash(h.seed, 32) * KINDS.length)]!;
     const spec = specOf(kind);
     // The same garage side as the scenery's driveway.
     const side = (hash(h.seed) > 0.5 ? 1 : -1) * h.hw * 0.55;
+    const yard = frontYard(t, h, hit.distance - h.hd - PROFILES[t.roads[hit.road]!.cls].walk);
+    if (Math.min(yard.room(side - spec.width / 2), yard.room(side + spec.width / 2)) < ROOM) continue;
     const c = Math.cos(h.yaw), s = Math.sin(h.yaw);
     const out = h.hd + 1 + spec.length / 2;
     const x = h.x + c * side + s * out, z = h.z - s * side + c * out;

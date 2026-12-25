@@ -1,6 +1,7 @@
 /** Static meshes built once from the town layout: road surfaces, sidewalks and highway walls. */
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { CIRCLE, RING } from './frontYard';
 import { KERB, kerbShare, PROFILES, RAMP, type Road, type Town, type Wall } from './layout';
 import { sampleAt, type Path } from './path';
 import { phases } from './signals';
@@ -92,7 +93,7 @@ export function roadGeometry(town: Town): THREE.BufferGeometry {
   }
   for (const node of town.nodes) {
     if (node.roads.length > 2) b.disc(node.x, node.z, node.radius + 1, 0.06);
-    if (node.roads.length === 1) b.disc(node.x, node.z, 13, 0.055);
+    if (node.roads.length === 1) b.disc(node.x, node.z, CIRCLE, 0.055);
   }
   for (const pad of town.pads) b.rect(pad.x, pad.z, pad.hw, pad.hd, pad.yaw, 0.045, [3, pad.hd, 0, 0]);
   return b.build();
@@ -163,7 +164,7 @@ export function walkGeometry(town: Town): { walks: THREE.BufferGeometry; corners
   }
   const b = new Builder();
   for (const node of town.nodes) {
-    if (node.roads.length === 1) b.disc(node.x, node.z, 15.2, FLAT);
+    if (node.roads.length === 1) b.disc(node.x, node.z, RING, FLAT);
     else if (node.roads.length > 2) b.disc(node.x, node.z, node.radius + 3.5, FLAT);
   }
   return { walks: walks.build(), corners: b.build(), kerbs: kerbs.build() };
