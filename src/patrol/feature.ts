@@ -315,7 +315,11 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
         if (pursuit.call(kind)) panel.say(kind === 'spikes' ? 'Spikes going down ahead of them.' : 'Units setting up a roadblock ahead.');
         else if (pursuit.gear.wait[kind] <= 0) panel.say('Nowhere to set up there. Try again past the next junction.');
       },
-      get arrested() { return pursuit?.outcome === 'caught' ? pursuit.suspect : null; },
+      get quarry() {
+        if (!pursuit || pursuit.outcome === 'escaped') return null;
+        const { suspect: { x, z }, outcome } = pursuit;
+        return { x, z, held: outcome === 'caught' };
+      },
       get rate() { return slow > 0 ? SLOW.rate : 1; },
       set restart(run: () => void) { events.restart = run; },
       set rehearse(run: () => THREE.Scene | null) { events.rehearse = run; },

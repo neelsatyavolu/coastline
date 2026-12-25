@@ -113,8 +113,8 @@ export interface PatrolControl {
   call(kind: GearKind): void;
   /** How fast time runs: below 1 during the hit that ends a chase. */
   readonly rate: number;
-  /** The suspect's car once they are in custody, for the camera to show. */
-  readonly arrested: { readonly x: number; readonly z: number } | null;
+  /** The suspect's car for the camera to show, and whether they are in custody. */
+  readonly quarry: { readonly x: number; readonly z: number; readonly held: boolean } | null;
   /** What the button at the end of a shift does. */
   set restart(run: () => void);
   /** Gives a scene lit as the evening will be, or null when the hour is not going to change. */

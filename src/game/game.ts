@@ -446,7 +446,7 @@ export function createGame(
       const at = stage.car.root.position;
       photo.frame(rig.camera, dt, [at.x, at.y + 0.7, at.z], groundUnder);
     } else {
-      if (patrolControl) rig.subject = patrolControl.arrested;
+      if (patrolControl) rig.subject = patrolControl.quarry;
       rig.update(car, stage.car, originS, dt, headroom, openView);
     }
     if (garage) turntable.apply(rig.camera, stage.car.root, car.heading, spec, originS, dt, garage);

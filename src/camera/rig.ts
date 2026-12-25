@@ -34,8 +34,8 @@ const CLOSE_LIFT = 2.6;
 export interface CameraRig {
   readonly camera: THREE.PerspectiveCamera;
   view: View;
-  /** A stopped car, in world coordinates, to show together with the player's while that one stands still too. */
-  subject: { readonly x: number; readonly z: number } | null;
+  /** The car being chased, in world coordinates: kept in sight over the player's roof, and once `held`, shown together with it. */
+  subject: { readonly x: number; readonly z: number; readonly held: boolean } | null;
   /** Which side of the car the wheel camera is currently mounted on (-1 left, 1 right). */
   readonly wheelSide: -1 | 1;
   /** True on frames where the camera jumped (view switch, reset, cinema cut) so audio suppresses Doppler spikes. */
@@ -63,6 +63,9 @@ const FAR = { distance: 10.5 / 5.9, height: 3.1 / 1.72 };
 
 /** The shot of an arrest: how far round it swings, radians, how fast, and how near the two cars must be, m. */
 const ARREST = { swing: 1.25, pace: 0.3, near: 25, wider: 0.35, higher: 0.7 };
+
+/** How much higher the chase camera goes with the chased car close ahead, m, and from how far off. */
+const OVER_ROOF = { lift: 1.1, near: 9, far: 20 };
 
 const SHOT_SECONDS = 6.5;
 const SHOTS = ['roadside', 'orbit', 'crane', 'lead', 'drone', 'rear', 'tracking', 'sea', 'nose'] as const;
@@ -110,6 +113,8 @@ export function createCameraRig(aspect: number): CameraRig {
   let arrest = 0;
   let arrestTime = 0;
   let arrestSide: 1 | -1 = 1;
+  /** Extra height to see the chased car over the player's own, m. */
+  let over = 0;
   const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
   /** Keeps free cameras out of the hillside. */
@@ -125,11 +130,20 @@ export function createCameraRig(aspect: number): CameraRig {
     v.y += lift;
   };
 
+  /** The height needed to see a car over the roof: most when it is right ahead, none beside or behind. */
+  const overRoof = (car: CarState, other: { readonly x: number; readonly z: number }): number => {
+    const x = other.x - car.x, z = other.z - car.z;
+    const gap = Math.hypot(x, z) || 1;
+    const ahead = (x * Math.sin(car.heading) - z * Math.cos(car.heading)) / gap;
+    return OVER_ROOF.lift * smoothstep(0.75, 0.95, ahead) * (1 - smoothstep(OVER_ROOF.near, OVER_ROOF.far, gap));
+  };
+
   /** Eases the chase camera round the two stopped cars, and straight back as soon as the driver sets off. */
   const filmArrest = (car: CarState, at: THREE.Vector3, originS: number, dt: number, back: number): void => {
-    const on = wanted && !!subject && !calm && speedOf(car) < 2 && car.throttle < 0.1
+    const on = wanted && !!subject?.held && !calm && speedOf(car) < 2 && car.throttle < 0.1
       && Math.hypot(subject.x - car.x, subject.z - car.z) < ARREST.near;
-    if (!settled) arrest = 0;
+    if (!settled) arrest = over = 0;
+    over = damp(over, wanted && subject && !subject.held ? overRoof(car, subject) : 0, 2.5, dt);
     if (on && arrest < 0.01) {
       arrestTime = 0;
       // Towards whichever side has more room.
@@ -150,7 +164,7 @@ export function createCameraRig(aspect: number): CameraRig {
     filmArrest(car, car3, originS, dt, back);
     const yaw = followYaw + orbitYaw + arrestSide * Math.sin(arrestTime * ARREST.pace) * ARREST.swing * arrest;
     const reach = back * distance * (1 + smoothstep(15, 80, speed) * 0.07 + ARREST.wider * arrest);
-    const lift = up * distance + Math.sin(orbitPitch) * reach + ARREST.higher * arrest;
+    const lift = up * distance + Math.sin(orbitPitch) * reach + ARREST.higher * arrest + over;
     const flat = Math.cos(orbitPitch) * reach;
     // Half way to the other car once the arrest is being shown.
     const midX = subject ? (subject.x - car3.x) * 0.5 * arrest : 0;

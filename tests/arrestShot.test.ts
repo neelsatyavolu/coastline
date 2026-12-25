@@ -10,7 +10,7 @@ import { spawn } from '../src/car/physics';
 const car = { ...spawn(0), x: 10, z: -50, heading: 0, vf: 0 };
 const root = new THREE.Group();
 const model = { root, look: { chase: { distance: 6, height: 1.8 }, mounts: {} } } as unknown as CarModel;
-const suspect = { x: 10, z: -57 };
+const suspect = { x: 10, z: -57, held: true };
 const rig = createCameraRig(1.6);
 const run = (seconds: number, now = car, open?: OpenView) => { for (let t = 0; t < seconds; t += 1 / 60) rig.update(now, model, 0, 1 / 60, undefined, open); };
 /** How far round the player's car the camera is from right behind it, radians. */
@@ -42,7 +42,7 @@ it('does not turn away while the car still rolls, or for a suspect far off', () 
   rig.subject = suspect;
   run(3, { ...car, vf: 5 });
   expect(Math.abs(round())).toBeLessThan(0.01);
-  rig.subject = { x: 10, z: -90 };
+  rig.subject = { x: 10, z: -90, held: true };
   run(3);
   expect(Math.abs(round())).toBeLessThan(0.01);
 });
@@ -56,4 +56,14 @@ it('goes round by the side with room', () => {
     expect(Math.sign(round())).toBe(-wall);
     rig.subject = null;
   }
+});
+
+it('rises to see a chased car close ahead over the roof, not one beside', () => {
+  const low = rig.camera.position.y;
+  rig.subject = { ...suspect, held: false };
+  run(3, { ...car, vf: 20 });
+  expect(rig.camera.position.y - low).toBeGreaterThan(0.8);
+  rig.subject = { x: 13, z: -50, held: false };
+  run(4, { ...car, vf: 20 });
+  expect(rig.camera.position.y - low).toBeLessThan(0.1);
 });
