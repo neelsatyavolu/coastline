@@ -37,6 +37,13 @@ describe('a car far off', () => {
     expect(new Set(Array.from(index!.array, (v) => attributes.color!.getX(v))).size).toBe(2);
   });
 
+  it('leaves lamps as they are', () => {
+    const lamp = new THREE.PlaneGeometry(0.02, 0.02, 4, 4);
+    lamp.deleteAttribute('uv');
+    expect(lighter(lamp).index!.count).toBeLessThan(lamp.index!.count);
+    expect(Array.from(lighter(lamp, undefined, false, () => true).index!.array)).toEqual(Array.from(lamp.index!.array));
+  });
+
   it('keeps a light shape after the full one for its shadow, and draws the full one', () => {
     const ball = new THREE.SphereGeometry(0.4, 100, 50);
     const { geometry, full, light } = withShadow(ball);

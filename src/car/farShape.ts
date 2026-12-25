@@ -34,13 +34,14 @@ function alike(attributes: readonly (THREE.BufferAttribute | THREE.InterleavedBu
   });
 }
 
-/** The same corners with the triangles that vanish at that distance left out. `matrix` takes them to the car's frame, in metres. A shadow needs only its `outline`. */
-export function lighter(source: THREE.BufferGeometry, matrix = new THREE.Matrix4(), outline = false): THREE.BufferGeometry {
+/** The same corners with the triangles that vanish at that distance left out. `matrix` takes them to the car's frame, in metres. A shadow needs only its `outline`. Corners in `keep` stay as they are, such as those of lamps, which are seen however small. */
+export function lighter(source: THREE.BufferGeometry, matrix = new THREE.Matrix4(), outline = false, keep?: (corner: number) => boolean): THREE.BufferGeometry {
   const position = source.getAttribute('position'), normal = source.getAttribute('normal');
   const looks = Object.entries(source.attributes).filter(([name]) => name !== 'position' && name !== 'normal' && name !== 'tangent').map(([, attribute]) => attribute);
   const known = new Map<number, number[]>();
   const point = new THREE.Vector3();
   const corners = Array.from({ length: position.count }, (_, i) => {
+    if (keep?.(i)) return i;
     const key = cellKey(point.fromBufferAttribute(position, i).applyMatrix4(matrix), outline ? SHADOW_CELL : CELL);
     const here = known.get(key);
     const same = here?.find((other) => outline || alike(looks, normal, i, other));

@@ -20,6 +20,8 @@ const NEAR: Record<Quality, number> = { low: 26, auto: 60, high: 90 };
 const FAR = 950;
 /** The brake value that marks a parked car, its lamps dark. */
 const PARKED = -1;
+/** Parts that light up. */
+const LAMPS = ['headlamp', 'drl', 'taillamp', 'amber'];
 const SHADOW_FADE = 190;
 /** Vehicles this close are drawn even off screen, for the shadows they cast into view. */
 const KEEP = 28;
@@ -92,7 +94,11 @@ export function createFleet(assets: TrafficAssets, sun: SunDirection): Fleet {
   };
   const near = assets.vehicles.map((v, i) => detailedBatch(v.near, skin(i), CAPACITY));
   // Between near and far: the near shape without what is finer than a dot there.
-  const middle = assets.vehicles.map((v, i) => batch(lighter(v.near), skin(i), CAPACITY));
+  const lamps = new Set(LAMPS.map((name) => assets.parts.indexOf(name)));
+  const middle = assets.vehicles.map((v, i) => {
+    const parts = v.near.getAttribute('_surf');
+    return batch(lighter(v.near, undefined, false, (corner) => parts !== undefined && lamps.has(Math.round(parts.getY(corner)))), skin(i), CAPACITY);
+  });
   const glass = assets.vehicles.map((v) => batch(v.glass, materials.glass, CAPACITY));
   const far = assets.vehicles.map((v, i) => batch(v.far, skin(i), CAPACITY));
   const wheels = assets.wheels.map((w) => detailedBatch(w.geometry, materials.body, CAPACITY * 4));
@@ -129,6 +135,8 @@ export function createFleet(assets: TrafficAssets, sun: SunDirection): Fleet {
   const scale = new THREE.Vector3();
   const probe = new THREE.Vector3();
   const close = new Set<number>();
+  /** Those drawn from the middle shape. */
+  const plain = new Set<number>();
   const sunlit = new Map<number, { target: number; value: number }>();
   let origin = 0;
   let frame = 0;
@@ -224,7 +232,9 @@ export function createFleet(assets: TrafficAssets, sun: SunDirection): Fleet {
         // A parked car (no cruising speed) has its lamps off; the shader reads a negative brake that way.
         const brake = car.cruise === 0 ? PARKED : car.accel < -1.1 || car.stun > 0 || car.v < 0.5 ? 1 : 0;
         if (detailed) {
-          const fine = !(camera instanceof THREE.PerspectiveCamera && isFar(distance, camera.fov, false));
+          const fine = !(camera instanceof THREE.PerspectiveCamera && isFar(distance, camera.fov, plain.has(car.id)));
+          if (fine) plain.delete(car.id);
+          else plain.add(car.id);
           push((fine ? near : middle)[car.kind]!, body, car, light, brake);
           push(glass[car.kind]!, body, car, light, brake);
           drawWheels(car, light, fine ? wheels : middleWheels);
@@ -255,7 +265,7 @@ export function createFleet(assets: TrafficAssets, sun: SunDirection): Fleet {
       if (frame % 600 === 0) {
         const alive = new Set(cars.map((c) => c.id));
         for (const id of sunlit.keys()) if (!alive.has(id)) sunlit.delete(id);
-        for (const id of close) if (!alive.has(id)) close.delete(id);
+        for (const set of [close, plain]) for (const id of set) if (!alive.has(id)) set.delete(id);
       }
     },
   };
