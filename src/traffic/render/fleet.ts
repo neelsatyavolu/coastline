@@ -1,5 +1,6 @@
-/** Draws every vehicle with a handful of instanced meshes and two levels of detail. */
+/** Draws every vehicle with a handful of instanced meshes and three levels of detail. */
 import * as THREE from 'three';
+import { isFar, lighter, withShadow } from '../../car/farShape';
 import { ownDepth } from '../../render/instancedDepth';
 import { patrolRoad } from '../../world/roadProfile';
 import type { Quality } from '../../render/quality';
@@ -80,23 +81,36 @@ export function createFleet(assets: TrafficAssets, sun: SunDirection): Fleet {
   };
 
   const skin = (kind: number): THREE.Material => (DOWNLOADED.has(VEHICLES[kind]!.id) ? materials.shell : materials.body);
-  const near = assets.vehicles.map((v, i) => batch(v.near, skin(i), CAPACITY));
+  /** Detailed things: their shadows are drawn from the lighter shape kept after the full one. */
+  const detailedBatch = (source: THREE.BufferGeometry, material: THREE.Material, capacity: number): Batch => {
+    const { geometry, full, light } = withShadow(source);
+    const made = batch(geometry, material, capacity);
+    const { onBeforeShadow, onAfterShadow } = made.mesh;
+    made.mesh.onBeforeShadow = (...args) => { onBeforeShadow(...args); geometry.setDrawRange(full, light); };
+    made.mesh.onAfterShadow = (...args) => { onAfterShadow(...args); geometry.setDrawRange(0, full); };
+    return made;
+  };
+  const near = assets.vehicles.map((v, i) => detailedBatch(v.near, skin(i), CAPACITY));
+  // Between near and far: the near shape without what is finer than a dot there.
+  const middle = assets.vehicles.map((v, i) => batch(lighter(v.near), skin(i), CAPACITY));
   const glass = assets.vehicles.map((v) => batch(v.glass, materials.glass, CAPACITY));
   const far = assets.vehicles.map((v, i) => batch(v.far, skin(i), CAPACITY));
-  const wheels = assets.wheels.map((w) => batch(w.geometry, materials.body, CAPACITY * 4));
+  const wheels = assets.wheels.map((w) => detailedBatch(w.geometry, materials.body, CAPACITY * 4));
+  const middleWheels = assets.wheels.map((w) => batch(lighter(w.geometry), materials.body, CAPACITY * 4));
   const wheelbases = assets.vehicles.map((v) => {
     const axles = v.wheels.map((wheel) => wheel[2]);
     return axles.length ? Math.max(...axles) - Math.min(...axles) : 0;
   });
   const shadows = batch(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), materials.shadow, CAPACITY, false);
-  for (const b of [...near, ...wheels]) b.mesh.receiveShadow = true;
+  const solid = [...near, ...middle, ...wheels, ...middleWheels];
+  for (const b of solid) b.mesh.receiveShadow = true;
   for (const b of glass) b.mesh.renderOrder = 2;
   shadows.mesh.renderOrder = 1;
   const bikeMaterial = materials.shadow.clone();
   bikeMaterial.map = createBikeShadow();
   const bikeShadows = batch(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), bikeMaterial, CAPACITY, false);
   bikeShadows.mesh.renderOrder = 1;
-  const all = [...near, ...glass, ...far, ...wheels, shadows, bikeShadows];
+  const all = [...solid, ...glass, ...far, shadows, bikeShadows];
 
   const frustum = new THREE.Frustum();
   const view = new THREE.Matrix4();
@@ -141,9 +155,9 @@ export function createFleet(assets: TrafficAssets, sun: SunDirection): Fleet {
     return entry.value;
   };
 
-  const drawWheels = (car: Vehicle, light: number): void => {
+  const drawWheels = (car: Vehicle, light: number, sets: readonly Batch[]): void => {
     const model = assets.vehicles[car.kind]!;
-    const style = wheels[model.style];
+    const style = sets[model.style];
     if (!style) return;
     const size = model.radius / assets.wheels[model.style]!.radius;
     const steer = wheelSteer(car, wheelbases[car.kind]!);
@@ -182,7 +196,6 @@ export function createFleet(assets: TrafficAssets, sun: SunDirection): Fleet {
       for (const b of all) b.count = 0;
       const range = NEAR[quality];
       const shade = quality !== 'low';
-      for (const b of [...near, ...wheels]) b.mesh.castShadow = shade;
 
       // Those that throw a shadow into the map come first, so the shadow pass can stop after them.
       const casting: Vehicle[] = [], others: Vehicle[] = [];
@@ -211,9 +224,10 @@ export function createFleet(assets: TrafficAssets, sun: SunDirection): Fleet {
         // A parked car (no cruising speed) has its lamps off; the shader reads a negative brake that way.
         const brake = car.cruise === 0 ? PARKED : car.accel < -1.1 || car.stun > 0 || car.v < 0.5 ? 1 : 0;
         if (detailed) {
-          push(near[car.kind]!, body, car, light, brake);
+          const fine = !(camera instanceof THREE.PerspectiveCamera && isFar(distance, camera.fov, false));
+          push((fine ? near : middle)[car.kind]!, body, car, light, brake);
           push(glass[car.kind]!, body, car, light, brake);
-          drawWheels(car, light);
+          drawWheels(car, light, fine ? wheels : middleWheels);
         } else {
           push(far[car.kind]!, body, car, light, brake);
         }
@@ -225,6 +239,7 @@ export function createFleet(assets: TrafficAssets, sun: SunDirection): Fleet {
       }
 
       if (!others.length) for (const b of all) b.casting = b.count;
+      for (const b of solid) b.mesh.castShadow = shade && b.casting > 0;
 
       for (const b of all) {
         b.mesh.count = b.count;

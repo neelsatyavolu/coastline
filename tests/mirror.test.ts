@@ -64,7 +64,7 @@ describe('traffic behind, seen in the mirror', () => {
     plates: new THREE.Texture(),
     shadow: new THREE.Texture(),
     vehicles: VEHICLES.map((v) => ({
-      near: new THREE.BufferGeometry(), glass: new THREE.BufferGeometry(), far: new THREE.BufferGeometry(),
+      near: new THREE.BoxGeometry(), glass: new THREE.BoxGeometry(), far: new THREE.BoxGeometry(),
       style: -1, wheels: [], radius: 0.33, length: v.length, width: v.width,
     })),
     wheels: [],

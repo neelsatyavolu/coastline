@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { createFarShape, isFar, lighter } from '../src/car/farShape';
+import { createFarShape, isFar, lighter, withShadow } from '../src/car/farShape';
 
 describe('a car far off', () => {
   it('is drawn light only once its detail is finer than a dot, later through a long lens, and does not flicker', () => {
@@ -35,6 +35,15 @@ describe('a car far off', () => {
     expect(mixed(source as THREE.BufferAttribute)).toBe(0);
     expect(mixed(index!)).toBe(0);
     expect(new Set(Array.from(index!.array, (v) => attributes.color!.getX(v))).size).toBe(2);
+  });
+
+  it('keeps a light shape after the full one for its shadow, and draws the full one', () => {
+    const ball = new THREE.SphereGeometry(0.4, 100, 50);
+    const { geometry, full, light } = withShadow(ball);
+    expect(full).toBe(ball.index!.count);
+    expect(light).toBeLessThan(full);
+    expect(geometry.index!.count).toBe(full + light);
+    expect(geometry.drawRange).toMatchObject({ start: 0, count: full });
   });
 
   it('swaps the shapes there and back', () => {

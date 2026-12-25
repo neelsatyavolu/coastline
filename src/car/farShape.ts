@@ -7,6 +7,8 @@ import { cellKey, inCar } from './cells';
 
 /** Corners closer together than this become one, m. The lighter version shows once a dot covers as much. */
 const CELL = 0.03;
+/** The same for a shadow alone, whose edge is blurred over more than this. */
+const SHADOW_CELL = 0.07;
 /** Dots down a large, sharp screen; on a smaller one the change comes later than it could. */
 const DOTS = 1600;
 /** Share of the switching distance a car comes back in by before its detail returns, so it does not flicker. */
@@ -32,16 +34,16 @@ function alike(attributes: readonly (THREE.BufferAttribute | THREE.InterleavedBu
   });
 }
 
-/** The same corners with the triangles that vanish at that distance left out. `matrix` takes them to the car's frame, in metres. */
-export function lighter(source: THREE.BufferGeometry, matrix = new THREE.Matrix4()): THREE.BufferGeometry {
+/** The same corners with the triangles that vanish at that distance left out. `matrix` takes them to the car's frame, in metres. A shadow needs only its `outline`. */
+export function lighter(source: THREE.BufferGeometry, matrix = new THREE.Matrix4(), outline = false): THREE.BufferGeometry {
   const position = source.getAttribute('position'), normal = source.getAttribute('normal');
   const looks = Object.entries(source.attributes).filter(([name]) => name !== 'position' && name !== 'normal' && name !== 'tangent').map(([, attribute]) => attribute);
   const known = new Map<number, number[]>();
   const point = new THREE.Vector3();
   const corners = Array.from({ length: position.count }, (_, i) => {
-    const key = cellKey(point.fromBufferAttribute(position, i).applyMatrix4(matrix), CELL);
+    const key = cellKey(point.fromBufferAttribute(position, i).applyMatrix4(matrix), outline ? SHADOW_CELL : CELL);
     const here = known.get(key);
-    const same = here?.find((other) => alike(looks, normal, i, other));
+    const same = here?.find((other) => outline || alike(looks, normal, i, other));
     if (same !== undefined) return same;
     if (here) here.push(i);
     else known.set(key, [i]);
@@ -59,6 +61,16 @@ export function lighter(source: THREE.BufferGeometry, matrix = new THREE.Matrix4
   if (!source.boundingSphere) source.computeBoundingSphere();
   light.boundingSphere = source.boundingSphere!.clone();
   return light;
+}
+
+/** The same shape with a lighter one kept after it in the index, for its shadow; says how long each is. */
+export function withShadow(source: THREE.BufferGeometry): { geometry: THREE.BufferGeometry; full: number; light: number } {
+  const geometry = lighter(source, undefined, true);
+  const light = Array.from(geometry.index!.array);
+  const all = source.index ? Array.from(source.index.array) : Array.from({ length: source.getAttribute('position').count }, (_, i) => i);
+  geometry.setIndex(all.concat(light));
+  geometry.setDrawRange(0, all.length);
+  return { geometry, full: all.length, light: light.length };
 }
 
 export interface FarShape {
