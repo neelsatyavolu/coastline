@@ -8,7 +8,7 @@ import { randomStream } from '../src/core/noise';
 import { STEP } from '../src/game/simulation';
 import { OFFENDERS, roster, whereabouts } from '../src/patrol/calls';
 import { COOLDOWN, FIRST } from '../src/patrol/gear';
-import { BOLT, createPursuit, HOLD, PATIENCE } from '../src/patrol/pursuit';
+import { BOLT, createPursuit, ESCAPE_GAP, HEAD_START, HOLD, LOSE, PATIENCE } from '../src/patrol/pursuit';
 import { rankAt, seasoned } from '../src/patrol/career';
 import { condition, grade, NO_TALLY, POINTS, settle, strength } from '../src/patrol/shift';
 import { clearanceAt, nearestRoad, TOWN_GROUND } from '../src/patrol/town/ground';
@@ -42,6 +42,11 @@ describe('shift rules', () => {
     expect(clean.points).toBe(500 + POINTS.quick + POINTS.pit + POINTS.clean);
     const messy = settle('Van', 500, 'caught', { ...NO_TALLY, seconds: 0, pits: 1, crashes: 3, property: 2 });
     expect(messy.points).toBe(clean.points - POINTS.clean + 3 * POINTS.crash + 2 * POINTS.property);
+  });
+
+  it('charges for a written-off cruiser', () => {
+    const own = settle('Van', 500, 'caught', { ...NO_TALLY, seconds: 0 });
+    expect(settle('Van', 500, 'caught', { ...NO_TALLY, seconds: 0, cruisers: 1 }).points).toBe(own.points + POINTS.cruiser);
   });
 
   it('never pays for a suspect who got away, nor less than nothing', () => {
@@ -150,6 +155,16 @@ describe('a call in progress', () => {
     const far = parkedBehind(pursuit.suspect, 500);
     for (let t = 0; t < PATIENCE + 1; t += 0.05) pursuit.step(far, PATROL.spec, 0.05, false);
     expect(pursuit.waiting).toBe(false);
+  });
+
+  it('leaves time to catch up with a suspect who set off before anyone came', () => {
+    const pursuit = createPursuit(quiet(), start(0), 1, hatch.spec, hatch.cruise, { waiting: true });
+    const away = () => parkedBehind(pursuit.suspect, ESCAPE_GAP + 100);
+    for (let t = 0; t < PATIENCE + 0.1; t += 0.05) pursuit.step(away(), PATROL.spec, 0.05, false);
+    let t = 0;
+    for (; t < 90 && !pursuit.outcome; t += 1 / 60) pursuit.step(away(), PATROL.spec, 1 / 60, false);
+    expect(pursuit.outcome).toBe('escaped');
+    expect(t).toBeGreaterThan(HEAD_START + LOSE - 1);
   });
 
   it('is caught after a standoff even with a gap left to back into', () => {

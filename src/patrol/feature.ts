@@ -26,7 +26,7 @@ import { clickedCar } from './pick';
 import { createPursuit, OPENING, PATROL_START, rolling, suspectFor } from './pursuit';
 import { createRepairs } from './repairs';
 import { asTraffic, createRadar, fleeingVehicle, lightUp, park, vehicleName } from './roadside';
-import { condition, strength } from './shift';
+import { condition, POINTS, strength, WRITE_OFF } from './shift';
 import { createShiftRun, type ShiftRun } from './shiftRun';
 import { createShiftSheet, rank } from './shiftSheet';
 import { createSiren } from './siren';
@@ -399,7 +399,14 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
       slow = Math.max(0, slow - dt / SLOW.rate);
       keepScore(frame);
       const coming = shift?.calls[shift.number]?.entry?.spec.id;
-      if (shift?.due(dt, !coming || loaded.has(coming) || missing.has(coming))) startCall(shift, car, false);
+      if (shift?.due(dt, !coming || loaded.has(coming) || missing.has(coming))) {
+        startCall(shift, car, false);
+        if (health < WRITE_OFF) {
+          mended = true;
+          shift.add('cruisers');
+          panel.score('Fresh cruiser', POINTS.cruiser);
+        }
+      }
       carry = Math.max(0, Math.min(STEP, carry + dt));
       const suspect = interpolate(before, pursuit.suspect, carry / STEP);
       const speed = speedOf(suspect);

@@ -10,19 +10,21 @@ export interface Tally {
   /** Drivers hit hard, and fences and the like flattened. */
   readonly crashes: number;
   readonly property: number;
+  /** Cruisers written off before it, each swapped for a fresh one. */
+  readonly cruisers: number;
   /** The suspect gave up. */
   readonly surrendered: boolean;
   /** Tyres spiked, or stopped at a roadblock. */
   readonly gear: boolean;
 }
 
-export const NO_TALLY: Tally = { seconds: 0, pits: 0, nearMisses: 0, crashes: 0, property: 0, surrendered: false, gear: false };
+export const NO_TALLY: Tally = { seconds: 0, pits: 0, nearMisses: 0, crashes: 0, property: 0, cruisers: 0, surrendered: false, gear: false };
 
 export interface Line { readonly label: string; readonly points: number }
 export interface Result { readonly name: string; readonly outcome: Outcome; readonly lines: readonly Line[]; readonly points: number }
 
 export const POINTS = {
-  pit: 150, nearMiss: 15, surrender: 150, gear: 100, clean: 150, crash: -75, property: -10,
+  pit: 150, nearMiss: 15, surrender: 150, gear: 100, clean: 150, crash: -75, property: -10, cruiser: -150,
   /** For an instant arrest, falling to nothing over `slow` seconds. */
   quick: 400, slow: 150,
 } as const;
@@ -42,6 +44,7 @@ export function settle(name: string, worth: number, outcome: Outcome, t: Tally):
     [near * POINTS.nearMiss, plural(near, 'Near miss', 'near misses')],
     [t.crashes * POINTS.crash, plural(t.crashes, 'Driver hit', 'drivers hit')],
     [Math.min(MOST.property, t.property) * POINTS.property, 'Property damage'],
+    [t.cruisers * POINTS.cruiser, 'Fresh cruiser'],
   ] as const).filter((line): line is [number, string] => !!line[0]).map(([points, label]) => ({ label, points }));
   return { name, outcome, lines, points: Math.max(0, lines.reduce((sum, { points }) => sum + points, 0)) };
 }
@@ -60,6 +63,9 @@ export function grade(points: number, worth: number, calls: number): Grade {
 /** How sound the cruiser is, 1 to 0, from the dents on each side. */
 export const condition = (damage: Readonly<Record<string, number>>): number =>
   Math.max(0, 1 - Object.values(damage).reduce((sum, side) => sum + side, 0) / 3.2);
+
+/** A cruiser in worse shape than this at the end of a call is swapped for a fresh one. */
+export const WRITE_OFF = 0.35;
 
 /** The most throttle a battered engine gives. */
 export const strength = (health: number): number => (health >= 0.5 ? 1 : 0.6 + 0.8 * health);

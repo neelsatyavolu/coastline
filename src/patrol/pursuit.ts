@@ -43,6 +43,10 @@ export function rolling(spec: CarSpec, s: number, vf: number): CarState {
 /** A suspect pulled over somewhere bolts when the cruiser is this close (m), or after this long (s). */
 export const BOLT = 120;
 export const PATIENCE = 90;
+/** Seconds a suspect who left before the cruiser came can be out of reach before losing it starts to count. */
+export const HEAD_START = 45;
+/** Close enough for the chase to be on, m. */
+const MET = 300;
 /** Seconds stopped nose to nose with the cruiser before a suspect who yields gives up. */
 const YIELD = 0.8;
 /** Seconds at a standstill right by the cruiser after which any suspect has nowhere left to go. */
@@ -82,6 +86,7 @@ export function createPursuit(traffic: Traffic, start: CarState, seed = 1, targe
   let elapsed = 0;
   let held = 0;
   let lost = 0;
+  let met = !situation.waiting;
   let outcome: 'caught' | 'escaped' | null = null;
 
   return {
@@ -209,7 +214,8 @@ export function createPursuit(traffic: Traffic, start: CarState, seed = 1, targe
         const stopped = speedOf(cop) < 1.5 && speedOf(suspect) < 1.5;
         still = gap <= 7 && stopped ? still + dt : 0;
         held = gap <= 7 && stopped && (driver.contained || down || still > STALEMATE) ? held + dt : 0;
-        lost = gap > ESCAPE_GAP ? lost + dt : 0;
+        met ||= gap < MET || elapsed > HEAD_START;
+        lost = met && gap > ESCAPE_GAP ? lost + dt : 0;
         if (held >= HOLD - 1e-6) outcome = 'caught';
         if (lost >= LOSE - 1e-6) outcome = 'escaped';
       }
