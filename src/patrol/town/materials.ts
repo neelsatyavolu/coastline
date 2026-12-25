@@ -71,9 +71,9 @@ export async function roadMaterial(loader: Loader): Promise<THREE.MeshStandardMa
       } else if (kind == 0) {
         gold = line(lat, 0.06) * step(mod(along, 9.0), 3.0) * open;
       } else if (kind == 3) {
-        float bay = line(abs(mod(along, 2.8) - 1.4) - 1.4 + 0.05, 0.05);
+        float bay = line(1.4 - abs(mod(along, 2.8) - 1.4), 0.06);
         // Far off, the lines blur to the little white they really hold.
-        bay = mix(bay, 0.05, smoothstep(0.08, 0.5, fwidth(along)));
+        bay = mix(bay, 0.043, smoothstep(0.08, 0.5, fwidth(along)));
         white = bay * step(vInfo.y - 6.0, lat) * step(lat, vInfo.y - 0.8);
       }
       // Stop bar and zebra crossing on the approach side at signalled ends.
