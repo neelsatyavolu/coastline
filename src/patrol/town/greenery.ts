@@ -1,13 +1,13 @@
 /** The town's trees and shrubs: full models near the driver, photographed cards further out. */
 import * as THREE from 'three';
 import { hash } from '../../core/noise';
-import { hazed } from '../../world/atmosphere';
 import {
   bakeImpostors, impostorCell, impostorGeometry, impostorMaterial, IMPOSTOR_VARIANTS,
 } from '../../world/flora/impostor';
 import { SPECIES, TREE_KINDS, treeGeometry, type TreeKind } from '../../world/flora/trees';
 import { foliageDepthMaterial, foliageMaterial } from '../../world/foliage';
 import { shrubGeometry } from './geometry';
+import { leafyMaterial } from './leafy';
 import type { Town, Tree } from './layout';
 import type { Instanced, Put } from './rings';
 
@@ -83,7 +83,7 @@ function shadeMaterial(): THREE.Material {
 
 /** Shrubs by the hundred, for flower beds and house fronts. Returns the placer. */
 export function shrubs(instanced: Instanced): (x: number, z: number, size: number, seed: number) => void {
-  const leaves = hazed(new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true }));
+  const leaves = leafyMaterial();
   const near = instanced(shrubGeometry(), leaves, { reach: NEAR_SHRUB, shadow: true });
   const far = instanced(shrubGeometry(0), leaves, { from: NEAR_SHRUB, reach: 240, shadow: true });
   return (x, z, size, seed) => {

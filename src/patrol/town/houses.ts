@@ -6,6 +6,7 @@ import type { Breakables } from './breakables';
 import { nearestRoad } from './ground';
 import { distantHouseGeometry, farHouseGeometry, HOUSE_D, HOUSE_W, houseGeometry, SHAPES } from './houseShapes';
 import { KERB, PROFILES, type Lot, type Town } from './layout';
+import { leafyMaterial } from './leafy';
 import { fenceMaterial, lawnMaterial, walkMaterial } from './materials';
 import { livery, LIVERY, partsMaterial } from './parts';
 import type { Instanced, Put } from './rings';
@@ -43,6 +44,7 @@ export function plantHouses(t: Town, { instanced, shrub, breakables, stone, gras
   const aprons = instanced(apronGeometry(), walkMaterial(stone), { reach: 300 });
   const boards = instanced(cube, fenceMaterial(), { reach: 420, shadow: true });
   const plain = instanced(cube, hazed(new THREE.MeshStandardMaterial({ roughness: 0.8 })), { reach: YARD_REACH, shadow: true });
+  const hedges = instanced(cube, leafyMaterial(false), { reach: YARD_REACH, shadow: true });
   const water = instanced(new THREE.PlaneGeometry().rotateX(-Math.PI / 2),
     hazed(new THREE.MeshStandardMaterial({ color: 0x2f9fb4, roughness: 0.06, envMapIntensity: 1.4 })), { reach: YARD_REACH });
   const net = instanced(new THREE.CylinderGeometry(0.5, 0.5, 1, 14).translate(0, 0.5, 0),
@@ -90,7 +92,7 @@ export function plantHouses(t: Town, { instanced, shrub, breakables, stone, gras
     const door = -garage * 0.6 * (h.hw / 7.25);
     const [px, pz] = at(door, h.hd + front / 2);
     if (hash(h.seed, 64) < 0.65) slabs(px, 0, pz, 1.2, 0.06, front, h.yaw);
-    frontGarden(h, at, garage, front, { plain, shrub, breakables });
+    frontGarden(h, at, garage, front, { plain, hedges, shrub, breakables });
   }
   return mouths;
 }
@@ -156,8 +158,8 @@ function yardThings(h: Lot, at: At, garage: number, { plain, water, net, shrub }
 }
 
 /** Beds along the house, a hedge or a picket fence by the sidewalk, a mailbox and the bins. */
-function frontGarden(h: Lot, at: At, garage: number, front: number, { plain, shrub, breakables }: {
-  plain: Put; shrub: Yards['shrub']; breakables: Breakables;
+function frontGarden(h: Lot, at: At, garage: number, front: number, { plain, hedges, shrub, breakables }: {
+  plain: Put; hedges: Put; shrub: Yards['shrub']; breakables: Breakables;
 }) {
   const beds = 2 + Math.floor(hash(h.seed, 5) * 3);
   for (let k = 0; k < beds; k++) {
@@ -177,7 +179,7 @@ function frontGarden(h: Lot, at: At, garage: number, front: number, { plain, shr
       const [x, z] = at(across, h.hd + front - 0.8);
       const length = (x1 - x0) / n;
       const parts: [Put, number][] = [];
-      if (hedge) parts.push([plain, plain(x, 0, z, length + 0.02, 0.8 + hash(h.seed, 75) * 0.35, 0.7, h.yaw, colour)]);
+      if (hedge) parts.push([hedges, hedges(x, 0, z, length + 0.02, 0.8 + hash(h.seed, 75) * 0.35, 0.7, h.yaw, colour)]);
       else {
         for (const y of [0.3, 0.7]) parts.push([plain, plain(x, y, z, length, 0.08, 0.04, h.yaw, colour)]);
         for (let q = 0; q < 6; q++) {

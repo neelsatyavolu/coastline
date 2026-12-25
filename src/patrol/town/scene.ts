@@ -18,6 +18,7 @@ import { plantFurniture } from './furniture';
 import { roadGeometry, walkGeometry, wallGeometry } from './geometry';
 import { plantTrees, shrubs } from './greenery';
 import { openView, TOWN_HEIGHT } from './ground';
+import { guideSigns } from './guideSigns';
 import { plantHouses } from './houses';
 import { plantLandmarks } from './landmarks';
 import { town } from './layout';
@@ -89,6 +90,7 @@ export const createTownScene: FeatureFactory = async ({ renderer, loader, sky, e
   group.add(wires);
   patches.push(createPatch(wires, POLE_REACH));
   streetSigns(t, instanced);
+  guideSigns(t, instanced);
   plantMalls(t, instanced, paint);
   const lamps = plantLamps(t, group, instanced, paint, mouths, breakables);
   plantLandmarks(t, instanced, paint);

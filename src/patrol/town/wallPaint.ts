@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { paintedTexture } from '../../challenges/signs';
 import { hash } from '../../core/noise';
 import { hazed } from '../../world/atmosphere';
+import { LEAF_GLSL } from './leafy';
 
 const WIDE = 1024;
 const TALL = 512;
@@ -37,9 +38,43 @@ function finish(map: THREE.CanvasTexture, span: number): THREE.MeshStandardMater
   return hazed(new THREE.MeshStandardMaterial({ map, roughness: 0.92, side: THREE.DoubleSide }));
 }
 
+/** Ivy over the foot of a wall in some places and up to its top in others. */
+function overgrown(material: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  const paint = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    paint.call(material, shader, renderer);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vWall;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWall = vec2(uv.x, position.y);');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec2 vWall;\n${LEAF_GLSL}
+        float ivyWave(float x) {
+          float i = floor(x), f = fract(x);
+          return mix(leafHash(vec3(i, 3.0, 1.0)).x, leafHash(vec3(i + 1.0, 3.0, 1.0)).x, f * f * (3.0 - 2.0 * f));
+        }`)
+      .replace('#include <normal_fragment_begin>', /* glsl */ `#include <normal_fragment_begin>
+        {
+          // Metres up the wall it has climbed here, from nothing to all the way.
+          float climb = smoothstep(0.45, 0.85, ivyWave(vWall.x / 23.0)) * 4.4;
+          climb *= 0.45 + 0.75 * ivyWave(vWall.x / 2.6 + 40.0);
+          climb += (ivyWave(vWall.x / 0.45 + 90.0) - 0.5) * 0.7;
+          vec3 q = vec3(vWall * 7.0, 0.5);
+          vec4 leaf = leafAt(q);
+          float ivy = step(vWall.y + (leaf.x - 0.5) * 0.9, climb) * step(0.2, climb);
+          float seen = 1.0 - smoothstep(0.4, 1.4, length(fwidth(q.xy)));
+          // Clumps in light and shade, which still show from far off.
+          float clumps = 0.45 + 0.75 * ivyWave(vWall.x / 0.9 + vWall.y * 1.3) * ivyWave(vWall.y / 0.7 + vWall.x * 0.31 + 200.0) + 0.12 * vWall.y;
+          vec3 green = vec3(0.075, 0.135, 0.04) * clumps * mix(0.8, (0.45 + 0.9 * leaf.y) * mix(0.4, 1.15, leaf.w), seen);
+          diffuseColor.rgb = mix(diffuseColor.rgb, green, ivy);
+          normal = normalize(normal + (leaf.xyz - 0.5) * 1.0 * ivy * seen);
+        }`);
+  };
+  return material;
+}
+
 export function soundWallMaterial(): THREE.MeshStandardMaterial {
   const rows = 14, columns = 16;
-  return finish(paintedTexture(WIDE, TALL, (c) => {
+  return overgrown(finish(paintedTexture(WIDE, TALL, (c) => {
     c.fillStyle = shade(128);
     c.fillRect(0, 0, WIDE, TALL);
     const w = WIDE / columns, h = TALL / rows;
@@ -59,7 +94,7 @@ export function soundWallMaterial(): THREE.MeshStandardMaterial {
     c.fillStyle = 'rgb(40 36 30 / 0.38)';
     c.fillRect(74, 0, 7, TALL);
     weather(c, 3, 26);
-  }), SOUND_SPAN);
+  }), SOUND_SPAN));
 }
 
 export function medianMaterial(): THREE.MeshStandardMaterial {

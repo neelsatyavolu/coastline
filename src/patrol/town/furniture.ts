@@ -6,6 +6,7 @@ import type { Breakables } from './breakables';
 import { shrubGeometry } from './geometry';
 import { NEAR_SHRUB } from './greenery';
 import { KERB, PROFILES, type Town } from './layout';
+import { leafyMaterial } from './leafy';
 import { walkMaterial } from './materials';
 import { Builder, livery, LIVERY, PART } from './parts';
 import { sampleAt } from './path';
@@ -106,7 +107,7 @@ export function plantFurniture(t: Town, instanced: Instanced, paint: THREE.Mater
   }
 
   // Vines on posts, in rows running with the road.
-  const leaves = hazed(new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true }));
+  const leaves = leafyMaterial();
   const vines = [
     instanced(shrubGeometry(), leaves, { reach: NEAR_SHRUB, shadow: true }),
     instanced(shrubGeometry(0), leaves, { from: NEAR_SHRUB, reach: 300, shadow: true }),
