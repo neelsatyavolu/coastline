@@ -33,3 +33,17 @@ it('counts down the last seconds before a suspect sets off without being chased'
   at(PATIENCE - 12);
   expect(shown).toBe('They’ll leave in 12 s');
 });
+
+it('keeps the tip on how to stop them for a suspect within reach', () => {
+  let shown = '';
+  const readout = createChaseReadout({ show: ({ todo }: { todo: string }) => { shown = todo; } } as unknown as Panel);
+  const shift = { number: 2, calls: Array(5).fill({ tip: '' }), call: { tip: 'Spin it' }, points: 0, closed: null };
+  const at = (gap: number) => readout.chase({
+    pursuit: { outcome: null, waiting: false, waited: 0, elapsed: 1, held: 0, wreckage: 0 }, car: spawn(0), suspect: { ...spawn(0), x: gap, vf: 20 },
+    gap, units: 'mph', dt: 0.1, name: 'Van', backup: null, shift, where: null, health: 1, siren: 'off', roadside: false, repair: false,
+  } as unknown as ChaseView);
+  at(900);
+  expect(shown).toMatch(/^Catch up/);
+  at(60);
+  expect(shown).toBe('Spin it');
+});

@@ -227,7 +227,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
     } else if (pursuit.pits > pitsBefore && !pursuit.disabled) {
       panel.say(pursuit.pits === 1 ? 'Good PIT. They’ve spun. Box them in.' : 'Spun them again. Box them in.');
       audio?.event({ type: 'score', cue: 'nearMiss' });
-    } else if (waitingBefore && !pursuit.waiting && gap > BOLT) panel.say('They’re on the move. Follow the line on the map.');
+    } else if (waitingBefore && !pursuit.waiting && gap > BOLT) panel.say('They’re on the move. Get after them.');
     waitingBefore = pursuit.waiting;
     tornBefore = torn;
     pitsBefore = pursuit.pits;

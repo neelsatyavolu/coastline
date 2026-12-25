@@ -70,7 +70,7 @@ function todo({ pursuit, gap, shift, roadside, repair, health }: ChaseView, stil
   if (disabled) return 'Disabled. Stop alongside';
   if (contained) return 'Boxed in. Stop alongside';
   if (still > 1.2) return 'Block them in, front and back';
-  if (shift && elapsed < TIP) return shift.call.tip;
+  if (shift && elapsed < TIP && gap <= FOLLOW) return shift.call.tip;
   return gap > FOLLOW ? 'Catch up. Follow the line on the map' : gap > 35 ? 'Close in' : 'Tap a rear corner to spin them';
 }
 

@@ -448,7 +448,7 @@ body.in-race .postmile { display: none; }
 /* Beside the mirror there is no room for the warning plate or a long camera message. */
 @media (max-width: 1439px) {
   body.mirrored .bend-callout { top: calc(var(--edge) + var(--mirror) / 4 + 18px); }
-  body.mirrored:not(.in-patrol) .hud-top { flex-direction: column-reverse; align-items: flex-end; gap: 8px; }
+  body.mirrored:where(:not(.in-patrol)) .hud-top { flex-direction: column-reverse; align-items: flex-end; gap: 8px; }
 }
 
 @media (max-width: 720px) {
