@@ -4,8 +4,9 @@ import { smoothstep } from '../../core/math';
 import { atmosphere, hazed } from '../../world/atmosphere';
 import { lens } from '../../world/conditions/lens';
 import { nearestRoad } from './ground';
-import type { Town } from './layout';
+import { PROFILES, type Town } from './layout';
 import { Builder, livery, LIVERY, PART } from './parts';
+import { sampleAt } from './path';
 import type { Instanced } from './rings';
 
 const POLE = 0x4a5256;
@@ -89,7 +90,8 @@ function poolMaterial(real: readonly THREE.Vector3[]): THREE.ShaderMaterial {
 }
 
 /** Places the lamps; returns the function that moves the real lights to those nearest a point. */
-export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, paint: THREE.Material): (x: number, z: number) => void {
+export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, paint: THREE.Material,
+  mouths: readonly (readonly [number, number])[]): (x: number, z: number) => void {
   const real = Array.from({ length: REAL }, () => new THREE.Vector3(1e6, 1e6, 0));
   const lights = real.map(() => new THREE.PointLight(WARM, 0, 46, 2));
   group.add(...lights);
@@ -100,6 +102,11 @@ export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, pa
   // Heads too far off to have a post drawn still show as points of light.
   const sparks = instanced(new THREE.BoxGeometry(), hazed(sparkMaterial()), { from: 420 });
   const plain = livery(0xffffff, 0xffffff, 0);
+  const lit = (x: number, z: number) => {
+    pools(x, 0.15, z, 36, 1, 36);
+    sparks(x, GLASS, z, 0.5, 0.2, 0.5);
+    glasses.push({ x, z });
+  };
   for (const lamp of t.lamps) {
     const hit = nearestRoad(lamp.x, lamp.z, 4);
     const median = !!hit && t.roads[hit.road]!.cls === 'highway';
@@ -109,9 +116,33 @@ export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, pa
     (median ? twin : single)(lamp.x, 0, lamp.z, 1, 1, 1, yaw, undefined, plain);
     for (const way of median ? [1, -1] : [1]) {
       const x = lamp.x + Math.sin(yaw) * 2.9 * way, z = lamp.z + Math.cos(yaw) * 2.9 * way;
-      pools(x, 0.15, z, 36, 1, 36);
-      sparks(x, GLASS, z, 0.5, 0.2, 0.5);
-      glasses.push({ x, z });
+      lit(x, z);
+    }
+  }
+  // Along the neighbourhood streets, on the side away from the utility poles.
+  for (const road of t.roads) {
+    if (road.cls !== 'local') continue;
+    const side = road.id % 2 ? -1 : 1;
+    const out = PROFILES.local.kerb + 0.75;
+    const end = road.path.length - t.nodes[road.to]!.radius - 8;
+    for (let s = t.nodes[road.from]!.radius + 18; s < end; s += 52) {
+      const p = [0, 5, -5].map((shift) => sampleAt(road.path, s + shift)).map((q) => ({ x: q.x - q.tz * out * side, z: q.z + q.tx * out * side, q }))
+        .find((c) => !mouths.some(([mx, mz]) => Math.abs(mx - c.x) < 4 && Math.abs(mz - c.z) < 4));
+      if (!p) continue;
+      const rx = -p.q.tz * side, rz = p.q.tx * side;
+      single(p.x, 0, p.z, 1, 1, 1, Math.atan2(-rx, -rz), undefined, plain);
+      lit(p.x - rx * 2.9, p.z - rz * 2.9);
+    }
+  }
+  // Twin lamps down the middle of each mall's lot and each landmark's.
+  for (const pad of t.pads) {
+    const c = Math.cos(pad.yaw), s = Math.sin(pad.yaw);
+    const n = Math.max(1, Math.round(pad.hw / 22));
+    for (let k = 0; k < n; k++) {
+      const a = ((k + 0.5) / n * 2 - 1) * pad.hw;
+      const x = pad.x + c * a, z = pad.z - s * a;
+      twin(x, 0, z, 1, 1, 1, pad.yaw, undefined, plain);
+      lit(x, z);
     }
   }
 

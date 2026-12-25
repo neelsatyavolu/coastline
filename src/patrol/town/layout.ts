@@ -8,6 +8,7 @@ import { fbm2, randomStream } from '../../core/noise';
 import {
   bezier2, bezier3, facing, makePath, project, projectSegment, sampleAt, splitPath, type Path,
 } from './path';
+import { withSites, type Site } from './sites';
 
 export type RoadClass = 'highway' | 'arterial' | 'local';
 
@@ -87,6 +88,8 @@ export interface Town {
   readonly trees: readonly Tree[];
   readonly lamps: readonly Lamp[];
   readonly walls: readonly Wall[];
+  /** Landmarks, parks and vineyards beside the main roads. */
+  readonly sites: readonly Site[];
 }
 
 const SEED = 20261213;
@@ -572,7 +575,7 @@ export function buildTown(seed = SEED): Town {
       }
     }
   }
-  return { roads, nodes, lots, pads, trees, lamps, walls };
+  return withSites({ roads, nodes, lots, pads, trees, lamps, walls });
 }
 
 let built: Town | null = null;

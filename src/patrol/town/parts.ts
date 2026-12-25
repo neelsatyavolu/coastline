@@ -258,7 +258,7 @@ export function partsMaterial(signs?: THREE.Texture): THREE.MeshStandardMaterial
         float shelf = step(0.12, fract(vFace.y / 0.42));
         vec3 stock = mix(vec3(0.05, 0.07, 0.08), vec3(0.5 * goods, 0.32, 0.6 * (1.0 - goods)) * 0.4, shelf * step(0.35, goods));
         diffuseColor.rgb = stock;
-        partGlow = (vec3(0.95, 0.8, 0.6) * 0.4 + stock) * (0.05 + 1.0 * smoothstep(0.05, 0.6, uNightCity));
+        partGlow = (vec3(0.95, 0.8, 0.6) * 0.4 + stock) * (0.05 + 0.5 * smoothstep(0.05, 0.6, uNightCity));
         partRough = 0.08;
       } else if (part == ${PART.door}) {
         vec3 paints = seed < 0.25 ? vec3(0.33, 0.06, 0.05) : seed < 0.5 ? vec3(0.05, 0.12, 0.2) : seed < 0.75 ? vec3(0.22, 0.11, 0.05) : vec3(0.06, 0.16, 0.11);
@@ -286,7 +286,7 @@ export function partsMaterial(signs?: THREE.Texture): THREE.MeshStandardMaterial
         float cell = floor(seed);
         vec3 board = texture(uSigns, (vec2(mod(cell, 4.0), 7.0 - floor(cell / 4.0)) + clamp(vFace, 0.01, 0.99)) / vec2(4.0, 8.0)).rgb;
         diffuseColor.rgb = board;
-        partGlow = board * (0.12 + 1.15 * smoothstep(0.05, 0.6, uNightCity));
+        partGlow = board * (0.12 + 0.42 * smoothstep(0.05, 0.6, uNightCity));
         partRough = 0.4;
       }` : ''}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n      roughnessFactor = partRough;')

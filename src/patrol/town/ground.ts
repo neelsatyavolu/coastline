@@ -52,6 +52,10 @@ function index(): Index {
         Math.min(p[2 * i + 1]!, p[2 * i + 3]!), Math.max(p[2 * i]!, p[2 * i + 2]!), Math.max(p[2 * i + 1]!, p[2 * i + 3]!));
     }
   });
+  for (const box of t.sites.flatMap((site) => site.solids)) {
+    const r = Math.hypot(box.hw, box.hd);
+    add({ kind: 'rect', ...box }, box.x - r, box.z - r, box.x + r, box.z + r);
+  }
   for (const car of parkedCars()) {
     const r = Math.hypot(car.hw, car.hd);
     add({ kind: 'rect', x: car.x, z: car.z, hw: car.hw, hd: car.hd, yaw: car.yaw }, car.x - r, car.z - r, car.x + r, car.z + r);
@@ -114,6 +118,10 @@ export function surface(x: number, z: number): number {
     for (const pad of t.pads) {
       if (Math.abs(pad.x - x) > 120 || Math.abs(pad.z - z) > 120) continue;
       if (rectDistance(x, z, pad.x, pad.z, pad.hw, pad.hd, pad.yaw).distance < 0) return 0;
+    }
+    for (const site of t.sites) {
+      if (!site.paved || Math.abs(site.x - x) > 60 || Math.abs(site.z - z) > 60) continue;
+      if (rectDistance(x, z, site.x, site.z, site.hw, site.hd, site.yaw).distance < 0) return 0;
     }
     return 0.25 + 0.5 * smoothstep(walk, walk + 2, hit.distance);
   }
