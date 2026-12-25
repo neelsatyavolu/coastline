@@ -62,7 +62,7 @@ const MOUNTED = new Set<View>(['cockpit', 'hood', 'bumper', 'wheel']);
 const FAR = { distance: 10.5 / 5.9, height: 3.1 / 1.72 };
 
 /** The shot of an arrest: how far round it swings, radians, how fast, and how near the two cars must be, m. */
-const ARREST = { swing: 1.25, pace: 0.3, near: 12, wider: 0.35, higher: 0.7 };
+const ARREST = { swing: 1.25, pace: 0.3, near: 12, wider: 0.35, higher: 0.7, turn: 0.6 };
 
 /** How much higher the chase camera goes with the chased car close ahead, m, and from how far off. */
 const OVER_ROOF = { lift: 1.1, near: 9, far: 20 };
@@ -113,6 +113,8 @@ export function createCameraRig(aspect: number): CameraRig {
   let arrest = 0;
   let arrestTime = 0;
   let arrestSide: 1 | -1 = 1;
+  /** How far round the arrest shot has turned, rad. */
+  let turned = 0;
   /** Extra height to see the chased car over the player's own, m. */
   let over = 0;
   const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -145,15 +147,20 @@ export function createCameraRig(aspect: number): CameraRig {
     if (!settled) arrest = over = 0;
     over = damp(over, subject && !subject.held ? overRoof(car, subject) : 0, 2.5, dt);
     if (on) caught = subject;
+    /** How much of the view is clear from this far round. */
+    const open = (round: number): number => sight?.(at.x, at.z - originS,
+      at.x - Math.sin(followYaw + round) * back * 1.4, at.z - originS + Math.cos(followYaw + round) * back * 1.4) ?? 1;
     if (on && arrest < 0.01) {
       arrestTime = 0;
       // Towards whichever side has more room.
-      const open = (side: 1 | -1) => sight?.(at.x, at.z - originS,
-        at.x - Math.sin(followYaw + side) * back * 1.4, at.z - originS + Math.cos(followYaw + side) * back * 1.4) ?? 1;
       arrestSide = open(-1) > open(1) ? -1 : 1;
     }
     arrest = damp(arrest, on ? 1 : 0, on ? 1.1 : 3.5, dt);
     arrestTime += dt;
+    const next = arrestSide * Math.sin(arrestTime * ARREST.pace) * ARREST.swing * arrest;
+    // It stops short of a wall, which would push it in close.
+    if (!settled || Math.abs(next) <= Math.abs(turned)) turned = next;
+    else if (open(turned + arrestSide * 0.12) > 0.85) turned += clamp(next - turned, -ARREST.turn * dt, ARREST.turn * dt);
   };
 
   const chase = (car: CarState, model: CarModel, originS: number, dt: number, back: number, up: number): void => {
@@ -163,7 +170,7 @@ export function createCameraRig(aspect: number): CameraRig {
     followYaw = settled ? followYaw + wrapAngle(travel - followYaw) * (1 - Math.exp(-7.5 * dt)) : travel;
     const car3 = model.root.position;
     filmArrest(car, car3, originS, dt, back);
-    const yaw = followYaw + orbitYaw + arrestSide * Math.sin(arrestTime * ARREST.pace) * ARREST.swing * arrest;
+    const yaw = followYaw + orbitYaw + turned;
     const reach = back * distance * (1 + smoothstep(15, 80, speed) * 0.07 + ARREST.wider * arrest);
     const lift = up * distance + Math.sin(orbitPitch) * reach + ARREST.higher * arrest + over;
     const flat = Math.cos(orbitPitch) * reach;

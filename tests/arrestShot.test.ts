@@ -88,3 +88,16 @@ it('is over once the driver has left', () => {
   run(4, { ...car, z: -36 });
   expect(Math.abs(rig.camera.position.x - 10)).toBeLessThan(0.1);
 });
+
+it('stops turning short of a wall rather than being pushed in close', () => {
+  rig.subject = suspect;
+  // Walls along both sides, with room only for part of the way round.
+  const walled: OpenView = (_x0, _z0, x1) => (Math.abs(x1 - 10) > 4 ? 0.3 : 1);
+  let nearest = Infinity;
+  for (let i = 0; i < 80; i++) {
+    run(0.1, car, walled);
+    nearest = Math.min(nearest, Math.hypot(rig.camera.position.x - 10, rig.camera.position.z + 53.5));
+  }
+  expect(Math.abs(round())).toBeGreaterThan(0.15);
+  expect(nearest).toBeGreaterThan(6);
+});
