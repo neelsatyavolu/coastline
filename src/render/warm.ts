@@ -31,7 +31,8 @@ function geometriesOf(object: THREE.Object3D): THREE.BufferGeometry[] {
 
 const nextFrame = (): Promise<void> => new Promise((done) => requestAnimationFrame(() => done()));
 
-export async function warmUp(renderer: THREE.WebGLRenderer, object: THREE.Object3D, scene: THREE.Scene): Promise<void> {
+/** Makes the shaders of everything under `object` for the scene's lights as they are now. */
+async function compileFor(renderer: THREE.WebGLRenderer, object: THREE.Object3D, scene: THREE.Scene): Promise<void> {
   // The scene is drawn into a linear HDR target, not the canvas: a program
   // compiled for the canvas would differ (colour space) and be built again on first sight.
   linear ??= new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
@@ -40,6 +41,29 @@ export async function warmUp(renderer: THREE.WebGLRenderer, object: THREE.Object
   const compiled = renderer.compileAsync(object, new THREE.PerspectiveCamera(), scene);
   renderer.setRenderTarget(before);
   await compiled;
+}
+
+/** One mesh for each material under the objects: each stands for all that share it. */
+function samplesOf(objects: readonly THREE.Object3D[]): THREE.Mesh[] {
+  const found = new Map<THREE.Material, THREE.Mesh>();
+  for (const object of objects) object.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (mesh.isMesh && !Array.isArray(mesh.material) && !found.has(mesh.material)) found.set(mesh.material, mesh);
+  });
+  return [...found.values()];
+}
+
+/** Makes shaders for a new light during play, for things shown or not, one material a frame so that no frame waits for many. */
+export async function relight(renderer: THREE.WebGLRenderer, objects: readonly THREE.Object3D[], scene: THREE.Scene): Promise<void> {
+  for (const mesh of samplesOf(objects)) {
+    // On its own: whatever hangs from it has its own turn.
+    const alone = mesh.children.length ? mesh.clone(false) : mesh;
+    await Promise.all([compileFor(renderer, alone, scene), nextFrame()]);
+  }
+}
+
+export async function warmUp(renderer: THREE.WebGLRenderer, object: THREE.Object3D, scene: THREE.Scene): Promise<void> {
+  await compileFor(renderer, object, scene);
   for (const texture of texturesOf(object)) {
     await nextFrame();
     renderer.initTexture(texture);

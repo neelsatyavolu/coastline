@@ -15,7 +15,8 @@ import { createPoliceRender } from '../police/render';
 import { createStanding } from '../police/standing';
 import { headroom, roomBehind } from '../traffic/sim/headroom';
 import { worldX, type Vehicle } from '../traffic/sim/state';
-import { warmUp } from '../render/warm';
+import { relight, warmUp } from '../render/warm';
+import type { ConditionsId } from '../world/conditions/presets';
 import { specOf } from '../traffic/specs';
 import { speedIn } from '../ui/hud';
 import { roadHeading, roadY, toRoadCoords } from '../world/road';
@@ -27,6 +28,7 @@ import { createPanel } from './panel';
 import { clickedCar } from './pick';
 import { parkedCars } from './town/parked';
 import { createPursuit, OPENING, PATROL_START, rolling, suspectFor } from './pursuit';
+import { createAirUnit } from './airUnit';
 import { hourOf } from './evening';
 import { createRepairs } from './repairs';
 import { asTraffic, createRadar, fleeingVehicle, lightUp, park, vehicleName } from './roadside';
@@ -96,6 +98,15 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
     await warmUp(renderer, model.root, group.parent);
     await warmUp(renderer, wear.group, group.parent);
   };
+  /** The light everything was last made ready for. */
+  let readied: ConditionsId = 'golden';
+  /** Another hour lights things another way, which takes other shaders: made now for all that is out of sight, not as each thing appears. */
+  const readyFor = async (hour: ConditionsId): Promise<void> => {
+    const scene = group.parent;
+    if (hour === readied || !(scene instanceof THREE.Scene)) return;
+    readied = hour;
+    await relight(renderer, [group, ...[...loaded.values()].flatMap(({ model, wear }) => [model.root, wear.group]), scene], scene);
+  };
   const loadBody = (suspect: { entry: CarEntry; name: string }): Promise<Body> => {
     const id = suspect.entry.spec.id;
     let body = bodies.get(id);
@@ -123,7 +134,8 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
   const suspectCar = new THREE.Group();
   suspectCar.add(body.model.root, body.wear.group);
   const strip = createStripModel();
-  group.add(suspectCar, effects.group, marker, support.group, strip.mesh);
+  const air = createAirUnit();
+  group.add(suspectCar, effects.group, marker, support.group, strip.mesh, air.group);
   group.visible = false;
   const velocity = new THREE.Vector3();
   const place = new THREE.Vector3();
@@ -180,6 +192,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
     traffic.pursued = null;
     traffic.fleeing = null;
     nearMisses.reset();
+    air.clear();
   };
 
   /** Starts the call the shift is on: already running ahead of `car`, or pulled over across town. */
@@ -197,6 +210,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
     }
     pursuit = createPursuit(traffic, before, seed(), call.spec, call.cruise, { ...call, waiting: !running });
     traffic.others = shown = [source ?? asTraffic(before)];
+    readyFor(hourOf(run)).catch((error: unknown) => console.warn('Some shaders compile on first sight instead.', error));
     panel.say(call.report(whereabouts(where ?? { site: null, street: at.street })));
   };
 
@@ -448,6 +462,9 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
       effects.group.visible = true;
       shown = here ? [source ? fleeingVehicle(source, suspect, wheel) : asTraffic(suspect)] : [];
       const ally = here && backup ? interpolate(previousBackup ?? backup.car, backup.car, carry / STEP) : null;
+      const news = air.update(shift?.call.turn === 'last' && !pursuit.waiting && here, pursuit.elapsed, suspect, originS, dt);
+      if (news) panel.say(news === 'sent' ? 'Air One is on the way.' : 'Air One has them in the light. They’ll be harder to lose.');
+      pursuit.watched = air.sees;
       const drawn = gear.block.map((unit, i) => ({ unit: unitAt(BACKUP_ID - 1 - i, unit), lights: true, braking: false }));
       if (ally) drawn.push({ unit: unitAt(BACKUP_ID, ally), lights: !outcome, braking: ally.brake > 0.1 });
       shown.push(...drawn.map(({ unit }) => policeTraffic(unit)));
@@ -487,7 +504,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
         const sirens = [sirenAt(1, car, siren)];
         if (!outcome && controller.layer) sirens.push(sirenAt(3, car, controller.layer));
         if (ally && siren !== 'off' && (backup?.ramming || backup?.pinning || backupGap > 35)) sirens.push(sirenAt(2, ally, 'yelp'));
-        audio.police({ units: sirens, helicopter: null, volume: frame.sirenVolume });
+        audio.police({ units: sirens, helicopter: air.sound, volume: frame.sirenVolume });
       }
       if (crash > CRASH_SPEED && gap < 100) {
         const loud = crash * Math.min(1, 14 / gap);

@@ -59,6 +59,8 @@ const PIT_WEAR = 0.2;
 /** The same for each second run on torn tyres, above this speed (m/s): a strip is worth a spin or more. */
 const RIM_WEAR = 0.012;
 const RIM_SPEED = 8;
+/** How fast a suspect slips away while the helicopter has its light on them. */
+const WATCHED = 1 / 3;
 
 export interface Situation extends Nerve {
   /** Pulled over until the cruiser arrives, rather than already running. */
@@ -90,6 +92,7 @@ export function createPursuit(traffic: Traffic, start: CarState, seed = 1, targe
   let held = 0;
   let lost = 0;
   let met = !situation.waiting;
+  let watched = false;
   let outcome: 'caught' | 'escaped' | null = null;
 
   return {
@@ -119,6 +122,8 @@ export function createPursuit(traffic: Traffic, start: CarState, seed = 1, targe
     get held() { return held; },
     get lost() { return lost; },
     get outcome() { return outcome; },
+    /** The helicopter can see the suspect. */
+    set watched(on: boolean) { watched = on; },
     step(cop: CarState, spec: CarSpec, dt: number, backupReady = true) {
       impact = 0;
       if (waiting) {
@@ -219,7 +224,7 @@ export function createPursuit(traffic: Traffic, start: CarState, seed = 1, targe
         still = gap <= 7 && stopped ? still + dt : 0;
         held = gap <= 7 && stopped && (driver.contained || down || still > STALEMATE) ? held + dt : 0;
         met ||= gap < MET || elapsed > HEAD_START;
-        lost = met && gap > ESCAPE_GAP ? lost + dt : 0;
+        lost = met && gap > ESCAPE_GAP ? lost + dt * (watched ? WATCHED : 1) : 0;
         if (held >= HOLD - 1e-6) outcome = 'caught';
         if (lost >= LOSE - 1e-6) outcome = 'escaped';
       }

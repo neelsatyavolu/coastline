@@ -14,6 +14,9 @@ import { ALTITUDE, type Heli } from './helicopter';
 const NAVY = 0x14213a;
 const WHITE = 0xe8eaec;
 
+/** Where the searchlight hangs under the nose. */
+const LAMP = [0.6, -1.15, -1.3] as const;
+
 export interface HeliRender {
   readonly group: THREE.Group;
   /** `light` is where the searchlight falls (world, z = -s), or null when it is off. */
@@ -26,8 +29,8 @@ function airframe(): { body: THREE.Group; rotor: THREE.Group; tail: THREE.Object
   const white = new THREE.MeshStandardMaterial({ color: WHITE, metalness: 0.2, roughness: 0.5 });
   const glass = new THREE.MeshStandardMaterial({ color: 0x0b1116, metalness: 0.6, roughness: 0.08 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x15171a, metalness: 0.5, roughness: 0.6 });
-  const red = new THREE.MeshBasicMaterial({ color: 0xff2010 });
-  const green = new THREE.MeshBasicMaterial({ color: 0x20ff40 });
+  const red = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 0.3, 0.1) });
+  const green = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 4, 0.5) });
   const strobe = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const owned: THREE.BufferGeometry[] = [];
   const mesh = (geometry: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh => {
@@ -81,7 +84,8 @@ function airframe(): { body: THREE.Group; rotor: THREE.Group; tail: THREE.Object
   return { body, rotor, tail, lamps: [red, green, strobe], owned, materials: [navy, white, glass, dark, red, green, strobe, blurMaterial] };
 }
 
-export function createHeliRender(): HeliRender {
+/** `night` is how much stronger the light is after dark, for places with lamps of their own to stand out against. */
+export function createHeliRender(night = 1): HeliRender {
   const group = new THREE.Group();
   group.name = 'police helicopter';
   const parts = airframe();
@@ -103,6 +107,12 @@ export function createHeliRender(): HeliRender {
   const poolMaterial = glowMaterial('round', 0xdfe9ff, 0.3);
   const poolGeometry = new THREE.PlaneGeometry(16, 16).rotateX(-Math.PI / 2);
   const pool = new THREE.Mesh(poolGeometry, poolMaterial);
+  // The lamp itself, far brighter than the sky so that it glares.
+  const lampGeometry = new THREE.SphereGeometry(0.24, 10, 8);
+  const lampMaterial = new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 10, 12), fog: false });
+  const lamp = new THREE.Mesh(lampGeometry, lampMaterial);
+  lamp.position.set(...LAMP);
+  parts.body.add(lamp);
   group.add(beam, pool);
   group.visible = false;
 
@@ -124,26 +134,26 @@ export function createHeliRender(): HeliRender {
       parts.rotor.rotation.y = heli.age * 31;
       parts.tail.rotation.x = heli.age * 70;
       const blink = (heli.age % 1.2) < 0.08;
-      parts.lamps[2]!.color.setScalar(blink ? 1 : 0.05);
+      parts.lamps[2]!.color.setScalar(blink ? 8 : 0.05);
       const dark = clamp((lens.uExposure.value - 1) / 0.9, 0, 1);
-      beam.visible = pool.visible = light !== null;
+      beam.visible = pool.visible = lamp.visible = light !== null;
       if (!light) return;
       const { s: ls, u: lu } = toRoadCoords(light.x, light.z);
       parts.body.updateMatrixWorld();
-      from.set(0.6, -1.15, -1.3).applyMatrix4(parts.body.matrixWorld);
+      from.set(...LAMP).applyMatrix4(parts.body.matrixWorld);
       to.set(light.x, surfaceHeight(ls, lu) + 0.06, light.z + originS);
       const length = from.distanceTo(to);
       beam.position.copy(from);
       beam.quaternion.setFromUnitVectors(up, from.clone().sub(to).normalize());
       beam.scale.set(1, length, 1);
-      beamMaterial.opacity = 0.03 + (0.008 - 0.03) * dark;
+      beamMaterial.opacity = 0.03 + (0.008 * night - 0.03) * dark;
       pool.position.copy(to);
       // Night grading lifts faint light a long way, so the pool is far fainter after dark.
-      poolMaterial.uniforms.uOpacity.value = 0.12 + (0.035 - 0.12) * dark;
+      poolMaterial.uniforms.uOpacity.value = 0.12 + (0.035 * night - 0.12) * dark;
     },
     dispose() {
-      for (const g of [...parts.owned, beamGeometry, poolGeometry]) g.dispose();
-      for (const m of [...parts.materials, beamMaterial, poolMaterial]) m.dispose();
+      for (const g of [...parts.owned, beamGeometry, poolGeometry, lampGeometry]) g.dispose();
+      for (const m of [...parts.materials, beamMaterial, poolMaterial, lampMaterial]) m.dispose();
     },
   };
 }
