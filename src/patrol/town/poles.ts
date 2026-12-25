@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { hazed } from '../../world/atmosphere';
 import { PROFILES, type Town } from './layout';
+import { mouthFinder } from './mouths';
 import { sampleAt } from './path';
 import type { Breakables } from './breakables';
 import type { Instanced } from './rings';
@@ -23,7 +24,7 @@ interface Pole { x: number; z: number; ax: number; az: number }
 
 function polesAlong(t: Town, mouths: readonly (readonly [number, number])[]): Pole[][] {
   const lines: Pole[][] = [];
-  const near = (x: number, z: number) => mouths.some(([mx, mz]) => Math.abs(mx - x) < DRIVE_CLEAR && Math.abs(mz - z) < DRIVE_CLEAR);
+  const near = mouthFinder(mouths);
   for (const road of t.roads) {
     if (road.cls !== 'local' || road.path.length < SPACING * 1.5) continue;
     const side = road.id % 2 ? 1 : -1;
@@ -35,12 +36,12 @@ function polesAlong(t: Town, mouths: readonly (readonly [number, number])[]): Po
       let x = p.x - p.tz * out * side, z = p.z + p.tx * out * side;
       // Step along a little to clear a driveway, or leave this pole out.
       for (const shift of [4, -4]) {
-        if (!near(x, z)) break;
+        if (!near(x, z, DRIVE_CLEAR)) break;
         p = sampleAt(road.path, Math.min(end, Math.max(start, s + shift)));
         x = p.x - p.tz * out * side;
         z = p.z + p.tx * out * side;
       }
-      if (near(x, z)) continue;
+      if (near(x, z, DRIVE_CLEAR)) continue;
       line.push({ x, z, ax: -p.tz, az: p.tx });
     }
     if (line.length >= 2) lines.push(line);

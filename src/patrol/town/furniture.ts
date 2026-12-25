@@ -8,6 +8,7 @@ import { NEAR_SHRUB } from './greenery';
 import { KERB, PROFILES, type Town } from './layout';
 import { leafyMaterial } from './leafy';
 import { walkMaterial } from './materials';
+import { mouthFinder } from './mouths';
 import { Builder, livery, LIVERY, PART } from './parts';
 import { sampleAt } from './path';
 import type { Instanced, Put } from './rings';
@@ -65,7 +66,8 @@ export function plantFurniture(t: Town, instanced: Instanced, paint: THREE.Mater
   const cabinets = instanced(cabinet(), paint, small);
   const baskets = instanced(basket(), paint, small);
   const shelters = instanced(shelter(), paint, { ...small, reach: 420 });
-  const clear = (x: number, z: number, r: number) => !mouths.some(([a, b]) => Math.abs(a - x) < r && Math.abs(b - z) < r)
+  const nearMouth = mouthFinder(mouths);
+  const clear = (x: number, z: number, r: number) => !nearMouth(x, z, r)
     && !t.sites.some((site) => Math.hypot(site.x + Math.sin(site.yaw) * (site.hd + site.front) - x, site.z + Math.cos(site.yaw) * (site.hd + site.front) - z) < 6);
 
   for (const road of t.roads) {

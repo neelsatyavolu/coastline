@@ -7,6 +7,7 @@ import type { Breakables } from './breakables';
 import { createFallen, type Fallen } from './fallen';
 import { nearestRoad } from './ground';
 import { PROFILES, type Town } from './layout';
+import { mouthFinder } from './mouths';
 import { Builder, livery, LIVERY, PART } from './parts';
 import { sampleAt } from './path';
 import type { Instanced } from './rings';
@@ -209,6 +210,7 @@ export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, pa
     (median ? twin : single)(lamp.x, lamp.z, yaw, median ? 'median' : 'street');
   }
   // Along the neighbourhood streets, on the side away from the utility poles.
+  const nearMouth = mouthFinder(mouths);
   for (const road of t.roads) {
     if (road.cls !== 'local') continue;
     const side = road.id % 2 ? -1 : 1;
@@ -216,7 +218,7 @@ export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, pa
     const end = road.path.length - t.nodes[road.to]!.radius - 8;
     for (let s = t.nodes[road.from]!.radius + 18; s < end; s += 52) {
       const p = [0, 5, -5].map((shift) => sampleAt(road.path, s + shift)).map((q) => ({ x: q.x - q.tz * out * side, z: q.z + q.tx * out * side, q }))
-        .find((c) => !mouths.some(([mx, mz]) => Math.abs(mx - c.x) < 4 && Math.abs(mz - c.z) < 4));
+        .find((c) => !nearMouth(c.x, c.z, 4));
       if (!p) continue;
       const rx = -p.q.tz * side, rz = p.q.tx * side;
       single(p.x, p.z, Math.atan2(-rx, -rz));

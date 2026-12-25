@@ -593,10 +593,12 @@ export function buildTown(seed = SEED): Town {
   const kerbsides = new SegmentIndex(roads.map((r) => r.path), 40, 30);
   roads.forEach((r) => kerbsides.add(r.id));
   const ends = nodes.filter((n) => n.roads.length === 1);
+  const widest = Math.max(...Object.values(PROFILES).map((p) => p.walk)) + EDGE_ROOM;
   const clear = trees.filter((tree) => {
     if (ends.some((n) => Math.hypot(n.x - tree.x, n.z - tree.z) < RING + 0.5)) return false;
     const hit = kerbsides.nearest(tree.x, tree.z, 30);
-    return !hit || !roads.some((r) => (r.from === roads[hit.road]!.from || r.from === roads[hit.road]!.to
+    // When even the nearest road is this far off, so are the ones it meets.
+    return !hit || hit.distance >= widest || !roads.some((r) => (r.from === roads[hit.road]!.from || r.from === roads[hit.road]!.to
       || r.to === roads[hit.road]!.from || r.to === roads[hit.road]!.to)
       && project(r.path, tree.x, tree.z).distance < PROFILES[r.cls].walk + EDGE_ROOM);
   });
