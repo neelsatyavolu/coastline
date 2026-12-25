@@ -307,11 +307,19 @@ export function drawVehicleLamps(matrix: THREE.Matrix4, layout: LampLayout, brak
 }
 
 /** The player's two spot lights, aimed a little down the road from the headlamps. */
+/** How the beams weaken with distance; under 2, and used by no other light. */
+const BEAM_DECAY = 1.3;
+/** Flattens the first metres of a beam, as if the eye had got used to them: a car or wall at the bumper is not burnt to white. */
+const NEAR = 45;
+const FALLOFF = 'max( pow( lightDistance, decayExponent ), 0.01 )';
+THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin
+  .replace(FALLOFF, `( ${FALLOFF} + ( decayExponent < 1.5 ? ${NEAR.toFixed(1)} : 0.0 ) )`);
+
 export function createBeams(layout: LampLayout): THREE.Group {
   const group = new THREE.Group();
   group.name = 'headlamp beams';
   for (const lamp of layout.heads) {
-    const beam = new THREE.SpotLight(HEAD, 0, 170, 0.56, 0.65, 1.3);
+    const beam = new THREE.SpotLight(HEAD, 0, 170, 0.56, 0.65, BEAM_DECAY);
     beam.position.copy(lamp);
     beam.target.position.set(lamp.x * 1.6, layout.front.y - 0.5, lamp.z - 26);
     group.add(beam, beam.target);
@@ -320,7 +328,7 @@ export function createBeams(layout: LampLayout): THREE.Group {
 }
 
 /** Brightness of the player's beams at full strength. */
-export const BEAM_CANDELA = 420;
+export const BEAM_CANDELA = 620;
 
 /** Reads where traffic is drawn from its instanced meshes, so the traffic code needs no change. */
 export function scanTraffic(traffic: THREE.Object3D, lamps: Lamps): void {
