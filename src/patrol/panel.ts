@@ -52,6 +52,8 @@ export function createPanel() {
   const style = (node: HTMLElement, name: string, value: string): void => {
     if (changed(`${node.id}${name}`, value)) node.style.setProperty(name, value);
   };
+  // Even setting it to what it was makes the browser work out the page's styles again.
+  const hide = (node: HTMLElement, hidden: boolean): void => { if (node.hidden !== hidden) node.hidden = hidden; };
   const at = new THREE.Vector3();
   let quiet = 0;
   /** The newest line of the points feed. */
@@ -88,7 +90,7 @@ export function createPanel() {
         element(`gear-${id}`).classList.toggle('ready', ready);
         write(`gear-${id}-wait`, ready ? 'Ready' : `${Math.ceil(item.wait)} s`);
       }
-      turn.hidden = !state.turn;
+      hide(turn, !state.turn);
       if (state.turn) {
         turn.dataset.side = state.turn.side;
         write('turn-title', state.turn.title);
@@ -97,11 +99,11 @@ export function createPanel() {
     },
     /** Points an arrow at the edge of the screen to a place out of view; null puts it away. */
     point(camera: THREE.Camera, place: THREE.Vector3 | null): void {
-      if (!place) { bearing.hidden = true; return; }
+      if (!place) { hide(bearing, true); return; }
       at.copy(place).applyMatrix4(camera.matrixWorldInverse);
       const behind = at.z > 0;
       const { x, y } = at.applyMatrix4(camera.projectionMatrix);
-      bearing.hidden = !behind && Math.abs(x) < EDGE && Math.abs(y) < EDGE;
+      hide(bearing, !behind && Math.abs(x) < EDGE && Math.abs(y) < EDGE);
       if (bearing.hidden) return;
       // Behind the camera the picture is mirrored, so the side has to be turned back.
       const side = behind ? -x : x;
