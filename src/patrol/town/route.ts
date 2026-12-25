@@ -28,6 +28,9 @@ const headingAt = (road: Road, s: number, dir: number): number => {
   return headingOf(p.tx * dir, p.tz * dir);
 };
 
+/** How far off the streets a car can be and still be shown the way, m. */
+const REACH = 480;
+
 /** What turning round in the street is worth in metres. The divided roads cannot be turned round on at all. */
 const TURN_ROUND = 160;
 
@@ -43,7 +46,7 @@ function way(road: Road, s: number, heading: number): number {
  * says which way that car faces, and so which side of a divided road it is on. */
 export function routeTo(from: End, to: End): Route | null {
   const t = town();
-  const here = nearestRoad(from.x, from.z, 120), there = nearestRoad(to.x, to.z, 120);
+  const here = nearestRoad(from.x, from.z, REACH), there = nearestRoad(to.x, to.z, REACH);
   if (!here || !there) return null;
   const start = t.roads[here.road]!, goal = t.roads[there.road]!;
   const penalty = (road: Road) => (road.cls === 'highway' ? 1e5 : TURN_ROUND);

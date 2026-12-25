@@ -3,6 +3,7 @@
  * ring and a cross-town expressway, curving four-lane main roads between them, and
  * winding neighbourhood streets with cul-de-sacs, houses and strip malls.
  */
+import { groves, openGround, type Clump } from './meadows';
 import { smoothstep } from '../../core/math';
 import { fbm2, randomStream } from '../../core/noise';
 import {
@@ -86,6 +87,8 @@ export interface Town {
   /** Parking lots in front of the malls: paved and drivable. */
   readonly pads: readonly Pad[];
   readonly trees: readonly Tree[];
+  /** Spots in the open blocks away from the streets. */
+  readonly meadows: readonly Clump[];
   readonly lamps: readonly Lamp[];
   readonly walls: readonly Wall[];
   /** Landmarks, parks and vineyards beside the main roads. */
@@ -586,7 +589,9 @@ export function buildTown(seed = SEED): Town {
       || r.to === roads[hit.road]!.from || r.to === roads[hit.road]!.to)
       && project(r.path, tree.x, tree.z).distance < PROFILES[r.cls].walk + EDGE_ROOM);
   });
-  return withSites({ roads, nodes, lots, pads, trees: clear, lamps, walls });
+  const finished = withSites({ roads, nodes, lots, pads, trees: clear, meadows: [], lamps, walls });
+  const meadows = openGround(finished, kerbsides);
+  return { ...finished, meadows, trees: [...finished.trees, ...groves(meadows)] };
 }
 
 let built: Town | null = null;

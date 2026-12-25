@@ -26,6 +26,13 @@ describe('a roadblock', () => {
     expect(gear.call('roadblock', suspect, ahead)).toBe(true);
     gear.step(suspect, spec, cop, STEP);
     expect(gear.block).toHaveLength(2);
+    // As far ahead as the fastest suspects need: neither car is near it yet.
+    const slower = { ...suspect, x: suspect.x - Math.sin(suspect.heading) * 380, z: suspect.z + Math.cos(suspect.heading) * 380 };
+    const early = createGear();
+    for (let t = 0; t < FIRST + 0.1; t += STEP) early.step(slower, spec, cop, STEP);
+    early.call('roadblock', slower, (d) => ahead(d + 100));
+    early.step(slower, spec, cop, STEP);
+    expect(early.block).toHaveLength(2);
     const gone = { ...suspect, x: suspect.x + 3000 };
     gear.step(gone, spec, gone, STEP);
     expect(gear.block).toHaveLength(0);
@@ -37,6 +44,24 @@ describe('town', () => {
     const road = town().roads.find((r) => r.cls === 'highway' && r.path.length > 600)!;
     const route = routeTo(onRoad(road, 200, 1, 5), onRoad(road, 450, -1, 5))!;
     expect(route.length).toBeGreaterThan(400);
+  });
+
+  it('shows the way from the middle of a field', () => {
+    const t = town();
+    const deep = t.meadows.find((m) => !nearestRoad(m.x, m.z, 150))!;
+    expect(deep).toBeDefined();
+    const { road, s, dir } = openings()[0]!;
+    expect(routeTo(deep, onRoad(road, s, dir, 2))!.length).toBeGreaterThan(100);
+  });
+
+  it('breaks up the open blocks without touching streets, homes or landmarks', () => {
+    const t = town();
+    expect(t.meadows.length).toBeGreaterThan(400);
+    for (const m of t.meadows) {
+      expect(nearestRoad(m.x, m.z, 34)?.distance ?? 99).toBeGreaterThan(33);
+      expect(t.lots.every((l) => Math.hypot(l.x - m.x, l.z - m.z) > 30)).toBe(true);
+      expect(t.sites.every((l) => Math.hypot(l.x - m.x, l.z - m.z) > 30)).toBe(true);
+    }
   });
 
   it('is paved right to the back of a gas station', () => {

@@ -68,6 +68,13 @@ function todo({ pursuit, gap, shift, roadside, repair, health }: ChaseView, stil
   return gap > FOLLOW ? 'Catch up. Follow the line on the map' : gap > 35 ? 'Close in' : 'Tap a rear corner to spin them';
 }
 
+/** The way starts right here and leads off behind the car. */
+function facesAway({ points: [x0, z0, x1, z1] }: Route, car: CarState): boolean {
+  if (x0 === undefined || z0 === undefined || x1 === undefined || z1 === undefined) return false;
+  const along = Math.sin(car.heading) * (x1 - x0) - Math.cos(car.heading) * (z1 - z0);
+  return Math.hypot(car.x - x0, car.z - z0) < 25 && along < -0.7 * Math.hypot(x1 - x0, z1 - z0);
+}
+
 export function createChaseReadout(panel: Panel) {
   let route: Route | null = null;
   let next = 0;
@@ -77,9 +84,10 @@ export function createChaseReadout(panel: Panel) {
   let stranded = 0;
 
   const sign = (view: ChaseView): TurnSign | null => {
-    const { pursuit, gap, units } = view;
+    const { pursuit, gap, units, car } = view;
     if (!patrolRoad || pursuit.outcome) return null;
     if (pursuit.waiting || gap > FOLLOW) {
+      if (route && facesAway(route, car)) return { side: 'left', title: 'Turn around', detail: distance(units, route.length) };
       const turn = route?.turn;
       return turn && turn.side !== 'straight' && turn.distance < CALL_TURN
         ? { side: turn.side, title: turn.street, detail: distance(units, turn.distance) } : null;

@@ -34,7 +34,7 @@ import { createSiren } from './siren';
 import { createStripModel } from './stripModel';
 import { nearestRoad } from './town/ground';
 import { PROFILES, town } from './town/layout';
-import { mapGuide } from './town/route';
+import { mapGuide, routeTo } from './town/route';
 import { sampleAt } from './town/path';
 import { callSpot, carAt, onRoad, openings, type Spot } from './town/spots';
 
@@ -65,14 +65,17 @@ function upTheStreet(car: CarState, lead: number): Omit<Spot, 'site'> {
   return onRoad(road, hit.s + dir * lead, dir, PROFILES[road.cls].lanes[0]!);
 }
 
-/** Stopped in the outside lane of the nearest street, facing the way the car mostly faced. */
-function backOnRoad(spec: CarSpec, car: CarState): CarState {
+/** Stopped in the outside lane of the nearest street, facing the way to `target`, or the way the car mostly faced. */
+function backOnRoad(spec: CarSpec, car: CarState, target?: CarState): CarState {
   if (!patrolRoad) return spawn(-car.z);
   const hit = nearestRoad(car.x, car.z, 400);
   if (!hit) return carAt(spec, { x: 1.9, z: -PATROL_START, heading: 0 });
   const road = town().roads[hit.road]!;
   const p = sampleAt(road.path, hit.s);
-  const dir = Math.sin(car.heading) * p.tx - Math.cos(car.heading) * p.tz >= 0 ? 1 : -1;
+  const [x0, z0, x1, z1] = (target && routeTo({ x: car.x, z: car.z }, target)?.points) ?? [];
+  const [dx, dz] = x1 === undefined || z1 === undefined || Math.hypot(x1 - x0!, z1 - z0!) < 0.5
+    ? [Math.sin(car.heading), -Math.cos(car.heading)] : [x1 - x0!, z1 - z0!];
+  const dir = dx * p.tx + dz * p.tz >= 0 ? 1 : -1;
   return carAt(spec, onRoad(road, hit.s, dir, PROFILES[road.cls].lanes.at(-1)!));
 }
 
@@ -92,9 +95,9 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
     let body = bodies.get(id);
     if (!body) {
       body = createCarModel(loader, suspect.entry).then(async (model) => {
+        const made = { ...suspect, model, wear: createWear(model, suspect.entry) };
         // Ready for the graphics card before it is needed, so the game does not hitch when it first appears.
         if (group.parent) await warmUp(renderer, model.root, group.parent as THREE.Scene);
-        const made = { ...suspect, model, wear: createWear(model, suspect.entry) };
         loaded.set(id, made);
         return made;
       });
@@ -254,7 +257,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
       },
       recover(spec, car) {
         keeping = true;
-        return backOnRoad(spec, car);
+        return backOnRoad(spec, car, pursuit && !pursuit.outcome ? pursuit.suspect : undefined);
       },
       get onShift() { return mode === 'shift' && !!shift && !shift.over; },
       call(kind) {

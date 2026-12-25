@@ -19,8 +19,9 @@ export const FIRST = 8;
 const LEAD: Readonly<Record<GearKind, readonly [number, number]>> = { spikes: [4.5, 110], roadblock: [6, 160] };
 /** Seconds the suspect's tyres stay torn. */
 export const TORN = 25;
-/** With both cars this far from it, a roadblock is called off, m. */
+/** With both cars this far from it once either has come near, or after `BLOCK_LIFE` seconds, a roadblock is called off, m. */
 const FAR = 500;
+const BLOCK_LIFE = 30;
 /** Seconds a strip lies unused before it is pulled in. */
 const STRIP_LIFE = 25;
 
@@ -53,6 +54,7 @@ export interface Gear {
 export function createGear(): Gear {
   let strip: Strip | null = null;
   let block: readonly CarState[] = [];
+  let stood = 0, reached = false;
   let wait: Readonly<Record<GearKind, number>> = { spikes: FIRST, roadblock: FIRST };
   let burst = false, helped = false;
 
@@ -86,6 +88,8 @@ export function createGear(): Gear {
         strip = { ...beside(at, middle), heading: at.heading, halfLength: SPIKE_DEPTH / 2, halfWidth: (kerb + 1.5) / 2, age: 0 };
         return true;
       }
+      stood = 0;
+      reached = false;
       const wide = at.road.cls === 'local' ? [-2.4, 2.8] : at.road.cls === 'arterial' ? [1.6, 6.2] : [2.6, 8];
       block = wide.map((offset, i) => carAt(PATROL.spec, { ...beside(at, offset, i * 2.5), heading: at.heading + (i ? -1.15 : 1.15) }));
       return true;
@@ -102,7 +106,12 @@ export function createGear(): Gear {
       }
       block = block.map((unit) => stepCar(unit, HELD, settings, dt).car);
       const [first] = block;
-      if (first && [cop, suspect].every((c) => Math.hypot(first.x - c.x, first.z - c.z) > FAR)) block = [];
+      if (first) {
+        const far = [cop, suspect].every((c) => Math.hypot(first.x - c.x, first.z - c.z) > FAR);
+        stood += dt;
+        reached ||= !far;
+        if (far && (reached || stood > BLOCK_LIFE)) block = [];
+      }
       const hit = shove(car, spec);
       if (hit && hit.closing > 3) helped = true;
       return hit ? { car: hit.car, impact: hit.closing } : { car, impact: 0 };
