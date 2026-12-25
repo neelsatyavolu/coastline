@@ -291,6 +291,7 @@ body.mirrored #turn { top: calc(var(--edge) + var(--mirror) / 4 + 14px); }
 #shift-calls p { display: flex; justify-content: space-between; gap: 16px; line-height: 1.3; }
 #shift-calls .lines { display: block; font-size: 15px; color: var(--haze); }
 #shift-calls .lost span { color: var(--redline); }
+#shift-calls .commended strong { color: var(--line); }
 .shift-keys { font-size: 15px; color: var(--haze); }
 #shift-over #shift-again { margin: 20px 4px 0; }
 body:has(#shift-over:not([hidden])) :is(.minimap, .postmile, .cluster, #pursuit, #radio) { visibility: hidden; }

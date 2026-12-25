@@ -2,6 +2,7 @@
 import { loadProgress, saveProgress } from '../game/progress';
 import { element } from '../ui/hud';
 import { rankAt, type Rank } from './career';
+import { earnedNow, type Commendation } from './commendations';
 import { grade, type Result } from './shift';
 
 const BEST = 'patrolShift';
@@ -37,26 +38,40 @@ export function createShiftSheet(again: () => void) {
     return item;
   };
 
+  const commended = ({ name, description }: Commendation): HTMLElement => {
+    const item = document.createElement('li');
+    item.className = 'commended';
+    const title = document.createElement('p');
+    title.append(Object.assign(document.createElement('strong'), { textContent: name }), 'Commendation');
+    const what = document.createElement('p');
+    what.className = 'lines';
+    what.textContent = description;
+    item.append(title, what);
+    return item;
+  };
+
   return {
     show(results: readonly Result[], worth: number): void {
       const points = results.reduce((sum, r) => sum + r.points, 0);
       const before = bestShift();
       const progress = loadProgress();
       const was = rank();
-      saveProgress({ ...progress, best: {
+      const mark = grade(points, worth, results.length);
+      const earned = earnedNow(results, mark, progress.achievements);
+      saveProgress({ ...progress, achievements: [...progress.achievements, ...earned.map((c) => c.id)], best: {
         ...progress.best, [BEST]: Math.max(points, before), [CAREER]: (progress.best[CAREER] ?? 0) + points,
       } });
       const now = rank();
       element('shift-title').textContent = now.level > was.level ? `Promoted to ${now.name}` : 'Shift over';
       element('shift-rank').textContent = now.level > was.level
         ? `Suspects will be faster and tougher from here. ${toNext(now)}.` : `${now.name}, ${toNext(now)}.`;
-      element('shift-grade').textContent = grade(points, worth, results.length);
+      element('shift-grade').textContent = mark;
       element('shift-points').textContent = `${points.toLocaleString('en-US')} points`;
       const caught = results.filter((r) => r.outcome === 'caught').length;
       element('shift-best').textContent = `${caught} of ${results.length} stopped. ${points > before
         ? before ? `New best, up from ${before.toLocaleString('en-US')}.` : 'Your first finished shift.'
         : `Your best is ${before.toLocaleString('en-US')}.`}`;
-      element('shift-calls').replaceChildren(...results.map(row));
+      element('shift-calls').replaceChildren(...earned.map(commended), ...results.map(row));
       sheet.hidden = false;
     },
     hide(): void { sheet.hidden = true; },

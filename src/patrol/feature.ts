@@ -175,6 +175,8 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
   let down = false;
   let health = 1;
   let mended = false;
+  let tornBefore = false;
+  let pitsBefore = 0;
 
   const drawAs = (next: Body): void => {
     if (next === body) return;
@@ -187,7 +189,8 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
   const clearChase = (): void => {
     previousBackup = source = undefined;
     carry = crash = jolt = wheel = slow = 0;
-    finished = down = false;
+    finished = down = tornBefore = false;
+    pitsBefore = 0;
     where = null;
     traffic.pursued = null;
     traffic.fleeing = null;
@@ -212,6 +215,21 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
     traffic.others = shown = [source ?? asTraffic(before)];
     readyFor(hourOf(run)).catch((error: unknown) => console.warn('Some shaders compile on first sight instead.', error));
     panel.say(call.report(whereabouts(where ?? { site: null, street: at.street })));
+  };
+
+  /** Marks the moments worth cheering, as they happen: torn tyres and a clean spin. */
+  const cheer = ({ audio }: FrameContext, gap: number): void => {
+    if (!pursuit || pursuit.outcome) return;
+    const torn = (pursuit.suspect.flat ?? 0) > 0;
+    if (torn && !tornBefore) {
+      panel.say('Spikes got them. Their tires are gone.');
+      if (gap < 200) audio?.event({ type: 'spikeHit' });
+    } else if (pursuit.pits > pitsBefore && !pursuit.disabled) {
+      panel.say(pursuit.pits === 1 ? 'Good PIT. They’ve spun. Box them in.' : 'Spun them again. Box them in.');
+      audio?.event({ type: 'score', cue: 'nearMiss' });
+    }
+    tornBefore = torn;
+    pitsBefore = pursuit.pits;
   };
 
   /** How long the last hit is still being shown slowed down. */
@@ -511,6 +529,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
         audio?.event({ type: 'vehicleCrash', speed: loud, heavy: loud >= 12, glass: loud >= 14 });
       }
       crash = 0;
+      cheer(frame, gap);
       finish(frame);
       if (patrolRoad && repairs.update(car, health, dt)) {
         mended = true;

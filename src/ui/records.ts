@@ -4,6 +4,7 @@
  */
 import { achievementList, bestFigures } from '../challenges/achievements';
 import { nextPaintUnlock } from '../challenges/paints';
+import { commendationList } from '../patrol/commendations';
 import type { Progress } from '../game/progress';
 
 export const formatPoints = (points: number): string => Math.floor(points).toLocaleString('en-US');
@@ -28,6 +29,26 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, 
   return node;
 };
 
+interface Feat { readonly name: string; readonly description: string; readonly done: boolean; readonly state: string }
+
+const featList = (feats: readonly Feat[]): HTMLElement => {
+  const list = make('ul', 'records-achievements');
+  for (const feat of feats) {
+    const item = make('li', feat.done ? 'done' : '');
+    item.append(make('strong', '', feat.name), make('span', 'records-state', feat.state), make('span', 'records-description', feat.description));
+    list.append(item);
+  }
+  return list;
+};
+
+/** Fills the patrol's own disclosure with its commendations. */
+export function drawCommendations(details: HTMLElement, progress: Progress): void {
+  const all = commendationList(progress.achievements);
+  details.querySelector('summary')!.textContent = `Commendations: ${all.filter((c) => c.done).length} of ${all.length}`;
+  details.querySelector('ul')?.remove();
+  details.append(featList(all.map((c) => ({ ...c, state: c.done ? 'Earned' : '' }))));
+}
+
 /** Fills `details` (a `<details>` with a `<summary>`) with the player's records. */
 export function drawRecords(details: HTMLElement, progress: Progress, units: 'mph' | 'kmh'): void {
   const achievements = achievementList(progress);
@@ -42,14 +63,7 @@ export function drawRecords(details: HTMLElement, progress: Progress, units: 'mp
     figures.append(row);
   }
 
-  const list = make('ul', 'records-achievements');
-  for (const a of achievements) {
-    const item = make('li', a.done ? 'done' : '');
-    const name = make('strong', '', a.name);
-    const state = make('span', 'records-state', a.done ? 'Done' : progressText(a.value, a.goal));
-    item.append(name, state, make('span', 'records-description', a.description));
-    list.append(item);
-  }
+  const list = featList(achievements.map((a) => ({ ...a, state: a.done ? 'Done' : progressText(a.value, a.goal) })));
 
   const body = make('div', 'records-body');
   body.append(

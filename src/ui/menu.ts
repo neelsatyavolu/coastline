@@ -11,7 +11,7 @@ import { applyIntent, createPadMenu } from '../garage/padMenu';
 import { createGarageScreen } from '../garage/screen';
 import type { FreeArea } from '../garage/turntable';
 import { element } from './hud';
-import { drawRecords } from './records';
+import { drawCommendations, drawRecords } from './records';
 
 export interface Menu {
   progress(fraction: number, text: string): void;
@@ -90,6 +90,7 @@ export function createMenu(initial: Preferences, choice: GarageChoice, on: MenuE
     const best = patrol ? bestShift() : 0;
     element('shift-record').hidden = !best;
     if (best) element('shift-record').textContent = `${rank().name}, ${toNext(rank())}. Best shift ${best.toLocaleString('en-US')}.`;
+    if (patrol) drawCommendations(element('commendations'), progress);
     for (const id of ['start-records', 'pause-records']) drawRecords(element(id), progress, preferences.units);
   };
 

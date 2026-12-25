@@ -25,7 +25,7 @@ export interface Tally {
 export const NO_TALLY: Tally = { seconds: 0, pits: 0, nearMisses: 0, crashes: 0, property: 0, scares: 0, cruisers: 0, surrendered: false, gear: false, streak: 0 };
 
 export interface Line { readonly label: string; readonly points: number }
-export interface Result { readonly name: string; readonly outcome: Outcome; readonly lines: readonly Line[]; readonly points: number }
+export interface Result { readonly name: string; readonly outcome: Outcome; readonly lines: readonly Line[]; readonly points: number; readonly tally: Tally }
 
 export const POINTS = {
   pit: 150, nearMiss: 15, surrender: 150, gear: 100, clean: 150, crash: -75, property: -10, scare: -40, cruiser: -150,
@@ -54,7 +54,7 @@ export function settle(name: string, worth: number, outcome: Outcome, t: Tally):
     [Math.min(MOST.scares, t.scares) * POINTS.scare, plural(t.scares, 'Pedestrian scared', 'pedestrians scared')],
     [t.cruisers * POINTS.cruiser, 'Fresh cruiser'],
   ] as const).filter((line): line is [number, string] => !!line[0]).map(([points, label]) => ({ label, points }));
-  return { name, outcome, lines, points: Math.max(0, lines.reduce((sum, { points }) => sum + points, 0)) };
+  return { name, outcome, lines, points: Math.max(0, lines.reduce((sum, { points }) => sum + points, 0)), tally: t };
 }
 
 /** Points above its arrests that a near-perfect shift earns on each call. */

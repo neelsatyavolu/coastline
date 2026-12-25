@@ -1,10 +1,11 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { hourOf } from '../src/patrol/evening';
+import { NO_TALLY } from '../src/patrol/shift';
 import { lens } from '../src/world/conditions/lens';
 import { createTurn } from '../src/world/conditions/turn';
 
 beforeEach(() => { lens.uExposure.value = 1; });
-const closed = { name: '', outcome: 'caught', lines: [], points: 0 } as const;
+const closed = { name: '', outcome: 'caught', lines: [], points: 0, tally: NO_TALLY } as const;
 
 it('goes from golden hour to night over the five calls, between one and the next', () => {
   expect([1, 2, 3, 4, 5].map((number) => hourOf({ number, closed: null }))).toEqual(['golden', 'golden', 'dusk', 'dusk', 'night']);
