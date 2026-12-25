@@ -85,9 +85,9 @@ function chooseGear(
   // Under braking there is no change up to run into.
   const braking = demand.brake > 0.1;
   const downAt = braking ? 5200 : lerp(2800, 4700, demand.throttle);
-  // Wheelspin holds the gear, except on the limiter, where holding it would leave the car stuck there;
-  // even then the next gear has to suit the road speed, or the box would change back once the tyres bite.
-  const held = spinning && (d.limiter <= 0 || wheelRpm(spec, speed, d.gear + 1) < downAt);
+  // Wheelspin holds the gear, except on the limiter, where holding it would leave the car stuck there.
+  // A car with more torque than grip would spin up to the limiter in every low gear and never change up.
+  const held = spinning && d.limiter <= 0;
   if (d.gear < spec.gears.length && rpm > upAt && !held && demand.brake < 0.1 && speed > 3) {
     return { gear: d.gear + 1, shift: 'up' };
   }
@@ -101,7 +101,8 @@ function chooseGear(
     // Pulling through the gears never triggers this: the gear just left would be too high.
     if (low < d.gear) return { gear: low, shift: 'down' };
   }
-  if (d.gear > 1 && rpm < downAt && !redlineIn(d.gear - 1)
+  // Nor while the wheels spin: the box would drop straight back to the gear it just left the limiter in.
+  if (d.gear > 1 && rpm < downAt && !spinning && !redlineIn(d.gear - 1)
     && wheelRpm(spec, wheelSpeed, d.gear - 1) < (braking ? redlineCap : downCap)) {
     return { gear: d.gear - 1, shift: 'down' };
   }

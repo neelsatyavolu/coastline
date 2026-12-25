@@ -5,6 +5,7 @@ import { sideOf, type Bump } from '../car/damage/state';
 import { spawn, speedOf, stepCar, type CarState, type Controls, type Settings, type Telemetry } from '../car/physics';
 import { lerp, wrapAngle } from '../core/math';
 import { LANE_CENTRE, lateralX, roadHeading, toRoadCoords } from '../world/road';
+import { TOWN_GROUND } from '../patrol/town/ground';
 import { createBendWatch } from './bendWatch';
 import { createDriftWatch } from './drift';
 import { createContactLog, createEventBus, type EventBus } from './events';
@@ -60,7 +61,11 @@ export function interpolate(a: CarState, b: CarState, t: number): CarState {
 const AT_REST: Telemetry = { slip: 0, offroad: 0, impact: 0, scrape: 0, shift: null, load: 0, rumble: 0 };
 
 /** The side of the car facing the barrier it has just hit. */
-function barrierBump(car: CarState, speed: number): Bump {
+function barrierBump(car: CarState, speed: number, grid: boolean): Bump {
+  if (grid) {
+    const normal = TOWN_GROUND.corridor.coords(car.x, car.z).s;
+    return { side: sideOf(car.heading, -Math.cos(normal), -Math.sin(normal)), speed };
+  }
   const { s, u } = toRoadCoords(car.x, car.z);
   // The road's own right, towards the ocean, or its left.
   const out = Math.sign(u) || 1;
@@ -153,7 +158,7 @@ export function createSimulation(
         clock += STEP;
         let crashed = telemetry.impact > 0;
         if (crashed) {
-          const bump = barrierBump(current, telemetry.impact);
+          const bump = barrierBump(current, telemetry.impact, settings.ground === TOWN_GROUND);
           bumps.push(bump);
           if (telemetry.impact >= impact) {
             barrierSide = bump.side === 'left' ? -1 : bump.side === 'right' ? 1 : 0;
@@ -174,7 +179,7 @@ export function createSimulation(
           crashed ||= hit.impact > 0;
         }
         drift.step(current, crashed, STEP);
-        bends.step(current);
+        if (settings.ground !== TOWN_GROUND) bends.step(current);
         if (telemetry.shift) shifts.push(telemetry.shift);
         impact = Math.max(impact, telemetry.impact);
         distance += Math.hypot(current.x - previous.x, current.z - previous.z);

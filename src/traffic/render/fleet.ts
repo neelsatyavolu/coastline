@@ -1,20 +1,23 @@
 /** Draws every vehicle with a handful of instanced meshes and two levels of detail. */
 import * as THREE from 'three';
+import { patrolRoad } from '../../world/roadProfile';
 import type { Quality } from '../../render/quality';
-import { roadCurvature, roadY, lateralX } from '../../world/road';
+import { roadY, lateralX } from '../../world/road';
 import { sunVisibility, type SunDirection } from '../../world/sunShadow';
 import { VEHICLES, specOf } from '../specs';
 import { pulledOver, type Vehicle } from '../sim/state';
 import type { TrafficAssets } from './assets';
 import { createBikeShadow } from './bikeShadow';
 import { createVehicleMaterials } from './material';
-import { place } from './pose';
+import { place, wheelSteer } from './pose';
 
-const CAPACITY = 40;
+const CAPACITY = patrolRoad ? 160 : 40;
 /** Converted from other models, with open shells drawn from both sides. */
 const DOWNLOADED = new Set(['coupe', 'concept', 'jesko', '765lt', 'nevera']);
 const NEAR: Record<Quality, number> = { low: 26, auto: 60, high: 90 };
 const FAR = 950;
+/** The brake value that marks a parked car, its lamps dark. */
+const PARKED = -1;
 const SHADOW_FADE = 190;
 /** Vehicles this close are drawn even off screen, for the shadows they cast into view. */
 const KEEP = 28;
@@ -71,6 +74,10 @@ export function createFleet(assets: TrafficAssets, sun: SunDirection): Fleet {
   const glass = assets.vehicles.map((v) => batch(v.glass, materials.glass, CAPACITY));
   const far = assets.vehicles.map((v, i) => batch(v.far, skin(i), CAPACITY));
   const wheels = assets.wheels.map((w) => batch(w.geometry, materials.body, CAPACITY * 4));
+  const wheelbases = assets.vehicles.map((v) => {
+    const axles = v.wheels.map((wheel) => wheel[2]);
+    return axles.length ? Math.max(...axles) - Math.min(...axles) : 0;
+  });
   const shadows = batch(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), materials.shadow, CAPACITY, false);
   for (const b of [...near, ...wheels]) b.mesh.receiveShadow = true;
   for (const b of glass) b.mesh.renderOrder = 2;
@@ -113,6 +120,7 @@ export function createFleet(assets: TrafficAssets, sun: SunDirection): Fleet {
   };
 
   const sunFor = (car: Vehicle, turn: boolean, dt: number): number => {
+    if (patrolRoad) return 1;
     let entry = sunlit.get(car.id);
     if (!entry || turn) {
       const target = sunVisibility(lateralX(car.s, car.u), roadY(car.s) + 0.8, -car.s, sun);
@@ -128,7 +136,7 @@ export function createFleet(assets: TrafficAssets, sun: SunDirection): Fleet {
     const style = wheels[model.style];
     if (!style) return;
     const size = model.radius / assets.wheels[model.style]!.radius;
-    const steer = Math.atan(2.8 * roadCurvature(car.s + car.dir * 4) * car.dir) + (car.stun > 0 ? 0 : car.yaw * 0.6);
+    const steer = wheelSteer(car, wheelbases[car.kind]!);
     // The roll angle, wrapped so large distances keep their precision.
     const roll = (car.wheel / model.radius) % (Math.PI * 2);
     for (let i = 0; i < model.wheels.length; i++) {
@@ -181,7 +189,8 @@ export function createFleet(assets: TrafficAssets, sun: SunDirection): Fleet {
         const leans = model.style < 0;
         place(car, originS, leans, ground, body);
         const light = sunFor(car, (frame + car.id) % 10 === 0, dt);
-        const brake = car.accel < -1.1 || car.stun > 0 || car.v < 0.5 ? 1 : 0;
+        // A parked car (no cruising speed) has its lamps off; the shader reads a negative brake that way.
+        const brake = car.cruise === 0 ? PARKED : car.accel < -1.1 || car.stun > 0 || car.v < 0.5 ? 1 : 0;
         if (detailed) {
           push(near[car.kind]!, body, car, light, brake);
           push(glass[car.kind]!, body, car, light, brake);

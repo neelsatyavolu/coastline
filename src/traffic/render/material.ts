@@ -91,9 +91,9 @@ export function createVehicleMaterials(assets: TrafficAssets): VehicleMaterials 
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
         material.clearcoat *= look.z;`)
       .replace('#include <emissivemap_fragment>', /* glsl */ `
-        if (partId == ${id('headlamp')}) totalEmissiveRadiance = vec3(1.0, 0.9, 0.74) * 0.16;
-        if (partId == ${id('drl')}) totalEmissiveRadiance = vec3(0.86, 0.93, 1.0) * 1.8;
-        if (partId == ${id('taillamp')}) totalEmissiveRadiance = vec3(1.0, 0.012, 0.004) * (0.3 + vState.y * 4.6);
+        if (partId == ${id('headlamp')}) totalEmissiveRadiance = vec3(1.0, 0.9, 0.74) * 0.16 * step(0.0, vState.y);
+        if (partId == ${id('drl')}) totalEmissiveRadiance = vec3(0.86, 0.93, 1.0) * 1.8 * step(0.0, vState.y);
+        if (partId == ${id('taillamp')}) totalEmissiveRadiance = vec3(1.0, 0.012, 0.004) * (0.3 + vState.y * 4.6) * step(0.0, vState.y);
         if (partId == ${id('amber')}) totalEmissiveRadiance = vec3(1.0, 0.36, 0.0) * vState.w * 4.5 * step(0.5, fract(uBlink * 1.4));`)
       .replace('#include <lights_fragment_end>', /* glsl */ `#include <lights_fragment_end>
         float sunReach = vState.x * mix(1.0, vOcclusion, 0.45);

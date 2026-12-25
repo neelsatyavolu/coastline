@@ -14,6 +14,8 @@ import { createWorld, type World } from '../world/world';
 import { createEventBus, type EventBus } from './events';
 import type { Feature } from './feature';
 import { featuresFor } from './features';
+import { isPolice } from '../car/catalog';
+import { patrolRoad } from '../world/roadProfile';
 
 const SHADOW_REACH = 46;
 
@@ -87,8 +89,13 @@ export async function createStage(
   const features: Feature[] = [];
   const events = createEventBus();
   // One at a time, so a failure names the feature that caused it.
-  for (const factory of featuresFor(room, first.spec.id === 'patrol')) features.push(await factory({ renderer, loader, sky, events, features }));
-  const world = createWorld(materials, props, sky.sunDirection, farAhead, features);
+  for (const factory of featuresFor(room, isPolice(first.spec.id))) features.push(await factory({ renderer, loader, sky, events, features, entry }));
+  // Town patrol streams city blocks around both axes via its own scene feature.
+  const grid = isPolice(first.spec.id) && patrolRoad;
+  ocean.mesh.visible = !grid;
+  const world: World = grid
+    ? { group: new THREE.Group(), originS: 0, update() {}, async ready(_s, progress) { progress(1); } }
+    : createWorld(materials, props, sky.sunDirection, farAhead, features);
   const effects = createEffects();
   scene.add(sunLight, sunLight.target, sky.mesh, ocean.mesh, world.group, car.root, effects.group);
   for (const feature of features) if (feature.group) scene.add(feature.group);

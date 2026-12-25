@@ -2,6 +2,7 @@
 import type { TrafficAudioVoice } from '../audio/types';
 import { curvedRoadVelocity, MAX_TRAFFIC_VOICES, trafficKindFromSpec } from '../audio/world/trafficDsp';
 import { clamp, clamp01 } from '../core/math';
+import { patrolRoad } from '../world/roadProfile';
 import { roadY } from '../world/road';
 import { specOf, type EngineKind } from './specs';
 import { halfWidth, worldX, type Vehicle } from './sim/state';
@@ -104,6 +105,7 @@ export function createTrafficSound(random: () => number = Math.random): TrafficS
         const offset = car.s - player.s;
         if (Math.abs(offset) > 160) continue;
         seen.add(car.id);
+        if (car.horn) honk(car.id, car.horn);
         const before = ahead.get(car.id);
         ahead.set(car.id, offset);
         const prevV = prevSpeeds.get(car.id);
@@ -175,7 +177,10 @@ export function createTrafficSound(random: () => number = Math.random): TrafficS
           id: car.id,
           kind,
           pos: [worldX(car), roadY(car.s) + 1.2, -car.s],
-          vel: curvedRoadVelocity(car.s, car.v, car.dir),
+          vel: patrolRoad ? [
+            car.dir * (Math.sin(car.yaw) * car.v + Math.cos(car.yaw) * car.vu), 0,
+            car.dir * (-Math.cos(car.yaw) * car.v + Math.sin(car.yaw) * car.vu),
+          ] : curvedRoadVelocity(car.s, car.v, car.dir),
           speed: Math.abs(car.v),
           accel: car.accel,
           horn: horn !== undefined && horn.left > 0,

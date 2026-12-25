@@ -190,6 +190,20 @@ describe('the pad through the game input', () => {
     expect(actions).toEqual(['camera']);
   });
 
+  it('steps through targets once per d-pad press, leaving menus alone', () => {
+    let held = pad({ down: [14] });
+    const { input, actions } = wired(() => held);
+    input.read();
+    expect(actions).toEqual([]);
+    input.driving = true;
+    held = pad({ down: [15] });
+    input.read();
+    input.read();
+    held = pad({ down: [14] });
+    input.read();
+    expect(actions).toEqual(['targetNext', 'targetPrev']);
+  });
+
   it('only opens and closes the menu from a menu', () => {
     let held = pad({ rt: 1, down: [2, 3, 5] });
     const { input, actions } = wired(() => held);
@@ -218,6 +232,63 @@ describe('the pad through the game input', () => {
     input.read();
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
+  });
+});
+
+describe('roadside target controls', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function controls() {
+    const keys = new EventTarget();
+    vi.stubGlobal('addEventListener', keys.addEventListener.bind(keys));
+    const surface = Object.assign(new EventTarget(), { setPointerCapture: vi.fn() }) as unknown as HTMLElement;
+    const commit = vi.fn(), pick = vi.fn(() => commit), look = vi.fn(), zoom = vi.fn();
+    const actions: Action[] = [];
+    const input = createInput(surface, { action: (a) => actions.push(a), look, zoom, pick });
+    const press = (code: string, repeat = false) =>
+      keys.dispatchEvent(Object.assign(new Event('keydown'), { code, repeat }));
+    const pointer = (type: string, x = 40, button = 0) =>
+      surface.dispatchEvent(Object.assign(new Event(type), { isPrimary: true, pointerId: 1, button, clientX: x, clientY: 50 }));
+    return { input, actions, press, pointer, pick, commit, look };
+  }
+
+  it('cycles with Z and X only while driving, ignoring repeats', () => {
+    const { input, actions, press } = controls();
+    press('KeyZ');
+    input.driving = true;
+    press('KeyX');
+    press('KeyX', true);
+    press('KeyZ');
+    expect(actions).toEqual(['targetNext', 'targetPrev']);
+  });
+
+  it('picks at the original press location after a primary tap', () => {
+    const { input, pointer, pick, commit } = controls();
+    input.driving = true;
+    pointer('pointerdown');
+    expect(pick).toHaveBeenCalledWith(40, 50);
+    expect(commit).not.toHaveBeenCalled();
+    pointer('pointerup', 42);
+    expect(pick).toHaveBeenCalledOnce();
+    expect(commit).toHaveBeenCalledOnce();
+  });
+
+  it('keeps camera drags, cancellations, secondary clicks and paused taps from picking', () => {
+    const { input, pointer, commit, look } = controls();
+    input.driving = true;
+    pointer('pointerdown');
+    pointer('pointermove', 60);
+    pointer('pointerup');
+    expect(look).toHaveBeenCalledOnce();
+    pointer('pointerdown');
+    pointer('pointercancel');
+    pointer('pointerup');
+    pointer('pointerdown', 40, 2);
+    pointer('pointerup', 40, 2);
+    input.driving = false;
+    pointer('pointerdown');
+    pointer('pointerup');
+    expect(commit).not.toHaveBeenCalled();
   });
 });
 

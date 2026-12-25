@@ -3,6 +3,7 @@
  * shape: placed clear of bridges, sharp bends and landmarks, and `./lanes`
  * keeps every tunnel and its approaches to one lane each way.
  */
+import { patrolRoad } from './roadProfile';
 import { smoothstep } from '../core/math';
 import { hash } from '../core/noise';
 import { BEND_SPACING, bendInCell } from './bends';
@@ -49,6 +50,7 @@ const tunnels = new Map<number, Tunnel | null>();
 
 /** The tunnel in a stretch of road, if one fits there. */
 export function tunnelInCell(cell: number): Tunnel | null {
+  if (patrolRoad) return null;
   let tunnel = tunnels.get(cell);
   if (tunnel !== undefined) return tunnel;
   tunnel = null;

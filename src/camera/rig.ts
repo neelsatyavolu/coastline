@@ -7,6 +7,7 @@ import { clamp, damp, smoothstep, wrapAngle } from '../core/math';
 import { barrierSea, narrow, sceneX } from '../world/lanes';
 import { lateralX, roadHeading, toRoadCoords } from '../world/road';
 import { terrainHeight } from '../world/terrain';
+import { patrolRoad } from '../world/roadProfile';
 import { inTunnel } from '../world/tunnels';
 import { landLimit } from '../car/barriers';
 import { wheelCameraOffset } from './wheelMount';
@@ -142,7 +143,7 @@ export function createCameraRig(aspect: number): CameraRig {
       mount.eye[2] + clamp(car.accelForward * 0.0016, -0.03, 0.03) * g,
     );
     aim.set(...mount.aim);
-    if (view === 'wheel') {
+    if (view === 'wheel' && !patrolRoad) {
       const { s, u } = toRoadCoords(car.x, car.z);
       const relative = car.heading - roadHeading(s);
       const facing = Math.cos(relative) >= 0 ? 1 : -1;
@@ -161,7 +162,7 @@ export function createCameraRig(aspect: number): CameraRig {
     aim.add(eye);
     model.body.updateWorldMatrix(true, false);
     camera.position.copy(eye).applyMatrix4(model.body.matrixWorld);
-    if (view === 'wheel') {
+    if (view === 'wheel' && !patrolRoad) {
       // A car sideways to the road can still swing the lens past a barrier.
       const { s, u } = toRoadCoords(camera.position.x, camera.position.z - originS);
       const inside = clamp(u, landLimit(s) + 0.15, barrierSea(s) - 0.15);
@@ -191,7 +192,10 @@ export function createCameraRig(aspect: number): CameraRig {
       shotTime = 0;
       roadsideS = here + clamp(speedOf(car) * 2.4, 22, 110);
       const u = shot % 2 ? 6.1 : -7;
-      roadside.set(sceneX(roadsideS, u), terrainHeight(roadsideS, u) + 1.15, -roadsideS);
+      if (patrolRoad) {
+        roadside.set(car.x + 14 * Math.sin(car.heading) + 5 * Math.cos(car.heading), model.root.position.y + 1.15,
+          car.z - 14 * Math.cos(car.heading) + 5 * Math.sin(car.heading));
+      } else roadside.set(sceneX(roadsideS, u), terrainHeight(roadsideS, u) + 1.15, -roadsideS);
     }
     const p = model.root.position;
     const sin = Math.sin(car.heading);
@@ -201,6 +205,7 @@ export function createCameraRig(aspect: number): CameraRig {
     };
     // A place in road terms: metres ahead of the car and across the narrow road (negative is inland).
     const placeRoad = (ahead: number, u: number, up: number): void => {
+      if (patrolRoad) return place(ahead, u, up);
       eye.set(sceneX(here + ahead, u), p.y + up, originS - here - ahead);
     };
     const t = shotTime / (passSide === 0 ? SHOT_SECONDS : PASS_SECONDS);

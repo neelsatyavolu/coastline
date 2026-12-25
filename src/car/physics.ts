@@ -40,8 +40,8 @@ export const NO_CONTROLS: Controls = {
 /** What the car drives on: the walls either side, and the surface's grip, slope and rumble strips. */
 export interface Ground {
   readonly corridor: Corridor;
-  /** 0 on the road, rising to 1 well off it. */
-  offroad(s: number, u: number): number;
+  /** 0 on the road, rising to 1 well off it. `x` and `z` are the car's world position. */
+  offroad(s: number, u: number, x?: number, z?: number): number;
   /** Rise per metre along the road. */
   grade(s: number): number;
   /** Offset either side of the rumble strips. */
@@ -219,7 +219,7 @@ export function stepCar(
   const ground = settings.ground ?? COAST_GROUND;
   const { corridor } = ground;
   const { s, u } = corridor.coords(car.x, car.z);
-  const offroad = ground.offroad(s, u);
+  const offroad = ground.offroad(s, u, car.x, car.z);
   const grip = spec.grip * surfaceGrip.value * (1 - 0.42 * offroad) * (car.flat ? FLAT_GRIP : 1);
   const analogue = controls.analogue === true;
   const throttle = damp(car.throttle, controls.throttle, analogue ? TRIGGER_RATE : controls.throttle > car.throttle ? 11 : 18, dt);

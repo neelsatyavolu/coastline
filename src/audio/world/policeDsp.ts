@@ -1,11 +1,11 @@
 /**
- * Police sirens (up to 5 spatialised wail/yelp/phaser units) and overhead helicopter
+ * Police sirens (up to 5 spatialised units) and overhead helicopter
  * (18-24 Hz rotor modulation + 1.6-2.2 kHz turboshaft turbine + elevation spatialisation).
  * Zero steady-state allocations in render().
  */
 
 import type { PoliceSound } from '../../police/sound';
-import { isSubnormalNumber, SmoothedBiquad } from '../dsp/primitives';
+import { clamp01, isSubnormalNumber, SmoothedBiquad } from '../dsp/primitives';
 import { SpatialProcessor } from '../dsp/spatial';
 import type { PlaySampleOptions, SamplePlayer } from '../samples/player';
 import type {
@@ -55,6 +55,7 @@ class SirenSlot {
   readonly st = new Float64Array(5);
   id = -1;
   mode: SirenMode = 'off';
+  synthMode: SirenMode = 'off';
   sampleHandle = -1;
   sampleMode: SirenMode = 'off';
 
@@ -76,6 +77,7 @@ class SirenSlot {
     this.st[4] = off;
     this.id = -1;
     this.mode = 'off';
+    this.synthMode = 'off';
     this.spatial.reset();
     this.hornBp.reset();
   }
@@ -184,12 +186,12 @@ export class PoliceDsp implements SoundModule {
   }
 
   setCar(id: CarId): void {
-    const own = id === 'patrol';
+    const own = id === 'patrol' || id === 'hellcat';
     this.wailId = own ? 'patrol_wail' : 'siren_wail';
     this.yelpId = own ? 'patrol_yelp' : 'siren_yelp';
     this.phaserId = own ? 'patrol_phaser' : 'siren_phaser';
-    // The player's siren stays within a few metres for the entire chase.
-    this.sirenLevel = own ? 0.36 : 1;
+    // The player's siren stays within a few metres for the entire chase, but must still cut through.
+    this.sirenLevel = own ? 0.6 : 1;
     this.lastDecodedBytes = -1;
   }
 
@@ -212,6 +214,7 @@ export class PoliceDsp implements SoundModule {
   setFrame(_frame: AudioFrame): void {}
 
   setPolice(state: PoliceAudioState): void {
+    const volume = clamp01(state.volume ?? 1);
     const slots = this.slots;
     const used = this.assigned;
     used.fill(0);
@@ -225,7 +228,7 @@ export class PoliceDsp implements SoundModule {
         if (used[si] === 0 && slots[si]!.id === u.id) {
           const sl = slots[si]!;
           sl.mode = u.siren;
-          sl.st[0] = u.siren === 'off' ? 0 : 1;
+          sl.st[0] = u.siren === 'off' ? 0 : volume;
           sl.posArr[0] = u.pos[0] - u.pos[0] === 0 ? u.pos[0] : 0;
           sl.posArr[1] = u.pos[1] - u.pos[1] === 0 ? u.pos[1] : 1.4;
           sl.posArr[2] = u.pos[2] - u.pos[2] === 0 ? u.pos[2] : 0;
@@ -257,7 +260,7 @@ export class PoliceDsp implements SoundModule {
         const sl = slots[freeSlot]!;
         sl.id = u.id;
         sl.mode = u.siren;
-        sl.st[0] = u.siren === 'off' ? 0 : 1;
+        sl.st[0] = u.siren === 'off' ? 0 : volume;
         sl.posArr[0] = u.pos[0] - u.pos[0] === 0 ? u.pos[0] : 0;
         sl.posArr[1] = u.pos[1] - u.pos[1] === 0 ? u.pos[1] : 1.4;
         sl.posArr[2] = u.pos[2] - u.pos[2] === 0 ? u.pos[2] : 0;
@@ -324,23 +327,18 @@ export class PoliceDsp implements SoundModule {
 
   private updateSirenSample(slot: SirenSlot): boolean {
     if (!this.samples) return false;
-    const smpId = slot.st[0]! > 0.5 ? this.sampleIdForMode(slot.mode) : null;
-    if (!smpId) {
-      if (slot.sampleHandle >= 64) {
-        if (this.samples.isPlaying(slot.sampleHandle)) {
-          this.samples.stopVoice(slot.sampleHandle, false);
-        }
-        if (!this.samples.isActiveOrReleasing(slot.sampleHandle)) {
-          slot.sampleHandle = -1;
-          slot.sampleMode = 'off';
-          return false;
-        }
-        return true;
-      }
-      return false;
+    const volume = slot.st[0]!;
+    const smpId = volume > 0 ? this.sampleIdForMode(slot.mode) : null;
+    // Keep rendering the previous voice until its release finishes, even on a tone change.
+    if (slot.sampleHandle >= 64 && (!smpId || slot.sampleMode !== slot.mode)) {
+      if (this.samples.isPlaying(slot.sampleHandle)) this.samples.stopVoice(slot.sampleHandle, false);
+      if (this.samples.isActiveOrReleasing(slot.sampleHandle)) return true;
+      slot.sampleHandle = -1;
+      slot.sampleMode = 'off';
     }
+    if (!smpId) return false;
     const gainIdx = slot.mode === 'yelp' ? 1 : slot.mode === 'phaser' ? 2 : 0;
-    const g = this.smpGains[gainIdx]! * this.sirenLevel;
+    const g = this.smpGains[gainIdx]! * this.sirenLevel * volume;
     const rate = slot.st[4]! * slot.spatial.currentDoppler;
     if (slot.sampleHandle >= 64 && slot.sampleMode === slot.mode && this.samples.isPlaying(slot.sampleHandle)) {
       this.voiceScratch[0] = g;
@@ -374,10 +372,12 @@ export class PoliceDsp implements SoundModule {
       const st = slot.st;
       const tgt = st[0]!;
       const hasSmpActive = slot.sampleHandle >= 64 && this.samples !== undefined && this.samples.isActiveOrReleasing(slot.sampleHandle);
-      const wantSmp = tgt > 0.5 && this.sampleIdForMode(slot.mode) !== null;
+      const wantSmp = tgt > 0 && this.sampleIdForMode(slot.mode) !== null;
 
-      if (!wantSmp && !hasSmpActive && tgt < 0.5 && st[1]! < 1e-4) {
-        if (tgt < 0.5) slot.id = -1;
+      if (!hasSmpActive && tgt === 0 && st[1]! < 1e-4) {
+        slot.id = -1;
+        slot.synthMode = 'off';
+        st[1] = 0;
         continue;
       }
 
@@ -386,13 +386,15 @@ export class PoliceDsp implements SoundModule {
       slot.spatial.updateFrom(listener, slot.posVec, slot.velVec, SIREN_DREF, snap);
       const dopp = slot.spatial.currentDoppler;
 
-      const usingSample = this.updateSirenSample(slot);
+      // Fade a synthetic tone down before a recording takes over, including on first load.
+      const switching = st[1]! >= 1e-4 && (wantSmp || slot.synthMode !== slot.mode);
+      const usingSample = !switching && this.updateSirenSample(slot);
       if (usingSample && this.samples) {
         st[1] = 0;
         if (this.samples.renderVoiceMono(slot.sampleHandle, mono, count)) {
           slot.spatial.processBlock(mono, outL, outR, true, count);
         }
-        if (tgt < 0.5 && !this.samples.isActiveOrReleasing(slot.sampleHandle)) {
+        if (tgt === 0 && !this.samples.isActiveOrReleasing(slot.sampleHandle)) {
           slot.sampleHandle = -1;
           slot.sampleMode = 'off';
           slot.id = -1;
@@ -400,28 +402,43 @@ export class PoliceDsp implements SoundModule {
         continue;
       }
 
-      const mode = slot.mode;
-      const lfoHz = (mode === 'yelp' ? 3.1 : mode === 'phaser' ? 9.5 : 0.22) * st[4]!;
-      const fLo = mode === 'phaser' ? 720 : 670;
-      const fHi = mode === 'phaser' ? 1420 : 1475;
+      if (!switching && slot.synthMode !== slot.mode) {
+        slot.synthMode = slot.mode;
+        if (slot.mode === 'hiLo' || slot.mode === 'horn' || slot.mode === 'rumbler') st[2] = 0;
+      }
+      const mode = slot.synthMode;
+      const horn = mode === 'horn';
+      const rumbler = mode === 'rumbler';
+      // Whelen 14201, p. 3: the 550/650 HiLo holds each note for one second.
+      // For the electronic air horn the second oscillator is a detuned minor third.
+      // The Rumbler sweeps a quarter of the yelp's pitch at its rate, felt as much as heard.
+      const lfoHz = horn ? 443 * dopp : mode === 'hiLo' ? 0.5
+        : (mode === 'yelp' || rumbler ? 3.1 : mode === 'phaser' ? 9.5 : 0.22) * st[4]!;
+      const fLo = rumbler ? 165 : mode === 'phaser' ? 720 : 670;
+      const fHi = rumbler ? 370 : mode === 'phaser' ? 1420 : 1475;
+      // The air horn is meant to be heard over the siren; the Rumbler's low notes need more drive.
+      const level = (horn ? 1.8 : rumbler ? 1.6 : 1) * 0.3 * this.sirenLevel;
       const fSpan = fHi - fLo;
 
       let env = st[1]!;
       let lfoPh = st[2]!;
       let carPh = st[3]!;
       for (let i = 0; i < count; i++) {
-        env += (tgt - env) * envC;
+        env += switching ? -env * envC * 10 : (tgt - env) * envC;
         lfoPh += lfoHz * invSr;
         if (lfoPh >= 1) lfoPh -= 1;
-        // Asymmetric Whelen sweep: smooth sine-shaped sweep from fLo to fHi
-        const sweep = 0.5 - 0.5 * Math.cos(lfoPh * TWO_PI);
-        const freq = (fLo + fSpan * sweep) * dopp;
-        carPh += freq * invSr;
+        const freq = horn ? 370 : mode === 'hiLo' ? (lfoPh < 0.5 ? 550 : 650)
+          : fLo + fSpan * (0.5 - 0.5 * Math.cos(lfoPh * TWO_PI));
+        carPh += freq * dopp * invSr;
         if (carPh >= 1) carPh -= 1;
         // Horn-driver saturated carrier (strong fundamental + 3rd harmonic brassiness)
         const s1 = Math.sin(carPh * TWO_PI);
-        const raw = s1 * 0.78 + Math.sin(carPh * TWO_PI * 3) * 0.16 + Math.sin(carPh * TWO_PI * 2) * 0.08;
-        mono[i] = Math.tanh(raw * 1.55) * env * 0.3 * this.sirenLevel;
+        const raw = horn
+          ? s1 * 0.82 + Math.sin(lfoPh * TWO_PI) * 0.62 + Math.sin(carPh * TWO_PI * 2) * 0.32
+            + Math.sin(lfoPh * TWO_PI * 3) * 0.23
+          : rumbler ? s1 * 0.9 + Math.sin(carPh * TWO_PI * 2) * 0.3 + Math.sin(carPh * TWO_PI * 3) * 0.1
+          : s1 * 0.78 + Math.sin(carPh * TWO_PI * 3) * 0.16 + Math.sin(carPh * TWO_PI * 2) * 0.08;
+        mono[i] = Math.tanh(raw * 1.55) * env * level;
       }
       st[1] = env > -1e-20 && env < 1e-20 ? 0 : env;
       st[2] = lfoPh;

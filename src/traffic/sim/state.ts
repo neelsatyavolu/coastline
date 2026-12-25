@@ -44,6 +44,8 @@ export interface Vehicle {
   readonly lane: 0 | 1 | 2;
   /** Seconds since it last chose a new lane. */
   readonly since: number;
+  /** Set for one step when the driver leans on the horn: how long to sound it. */
+  readonly horn?: number;
 }
 
 /** What the simulation knows about the player's car. */

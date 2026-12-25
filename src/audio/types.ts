@@ -23,7 +23,8 @@ export type CarId =
   | 'm4gt3'
   | '720s'
   | 'revuelto'
-  | 'patrol';
+  | 'patrol'
+  | 'hellcat';
 
 export type ConditionsId = 'golden' | 'dusk' | 'night' | 'rain' | 'fog';
 
@@ -37,7 +38,8 @@ export type CameraView =
   | 'cinema'
   | 'photo';
 
-export type SirenMode = 'off' | 'wail' | 'yelp' | 'phaser';
+/** `rumbler` is the low-frequency layer (Federal Signal Rumbler) played under a primary tone. */
+export type SirenMode = 'off' | 'wail' | 'yelp' | 'phaser' | 'hiLo' | 'horn' | 'rumbler';
 
 export type Vec3 = readonly [number, number, number];
 
@@ -95,6 +97,8 @@ export interface TrafficAudioVoice {
 }
 
 export interface PoliceAudioState {
+  /** Siren and air horn gain, 0–1. Defaults to full level. Leaves the helicopter alone. */
+  readonly volume?: number;
   readonly units: ReadonlyArray<{
     readonly id: number;
     readonly pos: Vec3;

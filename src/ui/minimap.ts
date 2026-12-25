@@ -3,8 +3,10 @@
  * the traffic and any police. A little of the road behind is kept for whatever
  * is chasing.
  */
+import { drawTownMap } from '../patrol/town/map';
 import { createRateClock } from '../core/rateClock';
 import { halfWidth, laneCount, LANE_WIDTH } from '../world/lanes';
+import { lateralX } from '../world/road';
 
 export const MAP_AHEAD = 600;
 export const MAP_BEHIND = 60;
@@ -35,6 +37,7 @@ export interface MapPlayer {
   readonly u: number;
   /** False while the car points back up the road; the strip then turns round with it. */
   readonly forward: boolean;
+  readonly gridHeading?: number;
 }
 
 /** One sample across the road, in strip pixels. */
@@ -192,6 +195,12 @@ export function createMinimap(parent: HTMLElement): Minimap {
       }
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
       context.clearRect(0, 0, width, height);
+      if (player.gridHeading !== undefined) {
+        // The patrol map works in world space; road coordinates are only the same in town.
+        const world = (markers ?? []).map((m) => ({ ...m, u: lateralX(m.s, m.u) }));
+        drawTownMap(context, width, height, lateralX(player.s, player.u), -player.s, player.gridHeading, world);
+        return;
+      }
       const pixelsPerMetre = height / (MAP_AHEAD + MAP_BEHIND);
       const scroll = (player.s * (player.forward ? 1 : -1) * pixelsPerMetre) % (DASH * 2);
       paint(context, stripLayout(player, markers, width, height), scroll);

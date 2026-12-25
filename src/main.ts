@@ -4,7 +4,7 @@ import { loadPreferences } from './core/settings';
 import { createGame, type Game } from './game/game';
 import { loadProgress, saveProgress } from './game/progress';
 import { createStage } from './game/scene';
-import { initialChoice, withChoice, type GarageChoice } from './garage/choice';
+import { initialChoice, patrolChoice, withChoice, type GarageChoice } from './garage/choice';
 import type { CircuitApp } from './circuit/app';
 import type { Preferences } from './core/settings';
 import { setUpInvites } from './net/panel';
@@ -16,6 +16,8 @@ import { levelFromQuery } from './race/level';
 import { setUpRaceMode } from './race/menu';
 import { applyConditions } from './world/conditions/apply';
 import { conditionsFromQuery } from './world/conditions/presets';
+import { patrolWorld } from './world/roadProfile';
+import { suspectFor } from './patrol/pursuit';
 import './ui/styles.css';
 
 async function boot(): Promise<void> {
@@ -39,7 +41,7 @@ async function boot(): Promise<void> {
   const race = levelFromQuery(location.search);
   const room = race === null ? roomFromQuery(location.search) : null;
   const patrol = race === null && room === null && params.has('patrol');
-  const choice: GarageChoice = patrol ? { car: 'patrol', paint: 0 } : initialChoice(loadProgress(), location.search);
+  const choice: GarageChoice = patrol ? patrolChoice(location.search) : initialChoice(loadProgress(), location.search);
   let conditions = preferences.conditions;
   let game: Game | null = null;
   // Before the menu is made: its summary reads whether this is a shared drive.
@@ -50,25 +52,51 @@ async function boot(): Promise<void> {
     url.searchParams.set('patrol', '');
     location.assign(url);
   });
+  let lede = (_car: string): void => {};
   if (patrol) {
     document.body.classList.add('in-patrol');
     element('start').querySelector('h1')!.textContent = 'Highway patrol';
-    element('lede').textContent = 'Stop the fleeing Supra. Stay stopped within two car lengths for two seconds to catch it. PIT assist is off.';
+    const highway = patrolWorld === 'highway';
+    document.body.classList.toggle('patrol-highway', highway);
+    element('loading-text').textContent = highway ? 'Loading the coast' : 'Loading the city';
+    const range = preferences.units === 'mph' ? '23 ft' : '7 m';
+    // The suspect depends on the cruiser, so the garage rewrites this when the cruiser changes.
+    lede = (car) => {
+      const suspect = suspectFor(car).short;
+      element('lede').textContent = highway
+        ? `Chase a ${suspect} up the coast highway or clock passing cars from the shoulder. It weaves through traffic at speed, so PIT it or let backup ram it. Disable it, then stop within ${range} for four seconds.`
+        : `Chase a ${suspect} through the suburbs or clock passing cars from the curb. Watch for its turns at junctions, and cut across a lawn if you have to. Box it in or disable it, then stop within ${range} for four seconds.`;
+    };
+    lede(choice.car);
     element('drive').textContent = 'Start pursuit';
+    // The patrol world is fixed when the page loads, so changing it reloads.
+    const beats = document.querySelectorAll<HTMLInputElement>('input[name="beat"]');
+    for (const beat of beats) {
+      beat.checked = beat.value === patrolWorld;
+      beat.addEventListener('change', () => {
+        const url = new URL(location.href);
+        if (beat.value === 'highway') url.searchParams.set('highway', '');
+        else url.searchParams.delete('highway');
+        location.assign(url);
+      });
+    }
   }
   if (race !== null) {
     await bootCircuit(preferences, choice, startMuted);
     return;
   }
   const menu = createMenu(preferences, choice, {
-    start: (watch) => game?.menu.start(watch),
+    start: (watch, roadside) => game?.menu.start(watch, roadside),
     resume: () => game?.menu.resume(),
     pause: () => game?.menu.pause(),
     change: (next) => {
       conditions = next.conditions;
       game?.menu.change(next);
     },
-    choose: (next) => game?.menu.choose(next),
+    choose: (next) => {
+      lede(next.car);
+      game?.menu.choose(next);
+    },
     ui: (cue) => game?.menu.ui(cue),
   });
 
@@ -95,7 +123,7 @@ async function boot(): Promise<void> {
     let farAhead = PROFILES[preferences.quality].farAhead;
     const entry = carById(choice.car);
     const stage = await createStage(
-      renderer, () => farAhead, (f) => menu.progress(f * 0.6, 'Loading the coast'),
+      renderer, () => farAhead, (f) => menu.progress(f * 0.6, patrolWorld === 'town' ? 'Loading the city' : 'Loading the coast'),
       entry, entry.look.paints[choice.paint]!.colour, room,
     );
     // The chosen car would not load and the GT3 came instead: show and keep that.

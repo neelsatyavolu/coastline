@@ -19,9 +19,9 @@ import type { CarId } from '../src/car/catalog/types';
 
 const RATE = 48_000;
 const BLOCK = 128;
-const ALL_CARS: readonly CarId[] = [...CARS.map((c) => c.spec.id), 'patrol'];
-const ICE_CARS: readonly CarId[] = ['gt3', 'vanquish', 'emira', 'p1', '765lt', 'w1', 'one1', 'jesko', 'gt3rs', 'f296', 'supra', 'czinger', 'valkyrie', '918', 'laferrari', 'huayra', 'rb19', 'm4gt3', '720s', 'revuelto', 'patrol'];
-const CROSS_PLANE_V8: readonly CarId[] = ['gt3', 'one1', 'supra', 'patrol'];
+const ALL_CARS: readonly CarId[] = [...CARS.map((c) => c.spec.id), 'patrol', 'hellcat'];
+const ICE_CARS: readonly CarId[] = ['gt3', 'vanquish', 'emira', 'p1', '765lt', 'w1', 'one1', 'jesko', 'gt3rs', 'f296', 'supra', 'czinger', 'valkyrie', '918', 'laferrari', 'huayra', 'rb19', 'm4gt3', '720s', 'revuelto', 'patrol', 'hellcat'];
+const CROSS_PLANE_V8: readonly CarId[] = ['gt3', 'one1', 'supra', 'patrol', 'hellcat'];
 const FLAT_PLANE_V8: readonly CarId[] = ['p1', '765lt', 'w1', 'jesko', 'czinger', '918', '720s'];
 const EV_CARS: readonly CarId[] = ['taycan', 'nevera'];
 
@@ -367,6 +367,7 @@ describe('physical synthesis core (zero engine samples loaded)', () => {
       '720s': 266.7,
       revuelto: 400,
       patrol: 266.7,
+      hellcat: 266.7,
       vanquish: 400,
     };
 

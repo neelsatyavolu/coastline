@@ -22,16 +22,51 @@ npm run dev          # http://localhost:5273
 
 ## Highway patrol
 
-Choose **Highway patrol** or open `/?patrol` to chase a Toyota Supra in the
-supplied American Highway Patrol Car. The cruiser and suspect start at speed.
-Both run the same vehicle physics. Self-driving and PIT assist are disabled.
-Stop within 10 m of the stopped suspect for two seconds to catch them.
-If the gap exceeds 450 m for five seconds, the suspect escapes.
+Open **Highway patrol** or `/?patrol`. **Start pursuit** puts you behind a
+fleeing Supra. **Roadside patrol** parks you on the shoulder with the
+emergency lights off. Click a passing car or use `Z` and `X` (D-pad left
+and right) to cycle through drivers ahead. Press `Enter` (gamepad B) to
+light up the car under the amber marker. A manual selection stays locked
+for up to 300 m. If the marker clears, select another car. Drivers pass
+even with ambient traffic off. Press `R` (X) to restart your chosen mode.
 
-Use `Enter` (gamepad B) to cycle the wail, yelp, piercer and silent settings.
-Press `R` (gamepad X) for a new pursuit. Leave patrol from the pause menu
-to return to the garage. The cruiser model has no licence metadata in the
-supplied GLB. Confirm redistribution rights before publishing it.
+Pick the cruiser in the menu, or open `/?patrol=hellcat`: the Highway Patrol V8
+(5.7 L Hemi, 149 mph) or the Charger SRT Hellcat Pursuit (707 hp supercharged
+6.2 L, eight-speed, 196 mph with the light bar). The last one you drove is kept.
+
+Both starts are in one large suburban town, about 5 km across: a ring
+highway with a second highway through the middle, main roads with traffic
+lights, and side streets that end in cul-de-sacs among about 2,500 houses
+and strip malls. Only buildings, highway walls and tree trunks are solid.
+Kerbs, sidewalks, lawns and parking lots can all be driven on, with less
+grip on grass. The suspect picks a new road at each junction. If you miss
+its turn, find another way round. The map turns with the cruiser and marks
+the suspect in amber, backup in blue and traffic in white.
+
+Drivers stop at red lights, move aside for police, brake and swerve for
+anyone coming the wrong way down their lane, and honk. Suspects look for
+gaps on both sides of the road and on the sidewalk. Against the Highway
+Patrol V8 the quickest drivers aim for 135 mph and accelerate at about its
+pace. Against the Hellcat they run as much faster as their own cars allow. Backup
+follows and can ram a moving suspect when you pull ahead. Only you can
+secure the stop. Self-driving and PIT assist are disabled.
+
+Box the car in front and rear, or disable it through accumulated crash
+damage. Stay stopped within 7 m for four seconds to finish the pursuit.
+If the gap stays above 800 m for 15 seconds, the suspect escapes.
+
+During a chase `Enter` (B) cycles Wail, Yelp, Piercer, Hi-lo, Rumbler (yelp over a low-frequency sweep you feel through the seat), Auto and Off.
+Auto changes from wail to yelp near traffic. Hold `J` (left stick click)
+for the air horn. Under `Esc`, Sirens adjusts police audio independently
+of the master volume. Hi-lo and the air horn are synthesized.
+
+The cruiser uses a 2019 Charger Pursuit 5.7 RWD reference. Its five-speed
+gearing, acceleration, speed limiter and braking are calibrated against
+[Michigan State Police testing](https://www.ojp.gov/pdffiles1/nij/nlectc/252820.pdf#page=46).
+The [Charger manual](https://vehicleinfo.mopar.com/assets/publications/en-us/Dodge/2019/Charger/10055.pdf#page=125)
+and [fleet brochure](https://www.stellantisfleet.com/content/dam/fca-fleet/na/fleet/en_us/shopping-tools/brochures-literature/docs/2019_FBG_Final.pdf#page=195)
+guide the gauges and cabin. The unbranded traffic models use estimated
+performance for their class. The supplied cruiser GLB lacks licence metadata.
 
 ## Play with friends
 
@@ -271,6 +306,7 @@ and some were repainted or given a live dash display.
 | Pagani Huayra | ["Pagani Huayra [Free]"](https://sketchfab.com/3d-models/pagani-huayra-free-c2d61a9f53a54a229547bb76e4b71e25) | Black Snow | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Red Bull RB19 | ["Oracle Red Bull F1 Car RB19 2023"](https://sketchfab.com/3d-models/oracle-red-bull-f1-car-rb19-2023-e4afe46f3aab4b23a418da06fc163821) | Redgrund | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | BMW M4 GT3 | ["BMW M4 GT3 \| www.vecarz.com"](https://sketchfab.com/3d-models/bmw-m4-gt3-wwwvecarzcom-f3f82f01759a473b8e5110a628582658) | vecarz | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
+| Charger SRT Hellcat Pursuit (patrol) | ["DODGE CHARGER SRT (POLICE)"](https://sketchfab.com/3d-models/dodge-charger-srt-police-c6d52512e32d42abb89466ced4d56c1d) | temich | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) |
 
 The GT3 RS, 296 GT3, Supra, 918, LaFerrari and Huayra credits are what each downloaded file records about itself;
 whether the uploaders made the meshes or hold rights to them was not checked. The 296 GT3, Supra

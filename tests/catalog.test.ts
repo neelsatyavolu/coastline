@@ -102,7 +102,9 @@ describe('the GT3 drives as it did before', () => {
     }), { spec: gt3, assist: 'off', transmission: 'auto' });
     // Re-recorded on 2026-12-01: wheelspin on the limiter no longer holds first after the slide
     // (was -4.133920980433213, -176.28598678766093, 0.01501196923179915).
-    matches(car, -3.8837172435687197, -181.92887291214106, -0.023147880365941287);
+    // Again on 2026-12-13: the box changes up off the limiter whatever the road speed and does
+    // not change down while the wheels spin (was -3.8837172435687197, -181.92887291214106, -0.023147880365941287).
+    matches(car, -3.883403806136081, -182.03382738217732, -0.023181052549118064);
   });
 
   it('under the autopilot', () => {

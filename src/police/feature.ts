@@ -298,7 +298,7 @@ export const createPoliceFeature: FeatureFactory = async ({ loader, events, feat
         if ((activeNow && sinceAudio >= 1 / 32) || (hadPoliceAudio && !activeNow) || (activeNow && !hadPoliceAudio)) {
           sinceAudio = 0;
           hadPoliceAudio = activeNow;
-          frame.audio.police(fromPoliceSound(feature.police.sound()));
+          frame.audio.police({ ...fromPoliceSound(feature.police.sound()), volume: frame.sirenVolume });
         }
       }
       screen.update({

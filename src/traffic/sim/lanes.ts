@@ -123,7 +123,7 @@ function advantage(car: Vehicle, wanted: number, lane: Lane, others: readonly Ve
  * behind, which makes moving out more attractive.
  */
 export function chooseLane(
-  car: Vehicle, others: readonly Vehicle[], player: Player | null, wanted: number, tailed = false,
+  car: Vehicle, others: readonly Vehicle[], player: Player | null, wanted: number, tailed = false, settle = SETTLE,
 ): Lane {
   const here = car.lane;
   const left = laneLeft(car.s, car.dir, here, MERGE_AHEAD + 160);
@@ -137,7 +137,7 @@ export function chooseLane(
     return left < MERGE_AHEAD + 60 && safe(car, wanted, inward, others, player, brake) ? inward : here;
   }
   const settled = Math.abs(car.u - laneU(here, car.dir)) < 0.4;
-  if (!settled || car.since < SETTLE || car.stun > 0 || car.v < 4) return here;
+  if (!settled || car.since < settle || car.stun > 0 || car.v < 4) return here;
   const outward = (here + 1) as Lane;
   if (here < 2 && laneLeft(car.s, car.dir, outward, OPEN_FOR) > OPEN_FOR && exists(car.s, outward)) {
     const gain = advantage(car, wanted, outward, others, player) + KEEP_RIGHT + (tailed ? 1 : 0);

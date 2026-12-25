@@ -10,6 +10,7 @@ import {
   ACTIVE_DECODED_BUDGET_BYTES,
   CAR_DECODED_BUDGET_BYTES,
   carEntries,
+  sampleCarOf,
   parseManifest,
   SHARED_DECODED_BUDGET_BYTES,
   sharedEntries,
@@ -175,7 +176,7 @@ export class SampleBank {
   constructor(options: SampleBankOptions = {}) {
     const rawBase = options.baseUrl ?? defaultBaseUrl();
     this.baseUrl = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
-    this.activeCar = options.initialCar ?? 'gt3';
+    this.activeCar = sampleCarOf(options.initialCar ?? 'gt3');
     this.muted = options.muted ?? false;
     this.allowMutedFetch = options.allowMutedFetch ?? false;
     this.sink = options.sink;
@@ -221,7 +222,7 @@ export class SampleBank {
   /** Begin loading manifest + shared bank + activeCar engine pack (call after Drive click). */
   start(car?: CarId): void {
     if (this.disposed) return;
-    if (car && car !== this.activeCar) {
+    if (car && sampleCarOf(car) !== this.activeCar) {
       this.setCar(car);
     }
     this.started = true;
@@ -246,7 +247,8 @@ export class SampleBank {
   }
 
   /** Switch active car: evicts previous car's engine samples before loading `nextCar`. */
-  setCar(nextCar: CarId): void {
+  setCar(car: CarId): void {
+    const nextCar = sampleCarOf(car);
     if (this.disposed || nextCar === this.activeCar) return;
     const prevCar = this.activeCar;
     this.activeCar = nextCar;

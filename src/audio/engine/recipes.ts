@@ -538,6 +538,24 @@ export const ENGINE_RECIPES: Readonly<Record<CarId, EngineRecipe>> = {
     masterGain: 0.227, offLoadMakeup: 1.5, idleMakeup: 1.58,
   },
 
+  // Charger SRT Hellcat: 6.2 L supercharged cross-plane Hemi. Same firing order as the
+  // patrol V8 with an open active exhaust, the 2.4 L twin-screw blower's whine and quick ZF shifts.
+  hellcat: {
+    ...catalogFields('hellcat'),
+    powertrain: 'ice', cylinders: 8, crank: 'cross-plane', bankPattern: CROSS_PLANE_BANKS, cylGains: V8_CROSS_GAINS,
+    pipeHz: [68, 80], pipeFeedback: 0.38, pipeLpHz: 1700, bankSpread: 0.19,
+    pulseGain: 1.38, pulseDecayMs: 2.45, exhaustGrit: 0.62, harmonicMix: 0.36, idleLope: 0.08, revSlew: 0.95,
+    harmonics: [0.46, 0.3, 0.82, 0.36, 0.18, 0.09],
+    satDriveOn: 2.7, satDriveOff: 0.8, satAsym: 0.22,
+    formants: [f(86, 1.5, 5.6), f(235, 1.7, 5.0), f(660, 1.8, 4.0), f(1900, 1.4, 2.9)],
+    intakeBaseHz: 170, intakeSlopePerRpm: 0.11, intakeQ: 1.7, intakeGain: 0.52,
+    headerFireMult: 1.55, headerQ: 1.9, headerGain: 0.34,
+    wotLpHz: 3900, offLpHz: 330, gasNoiseGain: 0.2, overrunHollowGain: 0.4,
+    supercharger: { orderPerRpm: 0.62, q: 8.5, gain: 0.115, h2Gain: 0.03 },
+    shiftCutMs: 60, shiftBark: 0.6, shiftClack: 0.24, overrunRate: 9, overrunGain: 0.5, overrunToneHz: 190,
+    masterGain: 0.232, offLoadMakeup: 1.5, idleMakeup: 0.9,
+  },
+
   // McLaren 720S: twin-turbo flat-plane V8, smoother pipes and softer shifts than the 765LT.
   '720s': {
     ...catalogFields('720s'),

@@ -1,6 +1,8 @@
-/** The live display on the cockpit dash, drawn in one of three styles. */
+/** The live display on the cockpit dash. */
 import * as THREE from 'three';
+import { createPatrolDash, type PatrolReport } from './patrolDash';
 import type { CarSpec, DashStyle } from './catalog/types';
+import { isPolice } from './catalog';
 
 export interface DashReadout {
   readonly speed: number;
@@ -8,6 +10,7 @@ export interface DashReadout {
   readonly gear: string;
   /** 0..1 of the rev range. */
   readonly revs: number;
+  readonly patrol?: PatrolReport;
 }
 
 export interface DashScreen {
@@ -46,6 +49,7 @@ const lightColour = (i: number, style: DashStyle): string =>
   style === 'electric' ? '#3fc8ff' : i < 7 ? '#38e06a' : i < 10 ? '#ffb326' : '#ff3b2f';
 
 export function createDashScreen(style: DashStyle, spec: CarSpec): DashScreen {
+  if (isPolice(spec.id)) return createPatrolDash(spec);
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = SIZE;
   const context = canvas.getContext('2d')!;

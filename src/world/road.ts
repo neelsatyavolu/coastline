@@ -8,6 +8,8 @@
  */
 import { clamp, smoothstep } from '../core/math';
 import { noise1 } from '../core/noise';
+import { patrolRoad } from './roadProfile';
+import { TOWN_HEIGHT } from '../patrol/town/ground';
 import { bendOffset } from './bends';
 
 /**
@@ -33,14 +35,15 @@ export function baseRoadX(s: number): number {
   return (sweep + bends + kinks) * opening(s);
 }
 
-export const roadX = (s: number): number => baseRoadX(s) + bendOffset(s);
+export const roadX = (s: number): number => patrolRoad ? 0 : baseRoadX(s) + bendOffset(s);
 
 export function roadY(s: number): number {
+  if (patrolRoad) return TOWN_HEIGHT;
   return 30 + (13 * noise1(s / 640, 11) + 3.6 * noise1(s / 237, 12)) * opening(s);
 }
 
 /** dX/ds: how fast the road moves sideways. */
-export const roadSlopeX = (s: number): number => (roadX(s + 0.5) - roadX(s - 0.5)) / 1;
+export const roadSlopeX = (s: number): number => patrolRoad ? 0 : (roadX(s + 0.5) - roadX(s - 0.5)) / 1;
 
 export const roadGrade = (s: number): number => (roadY(s + 0.5) - roadY(s - 0.5)) / 1;
 

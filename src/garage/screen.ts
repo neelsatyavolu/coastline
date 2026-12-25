@@ -4,11 +4,11 @@
  * player opens the garage there. Time of day and traffic sit in the same form
  * but belong to the preferences (src/ui/menu.ts reads them).
  */
-import { CARS, carById } from '../car/catalog';
+import { carById, isPolice } from '../car/catalog';
 import { paintThreshold, paintUnlocked } from '../challenges/paints';
 import { formatPoints, pointsLine } from '../ui/records';
 import type { CarEntry, CarId } from '../car/catalog/types';
-import { cycleCar, paintFor, type GarageChoice } from './choice';
+import { carsBeside, cycleCar, paintFor, type GarageChoice } from './choice';
 import { creditOf, figuresOf, readouts, summary } from './stats';
 
 export interface GarageScreen {
@@ -47,7 +47,7 @@ function radio(name: string, value: string, checked: boolean): HTMLInputElement 
 
 /** A row of slanted dashes, one per car, like the centre line: the chosen one is lit. */
 function carRow(list: HTMLElement, chosen: CarId): void {
-  list.replaceChildren(...CARS.map(({ spec }) => {
+  list.replaceChildren(...carsBeside(chosen).map(({ spec }) => {
     const label = document.createElement('label');
     const name = document.createElement('span');
     name.className = 'visually-hidden';
@@ -137,10 +137,11 @@ export function createGarageScreen(
 
   const draw = (carChanged: boolean): void => {
     const entry = carById(choice.car);
-    const index = CARS.indexOf(entry);
+    const cars = carsBeside(entry.spec.id);
+    const index = cars.indexOf(entry);
     parts.name.textContent = entry.spec.name;
     parts.kind.textContent = summary(entry);
-    parts.count.textContent = `${index + 1} of ${CARS.length}`;
+    parts.count.textContent = `${index + 1} of ${cars.length}`;
     if (carChanged) {
       paintRow(parts.paints, entry, choice.paint, points);
       drawCredit(entry);
@@ -152,7 +153,6 @@ export function createGarageScreen(
   };
 
   const pick = (next: GarageChoice): void => {
-    if (initial.car === 'patrol') return;
     const carChanged = next.car !== choice.car;
     choice = next;
     paints.set(next.car, next.paint);
@@ -167,7 +167,7 @@ export function createGarageScreen(
     pick({ car: id, paint: paintFor(carById(id), paints.get(id) ?? 0, points) });
   };
 
-  if (initial.car !== 'patrol') carRow(parts.cars, choice.car);
+  carRow(parts.cars, choice.car);
   draw(true);
   form.addEventListener('input', (event) => {
     const target = event.target;
@@ -208,7 +208,7 @@ export function createGarageScreen(
       if (form.parentElement !== slot) slot.append(form);
     },
     focus() {
-      form.querySelector<HTMLInputElement>(choice.car === 'patrol' ? 'input[name="conditions"]:checked' : 'input[name="car"]:checked')?.focus({ focusVisible: true } as FocusOptions);
+      form.querySelector<HTMLInputElement>(isPolice(choice.car) ? 'input[name="conditions"]:checked' : 'input[name="car"]:checked')?.focus({ focusVisible: true } as FocusOptions);
     },
   };
 }

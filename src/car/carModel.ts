@@ -13,6 +13,7 @@ import { createDashScreen, type DashReadout } from './dashScreen';
 import { mirrorColours, mirrorTint } from './mirrorGlass';
 import { WHEELS } from './modelContract';
 import { speedOf, type CarState } from './physics';
+import { isPolice } from './catalog';
 
 /** How much the cabin fill lifts the sky light inside, in the cockpit view. */
 const CABIN_FILL = 3.5;
@@ -77,7 +78,9 @@ export async function createCarModel(
     return found;
   };
   const sun = { value: 1 };
+  const spill = isPolice(spec.id) ? new THREE.Color(0) : undefined;
   const dash = createDashScreen(look.dash, spec);
+  let dashDrawn = false;
   const lamps: { head: THREE.MeshStandardMaterial[]; brake: THREE.MeshStandardMaterial[] } = { head: [], brake: [] };
   const cache = new Map<THREE.Material, Refined>();
   const owned = new Set<THREE.Material>();
@@ -118,7 +121,7 @@ export async function createCarModel(
       lamps[head ? 'head' : 'brake'].push(lamp);
       object.material = lamp;
     } else {
-      if (!cache.has(source)) cache.set(source, refine(source, look, paint, sun));
+      if (!cache.has(source)) cache.set(source, refine(source, look, paint, sun, spill));
       const { material, role, castShadow } = cache.get(source)!;
       if (role === 'paint') paints.add(material as THREE.MeshStandardMaterial);
       object.material = material;
@@ -247,15 +250,25 @@ export async function createCarModel(
 
       sun.value = damp(sun.value, extras.sunVisibility, 7, dt);
       if (strobes.length) {
-        const beat = flash(time);
+        const standby = extras.readout.patrol?.watching;
+        const beat = standby ? { red: 0, blue: 0 } : flash(time);
+        if (spill) {
+          spill.r = damp(spill.r, 0.95 * beat.red, 13, dt);
+          spill.b = damp(spill.b, 1.35 * beat.blue, 13, dt);
+          spill.g = 0.19 * spill.b + 0.04 * spill.r;
+        }
         for (const { material, pool, red } of strobes) {
           const pulse = red ? beat.red : beat.blue;
-          material.emissiveIntensity = 0.12 + 8 * pulse;
+          material.emissiveIntensity = standby ? 0 : 0.12 + 8 * pulse;
           pool.material.uniforms.uOpacity.value = 0.25 * pulse;
         }
       }
       for (const lamp of lamps.brake) lamp.emissiveIntensity = state.brake > 0.08 && state.drivetrain.gear > 0 ? 5.5 : 0.55;
-      dash.draw(extras.readout);
+      // Only upload the large dispatch texture when the driver can see it.
+      if (!isPolice(spec.id) || !overhead.visible || !dashDrawn) {
+        dash.draw(extras.readout);
+        dashDrawn = true;
+      }
 
       root.updateMatrixWorld();
       rearContacts[0].set(-halfTrack, 0.03, spec.toRear).applyMatrix4(root.matrixWorld);

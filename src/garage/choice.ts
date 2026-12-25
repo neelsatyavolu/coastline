@@ -1,5 +1,5 @@
 /** The car and paint the player has chosen: read from the saved progress, changed in the garage. */
-import { CARS, carById } from '../car/catalog';
+import { CARS, POLICE_CARS, carById, isPolice } from '../car/catalog';
 import type { CarEntry, CarId } from '../car/catalog/types';
 import { paintUnlocked } from '../challenges/paints';
 import type { Progress } from '../game/progress';
@@ -31,9 +31,28 @@ export function withChoice(progress: Progress, choice: GarageChoice): Progress {
   return { ...progress, car: choice.car, paint: choice.paint };
 }
 
-/** The car `step` places along the catalogue, wrapping round. */
+/** The cars offered alongside this one: the cruisers in patrol, else the garage. */
+export const carsBeside = (id: CarId): readonly CarEntry[] => (isPolice(id) ? POLICE_CARS : CARS);
+
+/** The car `step` places along its list, wrapping round. */
 export function cycleCar(id: CarId, step: number): CarId {
-  const index = CARS.findIndex((car) => car.spec.id === id);
-  const next = (((index < 0 ? 0 : index) + step) % CARS.length + CARS.length) % CARS.length;
-  return CARS[next]!.spec.id;
+  const cars = carsBeside(id);
+  const index = cars.findIndex((car) => car.spec.id === id);
+  const next = (((index < 0 ? 0 : index) + step) % cars.length + cars.length) % cars.length;
+  return cars[next]!.spec.id;
+}
+
+const PATROL_KEY = 'coastline.patrolCar';
+
+/** The cruiser for highway patrol: `?patrol=<id>`, else the last one driven, else the V8 cruiser. */
+export function patrolChoice(search: string, storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage): GarageChoice {
+  const asked = new URLSearchParams(search).get('patrol') || (() => {
+    try { return storage?.getItem(PATROL_KEY) ?? ''; } catch { return ''; }
+  })();
+  return { car: isPolice(asked) ? asked as CarId : 'patrol', paint: 0 };
+}
+
+/** Remembers a cruiser apart from the garage car, which stays the one saved in progress. */
+export function rememberPatrolCar(id: CarId, storage: Pick<Storage, 'setItem'> | undefined = globalThis.localStorage): void {
+  try { storage?.setItem(PATROL_KEY, id); } catch { /* Private browsing: the V8 comes back next visit. */ }
 }

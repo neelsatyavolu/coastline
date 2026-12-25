@@ -13,7 +13,9 @@ import { createSpeedTrapFeature } from '../challenges/trapFeature';
 import { createRaceFeature } from '../challenges/raceFeature';
 import { createPoliceFeature } from '../police/feature';
 import { createPeopleFeature } from '../police/peopleFeature';
+import { createTownScene } from '../patrol/town/scene';
 import { createPatrolFeature } from '../patrol/feature';
+import { patrolRoad } from '../world/roadProfile';
 import { createPitFeature } from '../pit/feature';
 import { createFriendsFeature } from '../net/feature';
 import type { FeatureFactory } from './feature';
@@ -54,6 +56,6 @@ const ALONE_ONLY: readonly FeatureFactory[] = [
 /** The features for this visit: all of them alone, or the scenery and friends in a shared drive. */
 export function featuresFor(room: string | null, patrol = false): readonly FeatureFactory[] {
   if (room !== null) return [...FEATURES.filter((f) => !ALONE_ONLY.includes(f)), createFriendsFeature(room)];
-  if (patrol) return [...COAST, createTrafficFeature, createPatrolFeature];
+  if (patrol) return patrolRoad ? [createTownScene, createTrafficFeature, createPatrolFeature] : [...COAST, createTrafficFeature, createPatrolFeature];
   return FEATURES;
 }

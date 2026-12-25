@@ -25,6 +25,10 @@ export interface DriveStyle {
   readonly worth: number;
   /** Seconds of closing speed it leaves to vehicles in a lane it moves into. */
   readonly gapTime: number;
+  /** How much faster than a vehicle pulled over for it that it goes by, m/s; 7 unless set. */
+  readonly squeeze?: number;
+  /** Share of the usual room it leaves beside a vehicle pulled over for it, and to one coming; 1 unless set. */
+  readonly berth?: number;
   /**
    * Passing in the oncoming lane: the time until the next oncoming vehicle must
    * be `margin` times the time the pass takes, plus `spare` seconds, and at

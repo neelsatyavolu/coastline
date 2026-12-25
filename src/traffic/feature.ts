@@ -6,6 +6,9 @@ import type { Feature, FeatureFactory, FrameContext } from '../game/feature';
 import { loadTrafficAssets } from './render/assets';
 import { createFleet } from './render/fleet';
 import { blend } from './render/pose';
+import { createTownTraffic } from '../patrol/town/traffic';
+import { parkedCars } from '../patrol/town/parked';
+import { patrolRoad } from '../world/roadProfile';
 import { createTrafficSound } from './sound';
 import { pitTargets } from '../pit/targets';
 import { createEncounters } from './sim/encounters';
@@ -14,11 +17,16 @@ import { createTraffic, playerOn, type Body } from './sim/traffic';
 import { createVehicle, createRandom } from './sim/spawn';
 import { headroom } from './sim/headroom';
 import type { Vehicle } from './sim/state';
+import { isPolice } from '../car/catalog';
+
+/** Parked cars are drawn this far from the driver, and picked again after it moves this far. */
+const PARKED_REACH = 320;
+const PARKED_REFRESH = 40;
 
 export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events }) => {
   const assets = await loadTrafficAssets(loader);
   const fleet = createFleet(assets, [sky.sunDirection.x, sky.sunDirection.y, sky.sunDirection.z]);
-  const traffic = createTraffic((s, u) => fleet.hidden(s, u));
+  const traffic = patrolRoad ? createTownTraffic(Math.floor(Math.random() * 0x100000000)) : createTraffic((s, u) => fleet.hidden(s, u));
   const sound = createTrafficSound();
   const encounters = createEncounters(events);
   /** How hard the self-driving car presses traffic to move over, until the next step. */
@@ -28,6 +36,7 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
   const right = new THREE.Vector3();
   /** The vehicles as they were one step ago. */
   let before: readonly Vehicle[] = [];
+  let previousTarget: Vehicle | null = null;
   const shown: Vehicle[] = [];
   let steps = 0;
   let carry = 0;
@@ -35,6 +44,19 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
   let sinceSound = 0;
   /** The car being driven, as of the last physics step. */
   let body: Body | undefined;
+
+  // Cars parked on the town's driveways, picked out round the driver as it moves.
+  let parked: Vehicle[] = [];
+  let parkedX = Infinity, parkedZ = Infinity;
+  const parkedNear = (x: number, z: number): readonly Vehicle[] => {
+    if (!patrolRoad) return parked;
+    if (Math.hypot(x - parkedX, z - parkedZ) > PARKED_REFRESH) {
+      parkedX = x;
+      parkedZ = z;
+      parked = parkedCars().filter((p) => Math.hypot(p.x - x, p.z - z) < PARKED_REACH).map((p) => p.vehicle);
+    }
+    return parked;
+  };
 
   const render = (frame: FrameContext): void => {
     // Mirrors the simulation's accumulator, so cars blend between steps like the player.
@@ -49,7 +71,11 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
       const old = before[i]?.id === car.id ? before[i] : before.find((c) => c.id === car.id);
       shown.push(old ? blend(old, car, t) : car);
     }
-    fleet.update(shown, frame.camera, frame.originS, frame.time, frame.dt, frame.quality, frame.mirror);
+    // A car pulled out of traffic keeps its original model, paint and plate while fleeing.
+    const target = traffic.pursued;
+    const pursuing = target && previousTarget?.id === target.id ? blend(previousTarget, target, t) : target;
+    const drawn = parkedNear(frame.car.x, frame.car.z);
+    fleet.update(shown.concat(pursuing ? [pursuing] : [], drawn), frame.camera, frame.originS, frame.time, frame.dt, frame.quality, frame.mirror);
   };
 
   const listen = (frame: FrameContext): void => {
@@ -65,7 +91,7 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
     camera.getWorldDirection(forward);
     right.crossVectors(forward, camera.up).normalize();
     const speed = speedOf(car);
-    const heard = frame.carId === 'patrol' ? shown.concat(traffic.others) : shown;
+    const heard = isPolice(frame.carId) ? shown.concat(traffic.others) : shown;
     const track = sound.update(heard, {
       x: camera.position.x, z: camera.position.z - frame.originS, rightX: right.x, rightZ: right.z,
       vx: frame.view === 'cinema' ? 0 : Math.sin(car.heading) * speed,
@@ -91,10 +117,11 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
     collide(car, dt, spec) {
       body = spec;
       before = traffic.vehicles;
-      const hit = traffic.step(car, dt, spec, spec.id === 'patrol' ? 8 : push);
+      previousTarget = traffic.pursued;
+      const hit = traffic.step(car, dt, spec, push);
       push = 1;
       steps++;
-      encounters.step(spec, hit?.car ?? car, traffic.vehicles, hit?.contacts ?? [], dt);
+      if (!patrolRoad) encounters.step(spec, hit?.car ?? car, traffic.vehicles, hit?.contacts ?? [], dt);
       if (hit?.pitted !== undefined) events.emit({ type: 'pit', target: 'traffic', id: hit.pitted });
       if (hit && hit.impact > 0) crash = Math.max(crash, hit.impact);
       return hit;

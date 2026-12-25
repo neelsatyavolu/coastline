@@ -33,7 +33,8 @@ export interface Overtaker {
   plan(me: Player, vehicles: readonly Vehicle[], style: DriveStyle, dt: number): PassPlan | null;
   /** True from the step a pass begins until the next call: for the cameras. */
   readonly began: -1 | 0 | 1;
-  reset(): void;
+  /** Forget any pass; `from` is the lane the car is in now, the inner one unless given. */
+  reset(from?: Lane): void;
 }
 
 /** Whether `other` has pulled over to wave the car past and is staying there, not on its way back. */
@@ -59,6 +60,8 @@ export const inPath = (other: Vehicle, u: number): boolean => {
 /** Room left beside a vehicle that has pulled over, and to one coming the other way meanwhile, metres. */
 const BERTH = 0.9;
 const ONCOMING_BERTH = 1.2;
+/** Extra room beside it for each m/s faster the car goes by, metres. */
+const BERTH_PER_MS = 0.035;
 /** How far over the centre line it may go round one that has pulled over, as an offset. */
 const OVER_THE_LINE = -1;
 
@@ -74,7 +77,7 @@ const swing = (other: Vehicle): number => (halfLength(other) ** 2 * Math.abs(roa
  * line, and over it with nothing coming. With something coming there may not
  * be room for both, and it waits behind. Null if nothing has pulled over near.
  */
-function squeeze(me: Player, cars: readonly Vehicle[]): PassPlan | null {
+function squeeze(me: Player, cars: readonly Vehicle[], style: DriveStyle): PassPlan | null {
   const home = laneU(HOME, 1);
   let u = home;
   /** The nearest pulled-over vehicle still wholly ahead. */
@@ -86,7 +89,9 @@ function squeeze(me: Player, cars: readonly Vehicle[]): PassPlan | null {
     if (other.dir < 0 || !aside(other) || other.u < home) continue;
     if (ahead > 70 || ahead < -reach - 2) continue;
     found = true;
-    u = Math.min(u, other.u - halfWidth(other) - me.halfWidth - BERTH - swing(other));
+    // Going by much faster, it gives more room: the line through a bend wanders at speed.
+    const margin = BERTH * (style.berth ?? 1) + Math.max(0, me.vs - other.v) * BERTH_PER_MS;
+    u = Math.min(u, other.u - halfWidth(other) - me.halfWidth - margin - swing(other));
     const gap = ahead - reach;
     if (gap > 0 && (!waiting || gap < waiting.gap)) waiting = { gap, v: other.v };
   }
@@ -98,10 +103,10 @@ function squeeze(me: Player, cars: readonly Vehicle[]): PassPlan | null {
   for (const other of cars) {
     const ahead = other.s - me.s;
     if (other.dir > 0 || ahead < -halfLength(other) - me.halfLength - 2 || ahead > 20 + (Math.max(me.vs, 15) + other.v) * far) continue;
-    left = Math.max(left, other.u + halfWidth(other) + me.halfWidth + ONCOMING_BERTH + swing(other));
+    left = Math.max(left, other.u + halfWidth(other) + me.halfWidth + ONCOMING_BERTH * (style.berth ?? 1) + swing(other));
   }
   // Coming up on it, it goes by at little more than a jog: there is not much room.
-  if (left <= u) return waiting && waiting.gap < 25 ? { u, limit: waiting.v + 7 } : { u };
+  if (left <= u) return waiting && waiting.gap < 25 && Number.isFinite(style.squeeze ?? 7) ? { u, limit: waiting.v + (style.squeeze ?? 7) } : { u };
   // No room for both. Already alongside, or too close to stop behind it: keep as far over as there is.
   const between = Math.min(home, Math.max(u, left));
   const closing = waiting ? Math.max(0, me.vs - waiting.v) : 0;
@@ -367,10 +372,10 @@ export function createOvertaker(): Overtaker {
       if (lane === 'oncoming') return acrossTheLine(me, vehicles, style);
       const plan = inOwnLanes(me, vehicles, style, lane);
       if (plan || lane !== HOME) return plan;
-      return squeeze(me, vehicles);
+      return squeeze(me, vehicles, style);
     },
-    reset() {
-      lane = HOME;
+    reset(from = HOME) {
+      lane = from;
       since = 99;
       cooldown = 0;
       passing = [];

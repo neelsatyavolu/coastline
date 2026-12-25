@@ -99,12 +99,13 @@ export function populate(
 /** At most one new vehicle for a lane that has run short, or null. */
 export function replenish(
   cars: readonly Vehicle[], level: TrafficLevel, dir: Direction, player: Player, random: Random,
-  id: number, hidden: Hidden,
+  id: number, hidden: Hidden, watching = false,
 ): Vehicle | null {
   const present = cars.filter((c) => c.dir === dir).length;
   if (present >= targetCount(level, dir)) return null;
   const fresh = createVehicle(id, dir, 0, random, cars);
-  const overtaking = dir > 0 && player.vs > 5 && fresh.cruise > player.vs + 3 && random() < 0.7;
+  // A parked roadside patrol only sees its own side's traffic if it comes from behind.
+  const overtaking = dir > 0 && (watching || (player.vs > 5 && fresh.cruise > player.vs + 3 && random() < 0.7));
   for (let attempt = 0; attempt < 4; attempt++) {
     const offset = overtaking ? -(150 + random() * 150) : ALWAYS_HIDDEN + random() * (AHEAD - ALWAYS_HIDDEN);
     const s = player.s + offset;

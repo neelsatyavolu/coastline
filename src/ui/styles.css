@@ -92,6 +92,7 @@ fieldset input:focus-visible + span { outline: 3px solid var(--line); outline-of
 fieldset[data-setting='selfDrive'] label { margin-right: 2px; }
 fieldset[data-setting='selfDrive'] span { padding-inline: 7px; }
 .volume { display: flex; align-items: center; gap: 16px; color: var(--haze); font-size: 16px; font-weight: 500; }
+body:is(.in-room, .in-race) .siren-volume { display: none; }
 .volume input { width: 220px; accent-color: var(--line); }
 #pause .column { width: min(560px, 100%); }
 #pause-garage { gap: 24px; }
@@ -193,9 +194,10 @@ body:has(#pause:not([hidden])) :is(#hud, .rear-mirror) { visibility: hidden; }
 
 /* Highway patrol uses its own cruiser and a single suspect. */
 body:not(.in-patrol) .patrol-only { display: none; }
-body.in-patrol :is(.alone-only, .free-drive, .car-list, .car-count, .step, .paints, .records, .model-credit, [data-setting='selfDrive']) { display: none; }
-body.in-patrol .car-head { display: block; margin: 0; }
+body.patrol-highway .town-only { display: none; }
+body.in-patrol :is(.alone-only, .free-drive, .paints, .records, [data-setting='selfDrive']) { display: none; }
 body.in-patrol #drive { display: block; }
+body.patrol-cockpit .cluster { display: none; }
 body.in-patrol h1 { font-size: clamp(52px, 7vw, 84px); }
 #pursuit {
   position: absolute; right: var(--edge); top: calc(var(--edge) + 76px);
@@ -203,6 +205,7 @@ body.in-patrol h1 { font-size: clamp(52px, 7vw, 84px); }
   border: 2px solid var(--fog); text-align: right; font-variant-numeric: tabular-nums;
 }
 #pursuit-title { font-size: 22px; font-weight: 600; }
+#pursuit-backup { font-size: 15px; color: var(--haze); }
 #pursuit-status { font-size: 15px; color: var(--line); }
 #pursuit.losing { border-color: var(--redline); }
 #pursuit.losing #pursuit-title { color: var(--redline); }
@@ -294,6 +297,10 @@ body.in-room :is(.alone-only, fieldset[data-setting='conditions'], fieldset[data
 .bend-callout.late :is(.bend-arrow, .bend-distance) { color: var(--redline); }
 
 /* The road strip, above the postmile. */
+body.in-patrol .minimap {
+  width: clamp(134px, 21vw, 216px); height: auto; aspect-ratio: 1;
+  background: rgb(7 19 24 / 82%); border: 2px solid rgb(241 244 240 / 62%);
+}
 .minimap {
   position: absolute; left: var(--edge); bottom: calc(var(--edge) + 84px);
   width: 80px; height: clamp(110px, min(30vh, 100vh - 330px), 300px);

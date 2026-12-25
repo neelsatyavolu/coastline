@@ -1,0 +1,185 @@
+/** Static meshes built once from the town layout: road surfaces, sidewalks and highway walls. */
+import * as THREE from 'three';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { PROFILES, type Town } from './layout';
+import { sampleAt, type Path } from './path';
+import { phases } from './signals';
+
+const CLASS = { local: 0, arterial: 1, highway: 2 } as const;
+
+class Builder {
+  readonly position: number[] = [];
+  readonly uv: number[] = [];
+  readonly road: number[] = [];
+  readonly info: number[] = [];
+  readonly index: number[] = [];
+
+  vertex(x: number, y: number, z: number, along = 0, across = 0, info: readonly number[] = [-1, 0, 0, 0]) {
+    this.position.push(x, y, z);
+    this.uv.push(x / 7, z / 7);
+    this.road.push(along, across);
+    this.info.push(...info);
+    return this.position.length / 3 - 1;
+  }
+
+  /** Wound so the face points up when a, b run along the left edge and c, d back down the right. */
+  quad(a: number, b: number, c: number, d: number) {
+    this.index.push(a, c, b, a, d, c);
+  }
+
+  /** A strip between two offsets either side of a path, + to the right of travel. */
+  ribbon(path: Path, left: number, right: number, y: number, info: readonly number[], from = 0, to = path.length) {
+    let previous: [number, number] | null = null;
+    const add = (s: number) => {
+      const q = sampleAt(path, s);
+      const rx = -q.tz, rz = q.tx;
+      const a = this.vertex(q.x + rx * left, y, q.z + rz * left, s, left, info);
+      const b = this.vertex(q.x + rx * right, y, q.z + rz * right, s, right, info);
+      if (previous) this.quad(previous[0], a, b, previous[1]);
+      previous = [a, b];
+    };
+    add(from);
+    for (let i = 1; i < path.cum.length - 1; i++) if (path.cum[i]! > from && path.cum[i]! < to) add(path.cum[i]!);
+    add(to);
+  }
+
+  disc(x: number, z: number, radius: number, y: number, info: readonly number[] = [-1, 0, 0, 0]) {
+    const centre = this.vertex(x, y, z, 0, 0, info);
+    const n = 28;
+    const first = this.position.length / 3;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      this.vertex(x + Math.cos(a) * radius, y, z + Math.sin(a) * radius, 0, 0, info);
+    }
+    for (let i = 0; i < n; i++) this.index.push(centre, first + ((i + 1) % n), first + i);
+  }
+
+  rect(x: number, z: number, hw: number, hd: number, yaw: number, y: number, info: readonly number[]) {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    const corner = (a: number, b: number) =>
+      this.vertex(x + a * c + b * s, y, z - a * s + b * c, a, b, info);
+    const v = [corner(-hw, -hd), corner(hw, -hd), corner(hw, hd), corner(-hw, hd)];
+    this.index.push(v[0]!, v[2]!, v[1]!, v[0]!, v[3]!, v[2]!);
+  }
+
+  build(): THREE.BufferGeometry {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.position, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    geometry.setAttribute('aRoad', new THREE.Float32BufferAttribute(this.road, 2));
+    geometry.setAttribute('aInfo', new THREE.Float32BufferAttribute(this.info, 4));
+    geometry.setIndex(this.index);
+    geometry.computeVertexNormals();
+    // Ribbons wind either way along a path; every face of this ground points up.
+    const normal = geometry.getAttribute('normal') as THREE.BufferAttribute;
+    for (let i = 0; i < normal.count; i++) normal.setXYZ(i, 0, 1, 0);
+    geometry.computeBoundingSphere();
+    return geometry;
+  }
+}
+
+/** Carriageways with their paint, bare junctions, cul-de-sac turning circles and parking lots. */
+export function roadGeometry(town: Town): THREE.BufferGeometry {
+  const b = new Builder();
+  for (const road of town.roads) {
+    const prof = PROFILES[road.cls];
+    const start = town.nodes[road.from]!, end = town.nodes[road.to]!;
+    const clearFrom = start.roads.length > 2 ? start.radius : 0;
+    const clearTo = road.path.length - (end.roads.length > 2 ? end.radius : end.roads.length === 1 ? 10 : 0);
+    const flags = (phases(end.id) ? 1 : 0) + (phases(start.id) ? 2 : 0);
+    const half = road.cls === 'highway' ? prof.walk : prof.kerb;
+    b.ribbon(road.path, -half, half, 0.05, [CLASS[road.cls], clearFrom, clearTo, flags]);
+  }
+  for (const node of town.nodes) {
+    if (node.roads.length > 2) b.disc(node.x, node.z, node.radius + 1, 0.06);
+    if (node.roads.length === 1) b.disc(node.x, node.z, 13, 0.055);
+  }
+  for (const pad of town.pads) b.rect(pad.x, pad.z, pad.hw, pad.hd, pad.yaw, 0.045, [3, pad.hd, 0, 0]);
+  return b.build();
+}
+
+/** Sidewalks along the main roads and streets, and the paved ring round each turning circle. */
+export function walkGeometry(town: Town): THREE.BufferGeometry {
+  const b = new Builder();
+  for (const road of town.roads) {
+    if (road.cls === 'highway') continue;
+    const prof = PROFILES[road.cls];
+    b.ribbon(road.path, prof.kerb, prof.walk, 0.03, [-1, 0, 0, 0]);
+    b.ribbon(road.path, -prof.walk, -prof.kerb, 0.03, [-1, 0, 0, 0]);
+  }
+  for (const node of town.nodes) {
+    if (node.roads.length === 1) b.disc(node.x, node.z, 15.2, 0.035);
+    else if (node.roads.length > 2) b.disc(node.x, node.z, node.radius + 3.5, 0.035);
+  }
+  return b.build();
+}
+
+/** Sound walls on the highway's verges and the jersey barrier down its median. */
+export function wallGeometry(town: Town): THREE.BufferGeometry {
+  const position: number[] = [];
+  const index: number[] = [];
+  for (const wall of town.walls) {
+    const profile = wall.kind === 'sound'
+      ? [[-0.15, 0], [-0.15, wall.height], [0.15, wall.height], [0.15, 0]]
+      : [[-0.35, 0], [-0.12, 0.3], [-0.1, wall.height], [0.1, wall.height], [0.12, 0.3], [0.35, 0]];
+    const p = wall.path;
+    let previous = -1;
+    for (let i = 0; i < p.cum.length; i++) {
+      const q = sampleAt(p, p.cum[i]!);
+      const rx = -q.tz, rz = q.tx;
+      const first = position.length / 3;
+      for (const [a, y] of profile) position.push(q.x + rx * a!, y!, q.z + rz * a!);
+      if (previous >= 0) {
+        for (let k = 0; k < profile.length - 1; k++) {
+          index.push(previous + k, previous + k + 1, first + k + 1, previous + k, first + k + 1, first + k);
+        }
+      }
+      previous = first;
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setIndex(index);
+  const flat = geometry.toNonIndexed();
+  flat.computeVertexNormals();
+  return flat;
+}
+
+/** A gable roof one unit wide, deep and tall, ridge along local X, sitting on y = 0. */
+export function roofGeometry(): THREE.BufferGeometry {
+  const v = [
+    -0.5, 0, -0.5, 0.5, 0, -0.5, 0.5, 1, 0, -0.5, 1, 0,
+    0.5, 0, 0.5, -0.5, 0, 0.5, -0.5, 1, 0, 0.5, 1, 0,
+    -0.5, 0, 0.5, -0.5, 0, -0.5, -0.5, 1, 0,
+    0.5, 0, -0.5, 0.5, 0, 0.5, 0.5, 1, 0,
+  ];
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  geometry.setIndex([0, 3, 2, 0, 2, 1, 4, 7, 6, 4, 6, 5, 8, 10, 9, 11, 13, 12]);
+  const flat = geometry.toNonIndexed();
+  flat.computeVertexNormals();
+  return flat;
+}
+
+/** A rounded shrub of three lumpy mounds, about a metre across, sitting on y = 0.
+ * Darker toward the ground, through vertex colours the instance colour multiplies. */
+export function shrubGeometry(): THREE.BufferGeometry {
+  const mounds = ([[0, 0.38, 0, 0.45], [-0.26, 0.27, 0.11, 0.32], [0.27, 0.29, -0.07, 0.34]] as const).map(([x, y, z, r]) => {
+    // Welded, so the lumps displace shared corners and the normals come out smooth.
+    const mound = mergeVertices(new THREE.IcosahedronGeometry(r, 1).deleteAttribute('uv').deleteAttribute('normal'));
+    const p = mound.attributes.position!;
+    for (let i = 0; i < p.count; i++) {
+      const px = p.getX(i), py = p.getY(i), pz = p.getZ(i);
+      const lump = 1 + 0.13 * Math.sin(px * 17.1 + pz * 5.3) * Math.cos(py * 13.7 + px * 3.1);
+      p.setXYZ(i, px * lump + x, Math.max(py * lump * 0.85 + y, 0), pz * lump + z);
+    }
+    return mound;
+  });
+  const shrub = mergeGeometries(mounds)!;
+  shrub.computeVertexNormals();
+  const p = shrub.attributes.position!;
+  const colour = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) colour.fill(0.55 + 0.45 * Math.min(1, p.getY(i) / 0.8), i * 3, i * 3 + 3);
+  shrub.setAttribute('color', new THREE.BufferAttribute(colour, 3));
+  return shrub;
+}

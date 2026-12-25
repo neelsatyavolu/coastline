@@ -14,9 +14,13 @@ const PEDAL_SLACK = 0.03;
 /** Some triggers stop a hair short of 1; from here up the pedal is on the floor. */
 const PEDAL_FLOOR = 0.98;
 
-const BUTTON = { handbrake: 0, race: 1, reset: 2, camera: 3, shiftDown: 4, shiftUp: 5, brake: 6, throttle: 7, menu: 9 } as const;
+const BUTTON = {
+  handbrake: 0, race: 1, reset: 2, camera: 3, shiftDown: 4, shiftUp: 5, brake: 6, throttle: 7, menu: 9,
+  dpadLeft: 14, dpadRight: 15,
+} as const;
 const PRESSES: ReadonlyArray<readonly [number, Action]> = [
   [BUTTON.camera, 'camera'], [BUTTON.reset, 'reset'], [BUTTON.race, 'race'], [BUTTON.menu, 'menu'],
+  [BUTTON.dpadLeft, 'targetPrev'], [BUTTON.dpadRight, 'targetNext'],
 ];
 
 /** The parts of a browser `Gamepad` that are read. */

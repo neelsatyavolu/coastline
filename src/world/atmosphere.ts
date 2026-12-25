@@ -156,7 +156,11 @@ export function bindAtmosphere(uniforms: Record<string, THREE.IUniform>): void {
 
 /** Wraps a built-in material so it receives the haze uniforms. */
 export function hazed<T extends THREE.Material>(material: T): T {
+  const source = material.onBeforeCompile.toString();
   const previous = material.onBeforeCompile.bind(material);
+  // three.js caches programs by onBeforeCompile's source; keep the wrapped patch's in the key.
+  const key = material.customProgramCacheKey.bind(material);
+  material.customProgramCacheKey = () => `${key()}|${source}`;
   material.onBeforeCompile = (shader, renderer) => {
     previous(shader, renderer);
     bindAtmosphere(shader.uniforms);

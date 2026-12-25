@@ -3,6 +3,7 @@ import type { Controls } from '../car/physics';
 import { browserPad, createGamepadDriver } from './gamepad';
 
 export type Action =
+  | 'targetPrev' | 'targetNext'
   | 'camera' | 'reset' | 'autopilot' | 'driveStyle' | 'mute' | 'hud' | 'fullscreen' | 'menu' | 'race' | 'photo' | 'warp' | 'pit'
   | `view${1 | 2 | 3 | 4 | 5 | 6 | 7}`;
 
@@ -17,6 +18,7 @@ const HELD = {
 const PRESSED: Record<string, Action> = {
   KeyC: 'camera', KeyR: 'reset', KeyP: 'autopilot', KeyN: 'driveStyle', KeyM: 'mute', KeyH: 'hud', KeyF: 'fullscreen', Escape: 'menu',
   Enter: 'race', NumpadEnter: 'race',
+  KeyZ: 'targetPrev', KeyX: 'targetNext',
   KeyO: 'photo',
   KeyT: 'warp',
   KeyV: 'pit',
@@ -29,7 +31,7 @@ const PRESSABLE = 'button, a[href], input, select, textarea, summary';
 /** Work from any screen, the pause sheet included. */
 const ALWAYS = new Set<Action>(['menu', 'fullscreen', 'photo']);
 
-const DRIVING = new Set<string>([...Object.values(HELD).flat(), 'KeyQ', 'KeyE']);
+const DRIVING = new Set<string>([...Object.values(HELD).flat(), 'KeyQ', 'KeyE', 'KeyJ']);
 
 /** Turns the set of held keys into pedal and wheel positions. */
 export function controlsFrom(held: ReadonlySet<string>, shiftUp: boolean, shiftDown: boolean): Controls {
@@ -50,6 +52,7 @@ export interface Input {
    * by this call, and gamepad buttons raise their actions during it.
    */
   read(): Controls;
+  readonly horn: boolean;
   /** True while the game, not a menu, owns the keyboard and pad. */
   driving: boolean;
   release(): void;
@@ -57,13 +60,20 @@ export interface Input {
 
 export function createInput(
   surface: HTMLElement,
-  on: { action(a: Action): void; look(yaw: number, pitch: number): void; zoom(steps: number): void },
+  on: {
+    action(a: Action): void;
+    look(yaw: number, pitch: number): void;
+    zoom(steps: number): void;
+    /** Identify a moving target on press, then commit on release if it was a tap. */
+    pick?(clientX: number, clientY: number): (() => void) | undefined;
+  },
 ): Input {
   const held = new Set<string>();
   let up = false;
   let down = false;
   let driving = false;
-  let drag: { x: number; y: number } | null = null;
+  let padHorn = false;
+  let drag: { id: number; x: number; y: number; pick?: () => void } | null = null;
   const gamepad = createGamepadDriver();
   const readPad = browserPad();
 
@@ -86,29 +96,44 @@ export function createInput(
     held.add(event.code);
   });
   addEventListener('keyup', (event) => held.delete(event.code));
-  addEventListener('blur', () => held.clear());
+  addEventListener('blur', () => { held.clear(); drag = null; });
 
   surface.addEventListener('pointerdown', (event) => {
-    drag = { x: event.clientX, y: event.clientY };
+    if (!event.isPrimary) return;
+    const { clientX: x, clientY: y } = event;
+    const pick = driving && event.button === 0 ? on.pick?.(x, y) : undefined;
+    drag = { id: event.pointerId, x, y, pick };
     surface.setPointerCapture(event.pointerId);
   });
   surface.addEventListener('pointermove', (event) => {
-    if (!drag) return;
-    on.look((event.clientX - drag.x) * -0.005, (event.clientY - drag.y) * 0.004);
-    drag = { x: event.clientX, y: event.clientY };
+    if (!drag || drag.id !== event.pointerId) return;
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    if (drag.pick && Math.hypot(dx, dy) <= 5) return;
+    drag.pick = undefined;
+    on.look(dx * -0.005, dy * 0.004);
+    drag.x = event.clientX;
+    drag.y = event.clientY;
   });
   for (const end of ['pointerup', 'pointercancel'] as const) {
-    surface.addEventListener(end, () => { drag = null; });
+    surface.addEventListener(end, (event) => {
+      if (!drag || drag.id !== event.pointerId) return;
+      if (end === 'pointerup' && driving && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) <= 5) drag.pick?.();
+      drag = null;
+    });
   }
   surface.addEventListener('wheel', (event) => {
     event.preventDefault();
+    if (drag) drag.pick = undefined;
     on.zoom(Math.sign(event.deltaY));
   }, { passive: false });
 
   return {
+    get horn() { return driving && (held.has('KeyJ') || padHorn); },
     read() {
       // The pad has no events, so its buttons are noticed here, once a frame.
-      for (const action of gamepad.poll(readPad())) {
+      const pad = readPad();
+      padHorn = !!pad?.buttons[10]?.pressed;
+      for (const action of gamepad.poll(pad)) {
         if (driving || ALWAYS.has(action)) on.action(action);
       }
       const keys = controlsFrom(held, up, down);
@@ -119,7 +144,7 @@ export function createInput(
     get driving() { return driving; },
     set driving(next: boolean) {
       driving = next;
-      if (!next) held.clear();
+      if (!next) { held.clear(); drag = null; }
     },
     release() { held.clear(); },
   };

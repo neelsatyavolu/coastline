@@ -5,6 +5,7 @@ import type { PlaySampleOptions, SamplePlayer } from '../samples/player';
 import type { BusBuffers, LoadedSample } from '../types';
 import type { CarId } from '../../car/catalog/types';
 import type { EngineRecipe } from './recipes';
+import { sampleCarOf } from '../samples/manifest';
 
 const INT16_SCALE = 1 / 32768;
 const MAX_SAMPLE_BLEND = 0.54;
@@ -132,7 +133,7 @@ export class EngineSampleLayer {
   private syncBands(): void {
     if (!this.samples) return;
     this.lastDecodedBytes = this.samples.getDecodedBytes();
-    const list = this.samples.getSamplesForCar(this.carId);
+    const list = this.samples.getSamplesForCar(sampleCarOf(this.carId));
 
     const onList: IndexedBand[] = [];
     const offList: IndexedBand[] = [];

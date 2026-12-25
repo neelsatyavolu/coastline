@@ -1,8 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CARS } from '../src/car/catalog';
-import { PATROL } from '../src/car/catalog/patrol';
+import { CARS, POLICE_CARS } from '../src/car/catalog';
 import { rpmLabel } from '../src/car/dashScreen';
 import {
   LIMITS, REQUIRED_NODES, WHEELS, apply, meshCentreInParent, originOf, readGlbJson, summariseGlb, type GlbSummary,
@@ -12,7 +11,7 @@ import { camberOf, cornerOf, smallestAxis } from '../src/car/modelGeometry';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const built = (model: string): string => path.join(ROOT, 'public/assets', model);
 
-describe.each([...CARS, PATROL].map((entry) => [entry.spec.id, entry] as const))('the %s model', (_id, { spec, look }) => {
+describe.each([...CARS, ...POLICE_CARS].map((entry) => [entry.spec.id, entry] as const))('the %s model', (_id, { spec, look }) => {
   const file = built(look.model);
   let glb: GlbSummary;
   beforeAll(() => {

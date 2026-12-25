@@ -1,13 +1,14 @@
 /** How one driver moves: car following, bends, keeping to the lane and recovery. */
 import { landLimit } from '../../car/barriers';
 import { clamp, damp, wrapAngle } from '../../core/math';
+import { hash } from '../../core/noise';
 import { bendLimit } from '../../world/bendSpeed';
 import { barrierSea, laneCount } from '../../world/lanes';
 import { roadCurvature } from '../../world/road';
 import { specOf } from '../specs';
 import { chooseLane, laneU, mergeLimit } from './lanes';
 import {
-  halfLength, halfWidth, perMetre, pulledOver, reachAcross, reachAlong, type Player, type Vehicle,
+  halfLength, halfWidth, PATIENCE, perMetre, pulledOver, reachAcross, reachAlong, type Player, type Vehicle,
 } from './state';
 
 const MIN_GAP = 3;
@@ -37,12 +38,38 @@ const SHOVED_BRAKE = 1.5;
 /** Fastest that overlapping vehicles are eased apart, metres per step. */
 const EASE = 0.05;
 
+/** How far up the road from a fleeing car drivers notice the sirens behind it: the most
+ * alert at SIREN_FAR, the least at SIREN_NEAR, m. */
+const SIREN_NEAR = 110;
+const SIREN_FAR = 280;
+/** Share of its pace a driver keeps while getting over for sirens. */
+const SIREN_PACE = 0.8;
+/** Seconds a driver who has heard the sirens waits before moving over again. */
+const SIREN_SETTLE = 0.6;
+
+/**
+ * Whether this driver has heard a chase and is getting out of its way: from when the
+ * fleeing car comes within earshot up the road until the cruiser after it has gone by.
+ */
+export function hearsChase(car: Vehicle, chase: Player | null, cop: Player | null): boolean {
+  if (!chase || car.stun > 0 || chase.vs < 8) return false;
+  const reach = SIREN_NEAR + (SIREN_FAR - SIREN_NEAR) * hash(car.id, 7);
+  const fromChase = car.s - chase.s;
+  if (fromChase > reach) return false;
+  if (fromChase > -halfLength(car) - chase.halfLength - 4) return true;
+  // Passed by the suspect: stay over until the cruiser has gone by too.
+  const fromCop = cop ? car.s - cop.s : -Infinity;
+  return fromCop > -14 && fromCop < 400;
+}
+
 export interface Leader {
   /** Bumper-to-bumper distance, metres. */
   readonly gap: number;
   /** Its speed in the follower's direction of travel; negative if head-on. */
   readonly speed: number;
   readonly isPlayer: boolean;
+  /** It is the car the police are chasing. */
+  readonly isChase?: boolean;
 }
 
 /** The Intelligent Driver Model. `gap` is infinite on an open road. */
@@ -70,16 +97,16 @@ export function bendSpeed(car: Vehicle): number {
 }
 
 /** The nearest thing ahead that shares this driver's strip of road. */
-export function leaderOf(car: Vehicle, others: readonly Vehicle[], player: Player | null): Leader | null {
+export function leaderOf(car: Vehicle, others: readonly Vehicle[], player: Player | null, chase: Player | null = null): Leader | null {
   let best: Leader | null = null;
-  const consider = (s: number, u: number, length: number, width: number, vs: number, isPlayer: boolean): void => {
+  const consider = (s: number, u: number, length: number, width: number, vs: number, isPlayer: boolean, isChase = false): void => {
     const ahead = (s - car.s) * car.dir;
     if (ahead <= 0 || ahead > 220) return;
     const margin = isPlayer ? 0.55 : 0.25;
     if (Math.abs(u - car.u) > width + halfWidth(car) + margin) return;
     const bumpers = ahead - length - halfLength(car);
     const gap = isPlayer ? bumpers - PLAYER_BERTH : bumpers;
-    if (best === null || gap < best.gap) best = { gap, speed: vs * car.dir, isPlayer };
+    if (best === null || gap < best.gap) best = { gap, speed: vs * car.dir, isPlayer, isChase };
   };
   for (const other of others) {
     if (other.id === car.id) continue;
@@ -88,11 +115,14 @@ export function leaderOf(car: Vehicle, others: readonly Vehicle[], player: Playe
     consider(other.s, joining ? car.u : other.u, reachAlong(other), reachAcross(other), other.v * other.dir, false);
   }
   if (player) consider(player.s, player.u, player.halfLength, player.halfWidth, player.vs, true);
+  if (chase) consider(chase.s, chase.u, chase.halfLength, chase.halfWidth, chase.vs, false, true);
   return best;
 }
 
 /** Counts how long the player has been held up behind this driver. */
-export function patience(car: Vehicle, player: Player | null, dt: number): number {
+export function patience(car: Vehicle, player: Player | null, dt: number, chase: Player | null = null): number {
+  // Sirens coming: over to the verge, whichever way the driver is going.
+  if (hearsChase(car, chase, player)) return Math.max(car.held, PATIENCE);
   if (!player || car.dir < 0) return 0;
   const lead = car.s - player.s;
   // Once pulled over, stay there until the player is well past (or gives up).
@@ -139,14 +169,15 @@ export function keepInside(car: Vehicle): Vehicle {
 }
 
 /** One fixed step of an ordinary or recovering driver. */
-export function drive(car: Vehicle, others: readonly Vehicle[], player: Player | null, dt: number): Vehicle {
+export function drive(car: Vehicle, others: readonly Vehicle[], player: Player | null, dt: number, chase: Player | null = null): Vehicle {
   const spec = specOf(car.kind);
   if (car.stun > 0) return keepInside(tumble(car, player, dt));
-  const leader = leaderOf(car, others, player);
+  const leader = leaderOf(car, others, player, chase);
   const headOn = leader !== null && leader.speed < -2;
-  const held = patience(car, player, dt);
+  const held = patience(car, player, dt, chase);
   const cruising = bendSpeed(car);
-  const lane = chooseLane(car, others, player, cruising, held > 1);
+  const siren = held >= PATIENCE && hearsChase(car, chase, player);
+  const lane = chooseLane(car, others, player, cruising, held > 1, siren ? SIREN_SETTLE : undefined);
   const since = lane === car.lane ? car.since + dt : 0;
   // With a lane free outside, a driver holding someone up moves over instead of onto the verge.
   const outermost = laneCount(car.s) < lane + 1.92;
@@ -154,7 +185,10 @@ export function drive(car: Vehicle, others: readonly Vehicle[], player: Player |
   // back would be into the path of whoever it pulled over for.
   const over = (car.u - laneU(lane, car.dir)) * car.dir > 0.8;
   const waiting = pulledOver({ held }) && (outermost || over);
-  const wanted = Math.min(waiting ? Math.min(TURNOUT_SPEED, cruising) : cruising, mergeLimit(car));
+  // For sirens a driver gets over first and slows once out of the way, not the other way round.
+  const clearing = siren && waiting && Math.abs(laneU(lane, car.dir) + car.dir * (car.bias + TURNOUT) - car.u) > 0.7;
+  const slowTo = clearing ? Math.max(TURNOUT_SPEED, cruising * SIREN_PACE) : TURNOUT_SPEED;
+  const wanted = Math.min(waiting ? Math.min(slowTo, cruising) : cruising, mergeLimit(car));
   let accel = idm(car.v, wanted, leader?.gap ?? Infinity, leader?.speed ?? 0, spec.accel);
   // The model alone eases off too gently to follow a falling limit into a bend.
   if (car.v > wanted) accel = Math.min(accel, Math.max(-HARD_BRAKE, (wanted - car.v) * OVER_SPEED));
@@ -162,7 +196,7 @@ export function drive(car: Vehicle, others: readonly Vehicle[], player: Player |
   if (waiting && !leader) accel = Math.max(accel, -2.6);
   if (headOn && leader.gap < 90) accel = Math.min(accel, -clamp((car.v * car.v) / Math.max(leader.gap, 4), 1, HARD_BRAKE));
   // Someone coming the wrong way: get over towards the verge.
-  const dodging = headOn && leader.isPlayer && leader.gap < 110;
+  const dodging = headOn && (leader.isPlayer || !!leader.isChase) && leader.gap < 110;
   const away = dodging ? 2.1 : waiting ? TURNOUT : 0;
   const target = laneU(lane, car.dir) + car.dir * (car.bias + away);
   const across = target - car.u;
@@ -174,7 +208,7 @@ export function drive(car: Vehicle, others: readonly Vehicle[], player: Player |
   // A car can only move sideways while it rolls, except one stranded across the
   // road: it has to shuffle home or it and the car facing it would wait forever.
   const stranded = car.u * car.dir < STRAY && v < 3;
-  const rolling = Math.min(dodging ? 3.4 : waiting ? 1.7 : 1.1, v * (dodging ? 0.16 : waiting ? 0.14 : 0.09));
+  const rolling = Math.min(dodging ? 3.4 : siren ? 2.4 : waiting ? 1.7 : 1.1, v * (dodging ? 0.16 : siren ? 0.2 : waiting ? 0.14 : 0.09));
   const reach = stranded ? Math.max(rolling, SHUFFLE) : rolling;
   const vu = blocked ? 0 : damp(car.vu, clamp(across * 0.9, -reach, reach), 5, dt);
   const slide = Math.atan2(vu * car.dir, Math.max(v, 4));

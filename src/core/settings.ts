@@ -12,6 +12,7 @@ export interface Preferences {
   readonly units: 'mph' | 'kmh';
   readonly quality: Quality;
   readonly volume: number;
+  readonly sirenVolume: number;
   readonly traffic: TrafficLevel;
   /** Time of day and weather. */
   readonly conditions: ConditionsId;
@@ -23,7 +24,7 @@ export interface Preferences {
 
 export const DEFAULTS: Preferences = {
   assist: 'full', transmission: 'auto', units: 'mph', quality: 'auto', volume: 0.8, traffic: 'light', conditions: 'golden',
-  damage: 'on', selfDrive: 'standard',
+  damage: 'on', sirenVolume: 1, selfDrive: 'standard',
 };
 
 const KEY = 'coastline.preferences';
@@ -35,11 +36,13 @@ const oneOf = <T extends string>(value: unknown, allowed: readonly T[], fallback
 export function parsePreferences(raw: unknown): Preferences {
   const data = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const volume = Number(data.volume);
+  const sirenVolume = Number(data.sirenVolume);
   return {
     assist: oneOf(data.assist, ['full', 'sport', 'off'], DEFAULTS.assist),
     transmission: oneOf(data.transmission, ['auto', 'manual'], DEFAULTS.transmission),
     units: oneOf(data.units, ['mph', 'kmh'], DEFAULTS.units),
     quality: oneOf(data.quality, ['auto', 'high', 'low'], DEFAULTS.quality),
+    sirenVolume: Number.isFinite(sirenVolume) ? clamp01(sirenVolume) : DEFAULTS.sirenVolume,
     volume: Number.isFinite(volume) ? clamp01(volume) : DEFAULTS.volume,
     traffic: oneOf(data.traffic, ['off', 'light', 'busy'], DEFAULTS.traffic),
     conditions: oneOf(data.conditions, CONDITIONS, DEFAULTS.conditions),

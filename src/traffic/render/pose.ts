@@ -2,22 +2,33 @@
 import * as THREE from 'three';
 import { clamp } from '../../core/math';
 import { roadCurvature } from '../../world/road';
+import { patrolRoad } from '../../world/roadProfile';
 import { surfaceHeight } from '../../world/terrain';
 import { headingOf, worldX, type Vehicle } from '../sim/state';
 
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const tilt = new THREE.Matrix4();
 
+/** On the grid yaw is a compass heading. Steering follows path curvature. */
+export function wheelSteer(car: Vehicle, wheelbase: number): number {
+  if (!patrolRoad) return Math.atan(2.8 * roadCurvature(car.s + car.dir * 4) * car.dir) + (car.stun > 0 ? 0 : car.yaw * 0.6);
+  if (car.stun || Math.abs(car.v) < 0.5) return 0;
+  return clamp(Math.atan(wheelbase * car.yawRate / car.v), -0.55, 0.55);
+}
+
 /** Blends two simulation states of one vehicle. */
 export function blend(from: Vehicle, to: Vehicle, t: number): Vehicle {
-  let turn = to.yaw - from.yaw;
+  // A vehicle circling a city block switches its base axis twice per lap.
+  const fromYaw = from.yaw + (from.dir === to.dir ? 0 : Math.PI);
+  let turn = to.yaw - fromYaw;
   if (turn > Math.PI) turn -= Math.PI * 2;
   if (turn < -Math.PI) turn += Math.PI * 2;
   return {
     ...to,
     s: from.s + (to.s - from.s) * t,
     u: from.u + (to.u - from.u) * t,
-    yaw: from.yaw + turn * t,
+    yaw: fromYaw + turn * t,
+    yawRate: from.yawRate + (to.yawRate - from.yawRate) * t,
     wheel: from.wheel + (to.wheel - from.wheel) * t,
   };
 }
@@ -41,7 +52,7 @@ export function place(
   const z = originS - car.s;
   ground.makeRotationFromEuler(euler.set(pitch, -headingOf(car), roll, 'YXZ')).setPosition(x, y, z);
 
-  const lateral = car.v * car.v * roadCurvature(car.s) * car.dir;
+  const lateral = patrolRoad ? car.v * car.yawRate : car.v * car.v * roadCurvature(car.s) * car.dir;
   if (leans) {
     const lean = car.stun > 0 ? 0 : -Math.atan(lateral / 9.81);
     return body.copy(ground).multiply(tilt.makeRotationZ(clamp(lean, -0.7, 0.7)));

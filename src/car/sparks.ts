@@ -1,8 +1,8 @@
 /** Sparks thrown from wherever the bodywork is being hit or dragged. */
 import * as THREE from 'three';
-import { barrierSea } from '../world/lanes';
-import { roadHeading } from '../world/road';
-import { boxCoords, landLimit, reachAcross } from './barriers';
+import { TOWN_GROUND } from '../patrol/town/ground';
+import { patrolRoad } from '../world/roadProfile';
+import { boxCoords, COAST_CORRIDOR, reachAcross } from './barriers';
 import { bodyAhead, type CarSpec } from './catalog/types';
 import type { CarState } from './physics';
 
@@ -22,11 +22,12 @@ export function contactOffset(
   spec: CarSpec, car: Pick<CarState, 'x' | 'z' | 'heading' | 'vf'>, previousVf: number,
   out: ContactSide = { x: 0, z: 0 },
 ): ContactSide {
-  const { s, u } = boxCoords(spec, car.x, car.z, car.heading);
-  const road = roadHeading(s);
+  const corridor = patrolRoad ? TOWN_GROUND.corridor : COAST_CORRIDOR;
+  const { s, u } = boxCoords(spec, car.x, car.z, car.heading, corridor);
+  const road = corridor.heading(s);
   const relative = car.heading - road;
   const extent = reachAcross(spec, relative);
-  const side = u + extent > barrierSea(s) - 0.3 ? 1 : u - extent < landLimit(s) + 0.3 ? -1 : 0;
+  const side = u + extent > corridor.right(s) - 0.3 ? 1 : u - extent < corridor.left(s) + 0.3 ? -1 : 0;
   // The middle of the body, ahead of the centre of mass on some cars.
   const ahead = bodyAhead(spec);
   if (side !== 0) {

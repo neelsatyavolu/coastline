@@ -67,13 +67,22 @@ function shape(source: Standard, rule: MaterialRule, paint: number): Standard {
 }
 
 /** Car materials are lit by the sun only where `sun.value` says it reaches the car. */
-function shade(material: Standard, sun: { value: number }, paint: boolean): void {
+function shade(material: Standard, sun: { value: number }, paint: boolean, spill?: THREE.Color): void {
   material.onBeforeCompile = (shader) => {
     bindAtmosphere(shader.uniforms);
     shader.uniforms.uCarSun = sun;
     shader.uniforms.uCabinFill = cabinFill;
     // The haze colour follows the sky through the day and the weather.
     shader.uniforms.uCabinSky = atmosphere.uHazeNear;
+    if (spill) {
+      shader.uniforms.uLightBar = { value: spill };
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform vec3 uLightBar;')
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+          // Soft light reflected by the windscreen, strongest on the tops of the controls.
+          float bounce = max(0.0, dot(normal, vec3(0.0, 0.92, 0.39)));
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * (vec3(0.10, 0.14, 0.20) + uLightBar * bounce);`);
+    }
     // Seen from inside the cabin, the paint's far face is bare carbon, not mirrored lettering.
     if (paint && material.normalMap) {
       shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
@@ -92,7 +101,7 @@ function shade(material: Standard, sun: { value: number }, paint: boolean): void
           clearcoatSpecularDirect *= uCarSun;
         #endif`);
   };
-  material.customProgramCacheKey = () => (paint ? 'car-paint' : 'car');
+  material.customProgramCacheKey = () => (spill ? 'patrol-cabin' : paint ? 'car-paint' : 'car');
 }
 
 /**
@@ -102,11 +111,11 @@ function shade(material: Standard, sun: { value: number }, paint: boolean): void
  */
 export const cabinFill = { value: 0 };
 
-export function refine(source: Standard, look: CarLook, paint: number, sun: { value: number }): Refined {
+export function refine(source: Standard, look: CarLook, paint: number, sun: { value: number }, spill?: THREE.Color): Refined {
   const rule = ruleFor(look, source.name);
   const material = shape(source, rule, paint);
   material.name = source.name;
-  shade(material, sun, rule.role === 'paint');
+  shade(material, sun, rule.role === 'paint', rule.role === 'cabin' ? spill : undefined);
   return { material, role: rule.role, castShadow: rule.shadow ?? CASTS[rule.role] };
 }
 

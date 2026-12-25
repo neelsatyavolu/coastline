@@ -1,8 +1,9 @@
 /** Start screen, loading state, the pause sheet and the garage in both. */
-import { carById } from '../car/catalog';
+import { carById, isPolice } from '../car/catalog';
 import { browserPad } from '../core/gamepad';
 import { parsePreferences, type Preferences } from '../core/settings';
 import { loadProgress } from '../game/progress';
+import { patrolRoad } from '../world/roadProfile';
 import type { GarageChoice } from '../garage/choice';
 import { applyIntent, createPadMenu } from '../garage/padMenu';
 import { createGarageScreen } from '../garage/screen';
@@ -27,7 +28,7 @@ export interface Menu {
 }
 
 export interface MenuEvents {
-  start(watch: boolean): void;
+  start(watch: boolean, roadside?: boolean): void;
   resume(): void;
   pause(): void;
   change(next: Preferences): void;
@@ -57,6 +58,12 @@ export function createMenu(initial: Preferences, choice: GarageChoice, on: MenuE
   const pauseGarage = element('pause-garage');
   const settings = element<HTMLFormElement>('settings');
   const garageForm = element<HTMLFormElement>('garage');
+  const patrol = isPolice(choice.car) && patrolRoad;
+  if (patrol) {
+    garageForm.querySelector('[name="traffic"][value="light"] + span')!.textContent = 'City';
+    garageForm.querySelector('[name="traffic"][value="busy"] + span')!.textContent = 'Rush hour';
+  }
+  const trafficNames = patrol ? { off: 'no traffic', light: 'city traffic', busy: 'rush hour' } : TRAFFIC_NAMES;
   let preferences = initial;
   let busy = false;
 
@@ -65,7 +72,7 @@ export function createMenu(initial: Preferences, choice: GarageChoice, on: MenuE
     element('garage-summary').textContent =
       `${car}, ${CONDITION_NAMES[preferences.conditions]}, ${
         document.body.classList.contains('in-room') ? 'shared drive'
-          : document.body.classList.contains('in-race') ? 'race mode' : TRAFFIC_NAMES[preferences.traffic]}`;
+          : document.body.classList.contains('in-race') ? 'race mode' : trafficNames[preferences.traffic]}`;
   };
   const garage = createGarageScreen(garageForm, choice, initial.units, loadProgress().points, {
     choose(next) {
@@ -125,6 +132,7 @@ export function createMenu(initial: Preferences, choice: GarageChoice, on: MenuE
   };
 
   element('drive').addEventListener('click', go(() => on.start(false)));
+  element('roadside').addEventListener('click', go(() => on.start(false, true)));
   element('watch').addEventListener('click', go(() => on.start(true)));
   element('resume').addEventListener('click', () => on.resume());
   element('garage-done').addEventListener('click', () => on.resume());
@@ -190,7 +198,7 @@ export function createMenu(initial: Preferences, choice: GarageChoice, on: MenuE
       refresh();
       element('loading').hidden = true;
       element('ready').hidden = false;
-      const first = matchMedia('(pointer: coarse)').matches && choice.car !== 'patrol' ? 'watch' : 'drive';
+      const first = matchMedia('(pointer: coarse)').matches && !isPolice(choice.car) ? 'watch' : 'drive';
       element(first).focus();
     },
     fail(message) {

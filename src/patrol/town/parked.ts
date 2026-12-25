@@ -1,0 +1,86 @@
+/**
+ * Cars parked on the town's driveways, in front of the garage, and in the strip malls' lots. They are drawn with the
+ * traffic fleet and are solid, like the houses.
+ */
+import { hash } from '../../core/noise';
+import { specOf } from '../../traffic/specs';
+import type { Vehicle } from '../../traffic/sim/state';
+import { PROFILES, SegmentIndex, town } from './layout';
+
+export interface Parked {
+  readonly vehicle: Vehicle;
+  readonly x: number;
+  readonly z: number;
+  /** Half the car's width and length, and the yaw of the box they describe. */
+  readonly hw: number;
+  readonly hd: number;
+  readonly yaw: number;
+}
+
+/** Sedan, hatchback, SUV, pickup and van, the cars people keep at home. */
+const KINDS = [0, 0, 1, 2, 2, 3, 3, 4];
+const SHARE = 0.55;
+/** A driveway must be at least this long to take a car clear of the sidewalk. */
+const ROOM = 6.5;
+
+/** Width and depth of a painted bay in a mall's lot, and the share of bays taken. */
+const BAY = 2.8;
+const BAY_DEPTH = 5.2;
+const LOT_SHARE = 0.5;
+
+let parked: readonly Parked[] | null = null;
+
+/** Adds a car parked at x, z: its box lies along `yaw`'s Z axis, its nose points along `heading`. */
+function place(cars: Parked[], x: number, z: number, yaw: number, heading: number, kind: number, seed: number) {
+  const spec = specOf(kind);
+  cars.push({
+    x, z, hw: spec.width / 2, hd: spec.length / 2, yaw,
+    vehicle: {
+      id: 1_000_000 + cars.length, kind, dir: 1, s: -z, u: x, v: 0, vu: 0, yaw: heading, yawRate: 0,
+      paint: Math.floor(hash(seed, 34) * spec.paints.length), plate: Math.floor(hash(seed, 35) * 8),
+      cruise: 0, bias: 0, accel: 0, stun: 0, held: 0, wheel: 0, lane: 0, since: 0,
+    },
+  });
+}
+
+export function parkedCars(): readonly Parked[] {
+  if (parked) return parked;
+  const t = town();
+  const roads = new SegmentIndex(t.roads.map((r) => r.path), 40);
+  t.roads.forEach((r) => roads.add(r.id));
+  const cars: Parked[] = [];
+  for (const h of t.lots) {
+    if (h.kind !== 'house' || h.backs || hash(h.seed, 31) > SHARE) continue;
+    const hit = roads.nearest(h.x, h.z, 60);
+    if (!hit) continue;
+    const length = hit.distance - h.hd - PROFILES[t.roads[hit.road]!.cls].walk;
+    if (length < ROOM) continue;
+    const kind = KINDS[Math.floor(hash(h.seed, 32) * KINDS.length)]!;
+    const spec = specOf(kind);
+    // The same garage side as the scenery's driveway.
+    const side = (hash(h.seed) > 0.5 ? 1 : -1) * h.hw * 0.55;
+    const c = Math.cos(h.yaw), s = Math.sin(h.yaw);
+    const out = h.hd + 1 + spec.length / 2;
+    const x = h.x + c * side + s * out, z = h.z - s * side + c * out;
+    // Nosed in to the garage, or backed in ready to leave.
+    const heading = Math.atan2(-s, c) + (hash(h.seed, 33) < 0.3 ? Math.PI : 0);
+    place(cars, x, z, h.yaw, heading, kind, h.seed);
+  }
+  // Shoppers' cars in the painted bays of the strip-mall lots, nosed in toward the lot's edge.
+  t.pads.forEach((pad, n) => {
+    const c = Math.cos(pad.yaw), s = Math.sin(pad.yaw);
+    for (const row of [-1, 1]) {
+      const b = row * (pad.hd - BAY_DEPTH / 2 - 0.8);
+      // Between the painted lines, which fall on whole multiples of a bay's width.
+      for (let a = Math.ceil(-pad.hw / BAY) * BAY + BAY / 2; a < pad.hw - BAY / 2; a += BAY) {
+        const seed = n * 4099 + Math.round(a * 10) * 3 + row;
+        if (hash(seed, 41) > LOT_SHARE) continue;
+        const kind = KINDS[Math.floor(hash(seed, 42) * KINDS.length)]!;
+        const x = pad.x + c * a + s * b, z = pad.z - s * a + c * b;
+        const nose = row * (hash(seed, 43) < 0.2 ? -1 : 1);
+        place(cars, x, z, pad.yaw, Math.atan2(s * nose, -c * nose), kind, seed);
+      }
+    }
+  });
+  return parked = cars;
+}

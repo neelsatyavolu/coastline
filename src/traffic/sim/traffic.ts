@@ -13,6 +13,7 @@ import {
 import { laneU } from './lanes';
 import { inPath, lookRange, speedBehind } from './overtake';
 import { halfLength, halfWidth, type Player, type TrafficLevel, type Vehicle } from './state';
+import { isPolice } from '../../car/catalog';
 
 const SPAWN_EVERY = 0.3;
 /** A jump this large in one step means the player was moved, not driven. */
@@ -74,6 +75,14 @@ export interface Hit {
 export interface Traffic {
   readonly vehicles: readonly Vehicle[];
   level: TrafficLevel;
+  /** Feed passing vehicles to a stationary roadside patrol. */
+  watching: boolean;
+  /** Pose of a traffic car now driven by the pursuit, for the fleet renderer. */
+  pursued: Vehicle | null;
+  /** A car running from the police with sirens behind it, or null: drivers move over for the chase. */
+  fleeing: CarState | null;
+  /** Transfer the actual vehicle to the pursuit simulation. */
+  take(id: number): Vehicle | undefined;
   /**
    * Vehicles driven by something else (the rival): these drivers see them and
    * keep clear, but never move them or touch them. Ids must not clash with traffic.
@@ -137,13 +146,26 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
     vehicles = vehicles.filter((c) => c.s - player.s < -CLEAR_BEHIND || c.s - player.s > CLEAR_AHEAD);
   };
 
+  let watching = false;
+  // A roadside patrol watches busy traffic whatever the setting, as in the town.
+  const density = (): TrafficLevel => (watching ? 'busy' : level);
+
   const refill = (player: Player): void => {
-    vehicles = populate(level, player, random, nextId);
+    vehicles = populate(density(), player, random, nextId);
     nextId = vehicles.reduce((n, c) => Math.max(n, c.id + 1), nextId);
   };
 
   return {
     get vehicles() { return vehicles; },
+    get watching() { return watching; },
+    set watching(next) { watching = next; },
+    pursued: null,
+    fleeing: null,
+    take(id) {
+      const car = vehicles.find((v) => v.id === id);
+      if (car) vehicles = vehicles.filter((v) => v !== car);
+      return car;
+    },
     get others() { return others; },
     set others(next) { others = next; },
     get closed() { return closed; },
@@ -166,19 +188,20 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
       body = spec;
       clock += dt;
       const player = { ...playerOn(car, body), push };
+      const chase = this.fleeing && !watching ? playerOn(this.fleeing) : null;
       const speed = speedOf(car);
       const moved = last === null || Math.abs(player.s - last.s) > TELEPORT;
       if (moved && !frozen) refill(player);
       last = { s: player.s, speed };
-      if (level === 'off' && !frozen) return null;
+      if (density() === 'off' && !frozen) return null;
 
       const before = vehicles;
       const blocked = closed === null ? others : others.concat(barriersAt(closed));
       const seen = blocked.length > 0 ? before.concat(blocked) : before;
       vehicles = still
-        ? before.map((c) => (c.stun > 0 ? drive(c, seen, player, dt) : c))
-        : separate(before.map((c) => (closed === null ? null : backedOut(c, closed, before, dt)) ?? drive(c, seen, player, dt)));
-      const hit = this.contact(car, spec, spec.id !== 'patrol');
+        ? before.map((c) => (c.stun > 0 ? drive(c, seen, player, dt, chase) : c))
+        : separate(before.map((c) => (closed === null ? null : backedOut(c, closed, before, dt)) ?? drive(c, seen, player, dt, chase)));
+      const hit = this.contact(car, spec, !isPolice(spec.id));
       let cars = vehicles;
       wait -= dt;
       if (wait <= 0 && !frozen) {
@@ -188,9 +211,11 @@ export function createTraffic(hidden: Hidden, seed = 20261127, initial: TrafficL
           if (closed !== null && Math.abs(c.s - closed) < CLOSED_REACH && hidden(c.s, c.u)) return false;
           const offset = c.s - player.s;
           if (offset >= DROP_AHEAD) return false;
+          // Cars that have passed a parked patrol make room for more coming up from behind.
+          if (watching && c.dir > 0 && offset > ALWAYS_HIDDEN) return false;
           return offset > -DROP_BEHIND || (offset > -ALWAYS_HIDDEN * 1.5 && !hidden(c.s, c.u));
         });
-        const fresh = replenish(cars, level, turn, player, random, nextId, hidden);
+        const fresh = replenish(cars, density(), turn, player, random, nextId, hidden, watching);
         if (fresh && !(closed !== null && Math.abs(fresh.s - closed) < CLOSED_REACH)) {
           cars = [...cars, fresh];
           nextId++;

@@ -1,0 +1,134 @@
+/**
+ * What a car can hit in the town and what it drives on. Only buildings, highway
+ * walls, parked cars and tree trunks are solid; kerbs, sidewalks, lawns and parking lots are not.
+ */
+import type { Ground } from '../../car/physics';
+import { smoothstep } from '../../core/math';
+import { PROFILES, SegmentIndex, town, type Town } from './layout';
+import { parkedCars } from './parked';
+import { projectSegment, rectDistance } from './path';
+
+export const TOWN_HEIGHT = 30;
+/** Clearance reported when nothing solid is near. */
+const OPEN = 14;
+const CELL = 24;
+
+type Shape =
+  | { kind: 'rect'; x: number; z: number; hw: number; hd: number; yaw: number }
+  | { kind: 'wall'; wall: number; index: number; radius: number }
+  | { kind: 'circle'; x: number; z: number; r: number };
+
+interface Index {
+  readonly town: Town;
+  readonly cells: Map<number, Shape[]>;
+  readonly roads: SegmentIndex;
+}
+
+const key = (i: number, j: number) => (i + 4096) * 8192 + (j + 4096);
+
+let built: Index | null = null;
+function index(): Index {
+  if (built) return built;
+  const t = town();
+  const cells = new Map<number, Shape[]>();
+  const add = (shape: Shape, x0: number, z0: number, x1: number, z1: number) => {
+    for (let i = Math.floor((x0 - OPEN) / CELL); i <= Math.floor((x1 + OPEN) / CELL); i++) {
+      for (let j = Math.floor((z0 - OPEN) / CELL); j <= Math.floor((z1 + OPEN) / CELL); j++) {
+        const k = key(i, j);
+        let list = cells.get(k);
+        if (!list) cells.set(k, list = []);
+        list.push(shape);
+      }
+    }
+  };
+  for (const lot of t.lots) {
+    const r = Math.hypot(lot.hw, lot.hd);
+    add({ kind: 'rect', x: lot.x, z: lot.z, hw: lot.hw, hd: lot.hd, yaw: lot.yaw }, lot.x - r, lot.z - r, lot.x + r, lot.z + r);
+  }
+  t.walls.forEach((wall, w) => {
+    const p = wall.path.points;
+    for (let i = 0; i < wall.path.cum.length - 1; i++) {
+      add({ kind: 'wall', wall: w, index: i, radius: wall.radius }, Math.min(p[2 * i]!, p[2 * i + 2]!),
+        Math.min(p[2 * i + 1]!, p[2 * i + 3]!), Math.max(p[2 * i]!, p[2 * i + 2]!), Math.max(p[2 * i + 1]!, p[2 * i + 3]!));
+    }
+  });
+  for (const car of parkedCars()) {
+    const r = Math.hypot(car.hw, car.hd);
+    add({ kind: 'rect', x: car.x, z: car.z, hw: car.hw, hd: car.hd, yaw: car.yaw }, car.x - r, car.z - r, car.x + r, car.z + r);
+  }
+  for (const tree of t.trees) add({ kind: 'circle', x: tree.x, z: tree.z, r: 0.32 + tree.size * 0.012 }, tree.x, tree.z, tree.x, tree.z);
+  const roads = new SegmentIndex(t.roads.map((r) => r.path), 40);
+  t.roads.forEach((r) => roads.add(r.id));
+  return built = { town: t, cells, roads };
+}
+
+/** Signed distance to the nearest solid thing, and the angle of the normal pointing away from it. */
+export function solid(x: number, z: number): { s: number; u: number } {
+  const { cells, town: t } = index();
+  const list = cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
+  let best = OPEN, angle = 0;
+  if (list) {
+    for (const shape of list) {
+      if (shape.kind === 'rect') {
+        const hit = rectDistance(x, z, shape.x, shape.z, shape.hw, shape.hd, shape.yaw);
+        if (hit.distance < best) { best = hit.distance; angle = hit.angle; }
+      } else if (shape.kind === 'circle') {
+        const d = Math.hypot(x - shape.x, z - shape.z);
+        if (d - shape.r < best) { best = d - shape.r; angle = Math.atan2(z - shape.z, x - shape.x); }
+      } else {
+        const path = t.walls[shape.wall]!.path;
+        const hit = projectSegment(path, shape.index, x, z);
+        const d = hit.distance - shape.radius;
+        if (d < best) {
+          best = d;
+          const p = path.points, i = shape.index;
+          const span = Math.hypot(p[2 * i + 2]! - p[2 * i]!, p[2 * i + 3]! - p[2 * i + 1]!) || 1;
+          const nx = -(p[2 * i + 3]! - p[2 * i + 1]!) / span, nz = (p[2 * i + 2]! - p[2 * i]!) / span;
+          const sign = hit.side >= 0 ? 1 : -1;
+          angle = Math.atan2(nz * sign, nx * sign);
+        }
+      }
+    }
+  }
+  return { s: angle, u: best };
+}
+
+export const clearanceAt = (x: number, z: number): number => solid(x, z).u;
+
+/** The road under or nearest a point, within 30 m. */
+export function nearestRoad(x: number, z: number, reach = 30) {
+  return index().roads.nearest(x, z, reach);
+}
+
+/** 0 on paving (roads, sidewalks, junctions, parking lots), up to 1 on grass. */
+export function surface(x: number, z: number): number {
+  const { town: t } = index();
+  const hit = index().roads.nearest(x, z, 30);
+  if (hit) {
+    const road = t.roads[hit.road]!;
+    const walk = PROFILES[road.cls].walk;
+    if (hit.distance < walk) return 0;
+    // The turning circle at the end of a cul-de-sac.
+    const end = t.nodes[road.to]!;
+    if (end.roads.length === 1 && Math.hypot(x - end.x, z - end.z) < 13.5) return 0;
+    for (const pad of t.pads) {
+      if (Math.abs(pad.x - x) > 120 || Math.abs(pad.z - z) > 120) continue;
+      if (rectDistance(x, z, pad.x, pad.z, pad.hw, pad.hd, pad.yaw).distance < 0) return 0;
+    }
+    return 0.25 + 0.5 * smoothstep(walk, walk + 2, hit.distance);
+  }
+  return 0.75;
+}
+
+/** The town's ground for the car physics: the corridor is the distance to solid things. */
+export const TOWN_GROUND: Ground = {
+  corridor: {
+    coords: solid,
+    heading: (angle) => angle,
+    left: () => 0,
+    right: () => Infinity,
+  },
+  offroad: (_s, _u, x = 0, z = 0) => surface(x, z),
+  grade: () => 0,
+  strip: () => Infinity,
+};

@@ -4,7 +4,7 @@ import { startAudio, type AudioHandle } from '../audio/audio';
 import type { AudioFrame, CarId } from '../audio/types';
 import { createMirror } from '../camera/mirror';
 import { createCameraRig, VIEWS } from '../camera/rig';
-import { carById } from '../car/catalog';
+import { carById, isPolice } from '../car/catalog';
 import type { CarEntry } from '../car/catalog/types';
 import { createDamageKeeper } from '../car/damage/state';
 import { createWear } from '../car/damage/visuals';
@@ -13,9 +13,12 @@ import { createInput, type Action } from '../core/input';
 import { driveStyle, nextDriveStyle } from '../car/driveStyle';
 import { savePreferences, staysMuted, type Preferences } from '../core/settings';
 import { createCarSwap } from '../garage/carSwap';
-import { withChoice, type GarageChoice } from '../garage/choice';
+import { rememberPatrolCar, withChoice, type GarageChoice } from '../garage/choice';
 import { createTurntable } from '../garage/turntable';
-import { PATROL_START, rolling } from '../patrol/pursuit';
+import { TOWN_GROUND } from '../patrol/town/ground';
+import { park } from '../patrol/roadside';
+import { OPENING, PATROL_START, rolling } from '../patrol/pursuit';
+import { patrolRoad } from '../world/roadProfile';
 import { createPhotoSession } from '../photo/session';
 import { createRadio } from '../radio/radio';
 import { createRadioPanel } from '../radio/panel';
@@ -44,7 +47,7 @@ type Phase = 'title' | 'driving' | 'paused' | 'photo';
 
 export interface Game {
   readonly menu: {
-    start(watch: boolean): void; resume(): void; pause(): void; change(next: Preferences): void;
+    start(watch: boolean, roadside?: boolean): void; resume(): void; pause(): void; change(next: Preferences): void;
     /** The garage picked a car or paint. */
     choose(next: GarageChoice): void;
     ui(cue: 'hover' | 'click'): void;
@@ -63,7 +66,12 @@ export function createGame(
   const mirror = createMirror(renderer, stage, element('hud'));
   const rig = createCameraRig(innerWidth / innerHeight);
   rig.setCar(stage.entry);
-  const patrol = stage.entry.spec.id === 'patrol';
+  const patrol = isPolice(stage.entry.spec.id);
+  // Patrol in the town, not on the coast highway: its own ground, no floating origin, a grid map.
+  const town = patrol && patrolRoad;
+  const patrolFeature = stage.features.find((feature) => feature.patrolReport);
+  let roadside = false;
+  const patrolSpawn = () => roadside ? park() : rolling(stage.entry.spec, PATROL_START, OPENING.cruiser);
   const startS = patrol ? PATROL_START : 60;
   const simulation = createSimulation(startS, stage.features, stage.events);
   let spec = stage.entry.spec;
@@ -152,6 +160,12 @@ export function createGame(
 
   const input = createInput(renderer.domElement, {
     action: (a) => act(a),
+    pick(x, y) {
+      if (!roadside || phase !== 'driving') return;
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2(2 * x / innerWidth - 1, 1 - 2 * y / innerHeight), rig.camera);
+      return patrolFeature?.pickTarget?.(ray.ray);
+    },
     look: (yaw, pitch) => (photo.active ? photo.look(yaw, pitch) : rig.look(yaw, pitch)),
     zoom: (steps) => (photo.active ? photo.zoom(steps) : rig.zoom(steps)),
   });
@@ -161,6 +175,11 @@ export function createGame(
 
   // Changing cars: the new model is loaded and its shaders compiled before the old one goes.
   // The damage shaders patch the model's materials, so its wear is made before they compile.
+  /** A cruiser is remembered apart, so leaving patrol brings back the garage car. */
+  const remember = (choice: GarageChoice): void => {
+    if (isPolice(choice.car)) rememberPatrolCar(choice.car);
+    else saveProgress(withChoice(loadProgress(), choice));
+  };
   /** The garage's latest choice; `chosen` is what is on the road (and saved). */
   let wanted = chosen;
   const swap = createCarSwap(spec.id, async (entry) => {
@@ -178,7 +197,7 @@ export function createGame(
     if (wanted.car === entry.spec.id) model.setPaint(colourOf(entry, wanted.paint));
     // Saved only now it is on the road, so a car that will not load is never remembered.
     chosen = wanted.car === entry.spec.id ? wanted : { car: entry.spec.id, paint: 0 };
-    saveProgress(withChoice(loadProgress(), chosen));
+    remember(chosen);
     spec = entry.spec;
     rig.setCar(entry);
     // The new car starts at rest in its lane where the old one was.
@@ -195,7 +214,7 @@ export function createGame(
     if (next.car === swap.current) {
       const paintChanged = next.paint !== chosen.paint;
       chosen = next;
-      saveProgress(withChoice(loadProgress(), next));
+      remember(next);
       stage.car.setPaint(colourOf(entry, next.paint));
       if (paintChanged) audio?.event({ type: 'ui', cue: 'paint' });
     }
@@ -279,11 +298,11 @@ export function createGame(
       setView(Number(action.slice(4)) - 1);
     } else if (action === 'reset') {
       if (patrol) {
-        simulation.reset(rolling(spec, PATROL_START, 25));
+        simulation.reset(patrolSpawn());
         damage.reset();
         setOff = simulation.distance;
         rig.snap();
-        hud.announce('New pursuit');
+        hud.announce(roadside ? 'On patrol' : 'New pursuit');
         return;
       }
       simulation.reset();
@@ -308,6 +327,8 @@ export function createGame(
       hud.announce(muted ? 'Sound off' : 'Sound on');
     } else if (action === 'hud') {
       hud.visible = !hud.visible;
+    } else if (action === 'targetPrev' || action === 'targetNext') {
+      patrolFeature?.cycleTarget?.(action === 'targetPrev' ? -1 : 1);
     } else if (action === 'race') {
       for (const feature of stage.features) feature.interact?.();
     } else if (action === 'warp') {
@@ -338,7 +359,7 @@ export function createGame(
     const { selfDriving, tookOver } = running ? wheel.frame(auto) : { selfDriving: auto, tookOver: false };
     if (tookOver) simulation.takeOver();
     const events = running
-      ? simulation.advance(step, controls, { ...preferences, spec }, auto, driveStyle(preferences.selfDrive))
+      ? simulation.advance(step, controls, { ...preferences, spec, ground: town ? TOWN_GROUND : undefined }, auto && !patrol, driveStyle(preferences.selfDrive))
       : { shifts: [], impact: 0 };
     // Held back while paused, so nothing is scored or chased on a still frame.
     const happened = running ? stage.events.drain() : [];
@@ -350,14 +371,14 @@ export function createGame(
     const speed = speedOf(car);
     const { s, u } = toRoadCoords(car.x, car.z);
 
-    const origin = Math.floor(Math.max(0, s) / ORIGIN_STEP) * ORIGIN_STEP;
+    const origin = town ? 0 : Math.floor(Math.max(0, s) / ORIGIN_STEP) * ORIGIN_STEP;
     if (origin !== originS) {
       rig.shift(origin - originS);
       stage.effects.shift(origin - originS);
       originS = origin;
     }
     stage.world.update(s, originS);
-    if (frame % 4 === 0) {
+    if (!town && frame % 4 === 0) {
       shade = sunVisibility(car.x, stage.car.root.position.y + 0.8, car.z, [
         stage.sky.sunDirection.x, stage.sky.sunDirection.y, stage.sky.sunDirection.z,
       ]);
@@ -367,7 +388,10 @@ export function createGame(
     stage.car.update(car, originS, step, {
       sunVisibility: shade,
       offroad: telemetry.offroad,
-      readout: { speed: speedIn(preferences.units, speed), unit: preferences.units === 'mph' ? 'mph' : 'km/h', gear, revs },
+      readout: {
+        speed: speedIn(preferences.units, speed), unit: preferences.units === 'mph' ? 'mph' : 'km/h', gear, revs,
+        patrol: patrolFeature?.patrolReport?.(car),
+      },
     });
     velocity.set(Math.sin(car.heading) * car.vf, 0, -Math.cos(car.heading) * car.vf);
     // The scene is drawn smaller than the canvas, so pixel-sized things follow that.
@@ -403,13 +427,14 @@ export function createGame(
     // A photo has no mirror hung over it.
     const rear = mirror.aim(photo.active ? 'chase' : rig.view);
     stage.aimSun(stage.car.root.position);
-    stage.ocean.update(time, rig.camera);
+    if (!town) stage.ocean.update(time, rig.camera);
     stage.props.time.value = time;
     stage.materials.foam.uniforms.uTime!.value = time;
     for (const feature of stage.features) {
       feature.update?.({
         time, dt: step, carS: s, originS, camera: rig.camera, mirror: rear, car, speed, view: rig.view,
         quality: preferences.quality, traffic: preferences.traffic, audio, renderHeight, happened, selfDriving,
+        sirenVolume: preferences.sirenVolume, horn: input.horn,
         carId: spec.id, units: preferences.units, damage: marks(), vehicles, closedAt,
       });
     }
@@ -463,12 +488,12 @@ export function createGame(
           wet: preferences.conditions === 'rain' ? Math.max(0, 1 - tunnel) : 0,
         },
         env: {
-          walls: Math.min(1, cutHeight(s) / 6),
-          bridge: onBridge(s),
+          walls: town ? 0.3 : Math.min(1, cutHeight(s) / 6),
+          bridge: !town && onBridge(s),
           tunnel,
-          town: townWeight(s),
+          town: town ? 1 : townWeight(s),
           conditions: preferences.conditions,
-          seaPan,
+          seaPan: town ? 0 : seaPan,
         },
         camera: {
           view: photo.active ? 'photo' : rig.view,
@@ -517,9 +542,9 @@ export function createGame(
 
     // Sharp bend warnings are for traffic going up the road.
     const forward = Math.cos(car.heading - roadHeading(s)) > 0;
-    bendCallout.update(s, speed, forward, preferences.units);
+    if (!town) bendCallout.update(s, speed, forward, preferences.units);
     if (minimap.due(dt)) {
-      minimap.draw({ s, u, forward }, stage.features.flatMap((feature) => feature.mapMarkers?.() ?? []));
+      minimap.draw({ s, u, forward, gridHeading: patrol ? car.heading : undefined }, stage.features.flatMap((feature) => feature.mapMarkers?.() ?? []));
     }
 
     // Nothing but the picture while the director has the camera and the wheel.
@@ -600,21 +625,22 @@ export function createGame(
 
   return {
     menu: {
-      start(watch) {
+      start(watch, parked = false) {
         if (phase !== 'title' || swap.busy) return;
         phase = 'driving';
+        roadside = patrol && parked;
         if (patrol) watch = false;
         auto = watch;
         // Patrol starts at speed. Watching carries on from where the tour is.
         if (!watch) {
-          simulation.reset(patrol ? rolling(spec, PATROL_START, 25) : 20);
+          simulation.reset(patrol ? patrolSpawn() : 20);
           damage.reset();
         }
         setOff = simulation.distance;
         input.driving = true;
         hud.visible = true;
         menu.hideStart();
-        setView(watch ? 6 : 0);
+        setView(roadside ? 2 : watch ? 6 : 0);
         let startedCar = spec.id as CarId;
         startAudio(preferences.volume, {
           initialCar: () => {
@@ -654,7 +680,7 @@ export function createGame(
     },
     async run() {
       setFarAhead(PROFILES[preferences.quality].farAhead);
-      await stage.world.ready(startS, (f) => menu.progress(0.6 + f * 0.4, 'Shaping the cliffs'));
+      await stage.world.ready(startS, (f) => menu.progress(0.6 + f * 0.4, town ? 'Building streets' : 'Shaping the cliffs'));
       applyQuality();
       addEventListener('resize', resize);
       document.addEventListener('visibilitychange', () => {

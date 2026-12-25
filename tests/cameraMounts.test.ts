@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createCameraRig } from '../src/camera/rig';
 import { landLimit } from '../src/car/barriers';
-import { CARS } from '../src/car/catalog';
+import { CARS, POLICE_CARS } from '../src/car/catalog';
 import type { CarEntry } from '../src/car/catalog/types';
 import type { CarModel } from '../src/car/carModel';
 import { summariseGlb, type GlbSummary } from '../src/car/modelContract';
@@ -66,7 +66,7 @@ const RIGHT_HAND_DRIVE = new Set(['supra', '765lt']);
 /** One seat behind the other, the driver's in the middle. */
 const CENTRE_SEAT = new Set(['czinger', 'rb19']);
 
-describe.each(CARS.map((entry) => [entry.spec.id, entry] as const))('the %s cameras', (_id, entry) => {
+describe.each([...CARS, ...POLICE_CARS].map((entry) => [entry.spec.id, entry] as const))('the %s cameras', (_id, entry) => {
   const { mounts } = entry.look;
   let glb: GlbSummary;
   let points: Float32Array;

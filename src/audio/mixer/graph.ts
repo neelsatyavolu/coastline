@@ -13,6 +13,7 @@ import {
 import { CabinResonator, SpaceReverb } from '../dsp/reverb';
 import { ListenerTracker, SpatialProcessor } from '../dsp/spatial';
 import { SamplePlayer } from '../samples/player';
+import { sampleCarOf } from '../samples/manifest';
 import {
   defaultAudioFrame,
   type AudioEvent,
@@ -183,7 +184,7 @@ export class SidechainDucker {
     outEng: Float32Array, outAmb: Float32Array, outRad: Float32Array,
   ): void {
     const rawSir = sirenBuf[sirenIdx]!;
-    const sir = rawSir - rawSir === 0 && rawSir > 0.5 ? 1 : 0;
+    const sir = clamp01(rawSir);
     const rawSpd = speedBuf[speedIdx]!;
     const safeSpd = rawSpd - rawSpd === 0 ? rawSpd : 0;
     const normSpd = (safeSpd - 35) / 55;
@@ -450,7 +451,7 @@ export class SoundGraph {
   }
 
   setCar(id: CarId): void {
-    if (this.carId !== id) this.samples.unloadCar(this.carId);
+    if (sampleCarOf(this.carId) !== sampleCarOf(id)) this.samples.unloadCar(sampleCarOf(this.carId));
     this.carId = id;
     this.fData[F_REDLINE] = carById(id).spec.redlineRpm;
     this.openTop = id === 'vanquish' || id === '720s';
@@ -597,12 +598,13 @@ export class SoundGraph {
       const prox = 1 / (1 + Math.pow(d / 22, 1.35));
       if (prox > maxProx) maxProx = prox;
     }
-    this.st[G_SIREN] = clamp01(maxProx);
+    // A muted siren must not lower the radio or ambience.
+    this.st[G_SIREN] = maxProx > 0.5 ? clamp01(state.volume ?? 1) : 0;
     for (let i = 0; i < this.modules.length; i++) this.modules[i]!.setPolice?.(state);
   }
 
   setSirenProximity(proximity: number): void {
-    this.st[G_SIREN] = clamp01(proximity);
+    this.st[G_SIREN] = clamp01(proximity) > 0.5 ? 1 : 0;
   }
 
   handleEvent(event: AudioEvent): void {

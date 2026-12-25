@@ -53,6 +53,9 @@ const VALID_CARS: ReadonlySet<CarId> = new Set<CarId>([
   'patrol',
 ]);
 
+/** The car whose recorded pack a car plays. The Hellcat cruiser shares the patrol car's sirens and Hemi. */
+export const sampleCarOf = (id: CarId): CarId => (id === 'hellcat' ? 'patrol' : id);
+
 const SHA256_RE = /^[a-f0-9]{64}$/;
 
 export interface ManifestBudgetStats {

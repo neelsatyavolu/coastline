@@ -7,6 +7,7 @@ import type * as THREE from 'three';
 import type { Audio } from '../audio/audio';
 import type { View } from '../camera/rig';
 import type { CarEntry, CarId, CarSpec } from '../car/catalog/types';
+import type { PatrolReport } from '../car/patrolDash';
 import type { DriveStyle } from '../car/driveStyle';
 import type { CarState, Controls } from '../car/physics';
 import type { PitTarget } from '../car/pit';
@@ -29,6 +30,8 @@ export interface FeatureContext {
   readonly events: EventBus;
   /** The features made before this one, in `FEATURES` order. */
   readonly features?: readonly Feature[];
+  /** The car the player starts in. */
+  readonly entry?: CarEntry;
 }
 
 export interface FrameContext {
@@ -57,6 +60,8 @@ export interface FrameContext {
   readonly traffic: TrafficLevel;
   /** Present once sound has started. */
   readonly audio: Audio | null;
+  readonly sirenVolume?: number;
+  readonly horn?: boolean;
   /** What has happened since the last unpaused frame; each event appears once. */
   readonly happened: readonly GameEvent[];
   /**
@@ -94,6 +99,10 @@ export interface CollisionResult {
 export interface Feature {
   /** Live traffic at the current physics step, for the fleeing driver. */
   readonly trafficSim?: Traffic;
+  /** Live report for the cruiser's in-car terminal. */
+  patrolReport?(cruiser: CarState): PatrolReport | undefined;
+  cycleTarget?(direction: -1 | 1): void;
+  pickTarget?(ray: THREE.Ray): (() => void) | undefined;
   /** Added to the scene once. The feature positions its children itself. */
   readonly group?: THREE.Object3D;
   /** Called when a chunk is shown. Must be deterministic in `index` and cheap. */

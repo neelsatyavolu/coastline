@@ -13,6 +13,7 @@ import {
   type AudioFrame,
   type LoadedSample,
   type PoliceAudioState,
+  type SirenMode,
   type TrafficAudioVoice,
 } from '../src/audio/types';
 import { ChassisDsp } from '../src/audio/world/chassisDsp';
@@ -285,17 +286,72 @@ describe('S5: Traffic, Police, Crashes, bendAhead & Game/UI Audio', () => {
       r.graph.samples.loadSample({ ...decodeSharedSample(id)!, car: 'patrol' });
     }
     const base = defaultAudioFrame();
-    const play = (siren: 'wail' | 'yelp' | 'phaser' | 'off', view: 'chase' | 'cockpit') => {
+    const play = (siren: SirenMode, view: 'chase' | 'cockpit') => {
       r.graph.setPolice({ units: [{ id: 1, pos: [0, 1.4, 0], vel: [0, 0, 0], siren }], helicopter: null });
       const out = r.render(1, () => ({ ...base, camera: { ...base.camera, view } }));
-      expect(r.graph.samples.activeVoiceCount()).toBe(siren === 'off' ? 0 : 1);
+      expect(r.graph.samples.activeVoiceCount()).toBe(['wail', 'yelp', 'phaser'].includes(siren) ? 1 : 0);
       return integratedLufs(out.left.subarray(RATE / 2), out.right.subarray(RATE / 2), RATE);
     };
     expect(play('wail', 'chase')).toBeGreaterThan(-40);
     const outside = play('yelp', 'chase');
     expect(play('yelp', 'cockpit')).toBeLessThan(outside);
     expect(play('phaser', 'chase')).toBeGreaterThan(-40);
+    expect(play('horn', 'chase')).toBeGreaterThan(-40);
+    expect(play('hiLo', 'chase')).toBeGreaterThan(-40);
+    expect(play('wail', 'chase')).toBeGreaterThan(-40);
     play('off', 'cockpit');
+  });
+
+  it('alternates the two HiLo notes once a second and voices the air horn as a chord', () => {
+    const r = new OfflineRenderer(RATE);
+    r.graph.registerModule(new PoliceDsp(RATE));
+    const unit = { id: 1, pos: [0, 1.4, -14], vel: [0, 0, 0] } as const;
+    r.graph.setPolice({ units: [{ ...unit, siren: 'hiLo' }], helicopter: null });
+    const out = r.render(2.5).left;
+    const note = (t: number) => peakFreqInRange(out.subarray(t * RATE, (t + 0.2) * RATE), 500, 700, 5).freq;
+    expect([note(0.2), note(1.2), note(2.2)]).toEqual([550, 650, 550]);
+    r.graph.setPolice({ units: [{ ...unit, siren: 'horn' }], helicopter: null });
+    const horn = r.render(1).left.subarray(RATE / 2);
+    expect(peakFreqInRange(horn, 350, 400, 1).freq).toBe(370);
+    expect(peakFreqInRange(horn, 420, 460, 1).freq).toBe(443);
+  });
+
+  it.each(['wail', 'hiLo', 'horn'] as const)('scales %s through zero independently of the helicopter', (siren) => {
+    const unit = { id: 1, pos: [0, 1.4, -14], vel: [0, 0, 0], siren } as const;
+    const helicopter = { active: true, pos: [12, 34, -28], vel: [0, 0, 0] } as const;
+    const recorded = siren === 'wail' ? decodeSharedSample('patrol_wail') : null;
+    const play = (volume?: number, rotor = false) => {
+      const r = new OfflineRenderer(RATE);
+      r.graph.registerModule(new PoliceDsp(RATE, r.graph.samples));
+      r.graph.setCar('patrol');
+      if (recorded) r.graph.samples.loadSample({ ...recorded, car: 'patrol' });
+      r.graph.setPolice({ volume, units: [unit], helicopter: rotor ? helicopter : null });
+      const sound = rms(r.render(0.5).left.subarray(RATE / 4));
+      if (volume === 0) expect(r.graph.ducker.radioGain).toBeCloseTo(1);
+      return sound;
+    };
+    const full = play();
+    expect(full).toBeGreaterThan(0.005);
+    expect(play(0.25) / full).toBeCloseTo(0.25, 2);
+    expect(play(0)).toBeLessThan(1e-6);
+    expect(play(0, true)).toBeGreaterThan(0.005);
+  });
+
+  it.each(['wail', 'hiLo'] as const)('allows muting and restoring a running %s without changing tones', (siren) => {
+    const r = new OfflineRenderer(RATE);
+    r.graph.registerModule(new PoliceDsp(RATE, r.graph.samples));
+    r.graph.setCar('patrol');
+    if (siren === 'wail') r.graph.samples.loadSample({ ...decodeSharedSample('patrol_wail')!, car: 'patrol' });
+    const unit = { id: 1, pos: [0, 1.4, -14], vel: [0, 0, 0], siren } as const;
+    const play = (volume: number) => {
+      r.graph.setPolice({ units: [unit], helicopter: null, volume });
+      return r.render(0.6).left;
+    };
+    expect(rms(play(1))).toBeGreaterThan(0.005);
+    const mute = play(0);
+    expect(rms(mute.subarray(RATE / 2))).toBeLessThan(1e-5);
+    expect(r.graph.samples.activeVoiceCount()).toBe(0);
+    expect(rms(play(0.25))).toBeGreaterThan(0.001);
   });
 
   it('spatialises recorded sirens and helicopter through SpatialProcessor and matches synth loudness within 2 dB', () => {
