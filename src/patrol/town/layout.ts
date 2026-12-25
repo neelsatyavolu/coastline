@@ -380,7 +380,7 @@ export function buildTown(seed = SEED): Town {
     n.radius = (n.roads.length === 2 ? 0 : widths[0]! + 2.5);
   }
 
-  const roadIndex = new SegmentIndex(roads.map((r) => r.path), 40);
+  const roadIndex = new SegmentIndex(roads.map((r) => r.path), 40, 30);
   roads.forEach((r) => roadIndex.add(r.id));
   const nearRoad = (x: number, z: number, margin: number) => {
     const hit = roadIndex.nearest(x, z, 30);
@@ -590,7 +590,7 @@ export function buildTown(seed = SEED): Town {
     }
   }
   // At a corner, a tree beside one road can stand against the edge of the other, where cars pass at speed.
-  const kerbsides = new SegmentIndex(roads.map((r) => r.path), 40);
+  const kerbsides = new SegmentIndex(roads.map((r) => r.path), 40, 30);
   roads.forEach((r) => kerbsides.add(r.id));
   const ends = nodes.filter((n) => n.roads.length === 1);
   const clear = trees.filter((tree) => {
@@ -608,7 +608,11 @@ export function buildTown(seed = SEED): Town {
 /** The buildings or lots no street runs under: a long mall can pass the check of its corners and still have one. */
 function offStreet<T extends Pad>(rects: readonly T[], roads: readonly Road[], streets: SegmentIndex, ends: readonly TownNode[]): T[] {
   return rects.filter((r) => {
-    if (ends.some((n) => rectDistance(n.x, n.z, r.x, r.z, r.hw, r.hd, r.yaw).distance < CIRCLE)) return false;
+    const size = Math.hypot(r.hw, r.hd);
+    if (ends.some((n) => Math.hypot(n.x - r.x, n.z - r.z) < size + CIRCLE
+      && rectDistance(n.x, n.z, r.x, r.z, r.hw, r.hd, r.yaw).distance < CIRCLE)) return false;
+    // Most are houses with no street anywhere near enough to run under them.
+    if (!streets.nearest(r.x, r.z, size + 12)) return true;
     const c = Math.cos(r.yaw), s = Math.sin(r.yaw);
     // Points closer together than a street is wide.
     const across = Math.ceil(r.hw * 2 / 6), deep = Math.ceil(r.hd * 2 / 6);

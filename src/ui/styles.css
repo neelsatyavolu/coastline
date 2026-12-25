@@ -294,7 +294,7 @@ body.mirrored #turn { top: calc(var(--edge) + var(--mirror) / 4 + 14px); }
 #shift-calls .commended strong { color: var(--line); }
 .shift-keys { font-size: 15px; color: var(--haze); }
 #shift-over #shift-again { margin: 20px 4px 0; }
-body:has(#shift-over:not([hidden])) :is(.minimap, .postmile, .cluster, #pursuit, #radio) { visibility: hidden; }
+body:has(#shift-over:not([hidden])) :is(.minimap, .postmile, .cluster, #pursuit, #radio, #feed) { visibility: hidden; }
 @media (max-height: 760px) { .shift-keys { display: none; } }
 /* A phone on its side: the list beside the grade. */
 @media (max-height: 500px) and (min-width: 640px) {
