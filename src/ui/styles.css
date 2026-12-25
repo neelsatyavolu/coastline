@@ -480,6 +480,7 @@ body.in-race .postmile { display: none; }
   /* The car shows in the clear band above the column; scroll for the rest. */
   #start .column, #pause-garage { margin: auto 0 0; padding-top: max(32px, 36vh); padding-bottom: 32px; }
   .keys div { grid-template-columns: 140px 1fr; }
+  #shift-over #shift-again { padding-inline: 12px; font-size: 26px; }
   #pause .column { margin: auto 0 0; }
   #pause :is(.keys, .pad-note) { display: none; }
   legend { float: none; width: auto; margin-bottom: 4px; padding-top: 0; }
