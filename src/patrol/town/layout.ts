@@ -3,6 +3,7 @@
  * ring and a cross-town expressway, curving four-lane main roads between them, and
  * winding neighbourhood streets with cul-de-sacs, houses and strip malls.
  */
+import { smoothstep } from '../../core/math';
 import { fbm2, randomStream } from '../../core/noise';
 import {
   bezier2, bezier3, facing, makePath, project, projectSegment, sampleAt, splitPath, type Path,
@@ -29,6 +30,9 @@ export const PROFILES: Record<RoadClass, Profile> = {
   arterial: { lanes: [1.9, 5.4], kerb: 8.2, pullOver: 8.2, walk: 11.4, speed: 20, rank: 1 },
   local: { lanes: [2.5], kerb: 5.2, pullOver: 5.2, walk: 7.4, speed: 13, rank: 0 },
 };
+
+/** How far the sidewalks stand above the road (m). */
+export const KERB = 0.12;
 
 export interface Road {
   readonly id: number;
@@ -576,6 +580,24 @@ let built: Town | null = null;
 export function town(): Town {
   return built ??= buildTown();
 }
+
+/**
+ * How much of its full height a sidewalk has at distance `s` along a road, 0 to 1. It ramps
+ * down to the road at each crossing, where the corners are level for wheelchairs, and at the
+ * paved ring round a cul-de-sac.
+ */
+export function kerbShare(t: Town, road: Road, s: number): number {
+  if (road.cls === 'highway') return 0;
+  const ends = [[road.from, s], [road.to, road.path.length - s]] as const;
+  return ends.reduce((share, [id, along]) => {
+    const node = t.nodes[id]!;
+    if (node.roads.length === 2) return share;
+    const flat = node.roads.length === 1 ? 15.6 : node.radius + 4;
+    return Math.min(share, smoothstep(flat, flat + RAMP, along));
+  }, 1);
+}
+/** Length of a sidewalk's ramp down to a crossing. */
+export const RAMP = 3;
 
 /** Where the patrol starts: on the straight middle column, heading north. */
 export const START_S = 100;

@@ -2,13 +2,29 @@
 import * as THREE from 'three';
 import type { Loader } from '../../core/assets';
 import { bindAtmosphere, hazed } from '../../world/atmosphere';
-import { lens } from '../../world/conditions/lens';
 import { patchWetRoad } from '../../world/conditions/wet';
 
 const LINES = /* glsl */ `
   float line(float d, float r) {
     float aa = max(0.002, 0.68 * fwidth(d));
     return 1.0 - smoothstep(r - aa, r + aa, d);
+  }
+  float roadHash(vec2 p) {
+    vec3 q = fract(p.xyx * vec3(.1031, .1030, .0973));
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+  }
+  /** A lane arrow pointing up +y, its foot at the origin; turned aims it left. */
+  float laneArrow(vec2 p, float turned) {
+    if (turned < 0.5) {
+      float stem = line(max(abs(p.x) - 0.09, abs(p.y - 1.1) - 1.1), 0.0);
+      float head = line(max(abs(p.x) - (3.4 - p.y) * 0.32, 2.2 - p.y), 0.0);
+      return max(stem, head);
+    }
+    float stem = line(max(abs(p.x - 0.1) - 0.09, abs(p.y - 1.0) - 1.0), 0.0);
+    float bend = line(max(abs(p.x + 0.12) - 0.31, abs(p.y - 2.0) - 0.12), 0.0);
+    float head = line(max(abs(p.y - 2.0) - (p.x + 1.15) * 0.62, p.x + 0.4), 0.0);
+    return max(stem, max(bend, head));
   }`;
 
 /**
@@ -70,6 +86,46 @@ export async function roadMaterial(loader: Loader): Promise<THREE.MeshStandardMa
         float zebra = max(zebraEnd, zebraStart) * step(mod(across, 1.25), 0.6) * step(lat, kerb - 0.3);
         white = max(white, max(bar, zebra));
       }
+      // Turn arrows in the lanes on the way to a signal.
+      if (kind == 1) {
+        for (int side = 0; side < 2; side++) {
+          float has = side == 0 ? step(0.5, mod(vInfo.w, 2.0)) * step(0.0, across) : step(1.5, vInfo.w) * step(across, 0.0);
+          float gap = side == 0 ? vInfo.z - 5.5 - along : along - vInfo.y - 4.5;
+          float way = side == 0 ? 1.0 : -1.0;
+          for (int k = 0; k < 2; k++) {
+            float y = gap - 9.0 - float(k) * 17.0;
+            white = max(white, has * laneArrow(vec2(across * way - 1.9, 3.4 - y), 1.0));
+            white = max(white, has * laneArrow(vec2(across * way - 5.4, 3.4 - y), 0.0));
+          }
+        }
+      }
+      // Years of use: oil down the middle of each lane, polished wheel tracks, patches and covers.
+      if (kind >= 0 && kind <= 2) {
+        float lane = kind == 0 ? abs(lat - 2.5) : abs(mod(lat - 0.15, 3.5) - 1.75);
+        float used = kind == 2 ? step(0.8, lat) * step(lat, 10.7) : step(lat, kind == 1 ? 7.1 : 4.4);
+        base *= 1.0 - used * 0.2 * (1.0 - smoothstep(0.1, 0.75, lane)) * (0.55 + 0.9 * coarse.r);
+        base *= 1.0 + used * 0.09 * (1.0 - smoothstep(0.0, 0.32, abs(lane - 0.85)));
+        vec2 cell = vec2(floor(along / 13.0), floor((across + 30.0) / 3.5));
+        float roll = roadHash(cell);
+        vec2 at = vec2(mod(along, 13.0) - 3.0 - 6.0 * roadHash(cell + 7.0), mod(across + 30.0, 3.5) - 1.75);
+        if (kind != 2 && roll < 0.16) {
+          vec2 size = vec2(1.0 + 2.4 * roadHash(cell + 3.0), 0.6 + 0.7 * roadHash(cell + 5.0));
+          float inside = max(abs(at.x) - size.x, abs(at.y) - size.y);
+          base *= 1.0 - 0.3 * line(inside, 0.0);
+          base *= 1.0 - 0.35 * line(abs(inside), 0.03);
+        } else if (kind != 2 && roll > 0.93) {
+          float r = length(at);
+          float ribs = 0.8 + 0.2 * step(0.5, fract(at.x * 9.0));
+          base = mix(base, vec3(0.045, 0.043, 0.04) * ribs, line(r, 0.36));
+          base *= 1.0 - 0.45 * line(abs(r - 0.4), 0.035);
+        }
+        // Grit and leaves gather along the kerb.
+        if (kind != 2) base = mix(base, vec3(0.1, 0.085, 0.06), 0.4 * smoothstep(kerb - 0.8, kerb, lat) * coarse.g * 2.0);
+      } else if (kind == 3) {
+        vec2 bay = vec2(mod(along, 2.8) - 1.4, vInfo.y - 3.2 - lat);
+        float drip = roadHash(vec2(floor(along / 2.8), sign(across)));
+        base *= 1.0 - 0.4 * drip * (1.0 - smoothstep(0.1, 0.9, length(bay * vec2(1.0, 0.6))));
+      }
       vec3 ink = gold > white ? vec3(0.85, 0.55, 0.06) : vec3(0.8, 0.8, 0.74);
       float paint = max(white, gold) * smoothstep(0.02, 0.16, grain.g + 0.16 * coarse.r);
       diffuseColor.rgb = mix(base, ink, paint * 0.92);`);
@@ -116,68 +172,32 @@ export async function grassMaterial(loader: Loader): Promise<THREE.MeshStandardM
       varying vec2 vLawn;`).replace('#include <map_fragment>', `
       vec3 near = texture(map, vLawn / 4.).rgb;
       vec3 far = texture(map, vLawn / 37.).rgb;
-      diffuseColor.rgb *= mix(near, far, 0.45) * 1.35;`);
+      // Open ground: greener in the hollows, cured to straw on the rises, with paths of bare soil.
+      float dry = airNoise(vLawn / 61.) * 0.6 + airNoise(vLawn / 17.) * 0.4;
+      float bare = smoothstep(0.7, 0.86, airNoise(vLawn / 9. + 40.) * 0.5 + dry * 0.55);
+      vec3 meadow = mix(vec3(0.78, 1.02, 0.6), vec3(1.55, 1.24, 0.72), smoothstep(0.35, 0.68, dry));
+      diffuseColor.rgb *= mix(near, far, 0.45) * 1.5 * mix(meadow, vec3(1.25, 0.98, 0.76), bare * 0.6);`);
   };
   return grass;
 }
 
-/** Siding with windows on every face and a front door, lit from inside at night. */
-export function houseMaterial(): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({ roughness: 0.86 });
-  material.onBeforeCompile = (shader) => {
-    bindAtmosphere(shader.uniforms);
-    shader.uniforms.uNightCity = lens.uNight;
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>
-      attribute float aDoor;
-      varying vec4 vHouse;
-      varying float vFront;
-      varying float vDoor;`).replace('#include <begin_vertex>', `#include <begin_vertex>
-      vDoor = aDoor;
-      vec3 size = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
-      float span = abs(normal.x) > 0.5 ? size.z : size.x;
-      vHouse = vec4(uv.x * span, uv.y * size.y, span, size.y);
-      vFront = normal.z;`);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec4 vHouse;
-      varying float vFront;
-      varying float vDoor;
-      uniform float uNightCity;`).replace('#include <color_fragment>', `#include <color_fragment>
-      vec2 p = vHouse.xy;
-      float column = mod(p.x - 0.5 * mod(vHouse.z, 3.4), 3.4);
-      float storey = mod(p.y, 3.0);
-      float edge = step(1.2, p.x) * step(p.x, vHouse.z - 1.2);
-      // aDoor is the door's share of the front's width; negative for a house without a garage.
-      float doorAt = abs(vDoor);
-      vec2 door = vec2(p.x - vHouse.z * doorAt, p.y);
-      float garageAt = doorAt < 0.5 ? 0.775 : 0.225;
-      // No ground-floor window beside the front door, or behind the garage door.
-      float byDoor = step(0.5, vFront) * step(p.y, 2.9) * max(step(abs(door.x), 1.5),
-        step(0.0, vDoor) * step(abs(p.x - vHouse.z * garageAt), 2.2));
-      float openings = edge * step(p.y, vHouse.w - 0.6) * (1. - byDoor);
-      float pane = step(1.0, column) * step(column, 2.4) * step(0.9, storey) * step(storey, 2.2) * openings;
-      // A painted frame round each window, a sill under it and glazing bars across it.
-      float frame = step(0.88, column) * step(column, 2.52) * step(0.78, storey) * step(storey, 2.32) * openings;
-      float sill = step(0.8, column) * step(column, 2.6) * step(0.7, storey) * step(storey, 0.84) * openings;
-      float bars = pane * max(step(abs(column - 1.7), 0.035), step(abs(storey - 1.55), 0.035));
-      float doorway = step(0.5, vFront) * step(abs(door.x), 0.55) * step(door.y, 2.15);
-      float doorFrame = step(0.5, vFront) * step(abs(door.x), 0.68) * step(door.y, 2.28) * (1. - doorway);
-      float panel = doorway * step(0.12, abs(door.x)) * step(abs(door.x), 0.44)
-        * (step(0.25, door.y) * step(door.y, 0.95) + step(1.15, door.y) * step(door.y, 1.95));
-      float siding = 0.94 + 0.06 * step(0.5, fract(p.y / 0.22));
-      diffuseColor.rgb *= siding;
-      vec3 trimColour = vec3(0.93, 0.92, 0.88);
-      diffuseColor.rgb = mix(diffuseColor.rgb, trimColour, max(frame, max(sill, doorFrame)));
-      vec3 doorColour = mix(vec3(0.42, 0.27, 0.17), vec3(0.16, 0.24, 0.3), step(0.5, fract(vHouse.z * 7.31)));
-      diffuseColor.rgb = mix(diffuseColor.rgb, doorColour * (1. - 0.18 * panel), doorway);
-      // Glass darkens toward the sill, catching the sky at the top.
-      vec3 glass = mix(vec3(0.09, 0.12, 0.15), vec3(0.32, 0.38, 0.44), smoothstep(1.0, 2.2, storey) * 0.7);
-      diffuseColor.rgb = mix(diffuseColor.rgb, glass, pane * (1. - doorway));
-      diffuseColor.rgb = mix(diffuseColor.rgb, trimColour, bars * (1. - doorway));
-      float lit = pane * (1. - bars) * step(0.45, fract(sin(dot(floor(vec2(p.x / 3.4, p.y / 3.) + vHouse.zw), vec2(12.9898, 78.233))) * 43758.5453));`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * lit * 0.9 * smoothstep(0.05, 0.5, uNightCity);`);
+/** Mown grass for one lot, striped by the mower along the plot. The instance colour is the lawn's own green. */
+export function lawnMaterial(map: THREE.Texture, normalMap: THREE.Texture): THREE.MeshStandardMaterial {
+  const grass = new THREE.MeshStandardMaterial({ map, normalMap, roughness: 0.95,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  grass.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec4 vPlot;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vPlot = vec4((modelMatrix * instanceMatrix * vec4(position, 1.)).xz, position.x * length(instanceMatrix[0].xyz), 0.0);`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vPlot;')
+      .replace('#include <map_fragment>', `
+        vec3 blades = texture(map, vPlot.xy / 2.6).rgb;
+        vec3 broad = texture(map, vPlot.xy / 23.).rgb;
+        float stripe = vPlot.z / 1.1;
+        float mown = (smoothstep(-0.15, 0.15, sin(stripe * 3.14159)) - 0.5) * (1.0 - smoothstep(0.3, 1.2, fwidth(stripe)));
+        diffuseColor.rgb *= mix(blades, broad, 0.4) * 2.7 * (1.0 + 0.13 * mown);`);
   };
-  return hazed(material);
+  return hazed(grass);
 }
 
 /** Wooden boards for the back-yard fences, worked out along each instanced box's long side. */
@@ -199,24 +219,6 @@ export function fenceMaterial(): THREE.MeshStandardMaterial {
       float gap = 1.0 - seam;
       float rail = step(abs(vBoard.y - 0.35), 0.06) + step(abs(vBoard.y - 1.25), 0.06);
       diffuseColor.rgb *= grain * mix(0.45, 1.0, gap) * (1.0 - 0.18 * min(rail, 1.0));`);
-  };
-  return hazed(material);
-}
-
-/** A sectional garage door: four raised panels across, with a dark gap at each joint. */
-export function garageMaterial(): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({ color: 0xe9e6df, roughness: 0.7 });
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>
-      varying vec2 vDoorUv;`).replace('#include <begin_vertex>', `#include <begin_vertex>
-      vDoorUv = uv;`);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec2 vDoorUv;`).replace('#include <color_fragment>', `#include <color_fragment>
-      float rows = fract(vDoorUv.y * 4.0);
-      float joint = 1.0 - smoothstep(0.0, 0.05, rows) * smoothstep(1.0, 0.95, rows);
-      float column = fract(vDoorUv.x * 4.0);
-      float inset = step(0.12, rows) * step(rows, 0.88) * step(0.08, column) * step(column, 0.92);
-      diffuseColor.rgb *= (1.0 - 0.45 * joint) * (1.0 - 0.07 * inset);`);
   };
   return hazed(material);
 }

@@ -1,7 +1,7 @@
 /** Static meshes built once from the town layout: road surfaces, sidewalks and highway walls. */
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { PROFILES, type Town } from './layout';
+import { KERB, kerbShare, PROFILES, RAMP, type Road, type Town } from './layout';
 import { sampleAt, type Path } from './path';
 import { phases } from './signals';
 
@@ -98,20 +98,75 @@ export function roadGeometry(town: Town): THREE.BufferGeometry {
   return b.build();
 }
 
-/** Sidewalks along the main roads and streets, and the paved ring round each turning circle. */
-export function walkGeometry(town: Town): THREE.BufferGeometry {
-  const b = new Builder();
+/** Strips along paths, each with its own slope, for raised sidewalks and kerbs. */
+class Strips {
+  private readonly position: number[] = [];
+  private readonly normal: number[] = [];
+  private readonly index: number[] = [];
+
+  /** A strip between two offsets from a path; heights are given along it. */
+  add(path: Path, stops: readonly number[], a: number, ya: (s: number) => number, b: number, yb: (s: number) => number, tilt: readonly [number, number]) {
+    let previous = -1;
+    for (const s of stops) {
+      const q = sampleAt(path, s);
+      const rx = -q.tz, rz = q.tx;
+      const first = this.position.length / 3;
+      this.position.push(q.x + rx * a, ya(s), q.z + rz * a, q.x + rx * b, yb(s), q.z + rz * b);
+      for (let k = 0; k < 2; k++) this.normal.push(rx * tilt[0], tilt[1], rz * tilt[0]);
+      // Wound to face up whichever side of the road the strip is on.
+      if (previous >= 0) {
+        this.index.push(...(b > a ? [previous, previous + 1, first, first, previous + 1, first + 1]
+          : [previous, first, previous + 1, first, first + 1, previous + 1]));
+      }
+      previous = first;
+    }
+  }
+
+  build(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.position, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.normal, 3));
+    g.setIndex(this.index);
+    return g;
+  }
+}
+
+/** Distances along a road at which its sidewalk changes direction or height. */
+function walkStops(town: Town, road: Road): number[] {
+  const { path } = road;
+  const stops = new Set([0, path.length, ...path.cum]);
+  for (const [id, from] of [[road.from, 0], [road.to, path.length]] as const) {
+    const node = town.nodes[id]!;
+    if (node.roads.length === 2) continue;
+    const flat = node.roads.length === 1 ? 15.6 : node.radius + 4;
+    for (const d of [flat, flat + RAMP / 3, flat + 2 * RAMP / 3, flat + RAMP]) stops.add(from === 0 ? d : from - d);
+  }
+  return [...stops].filter((s) => s >= 0 && s <= path.length).sort((a, b) => a - b);
+}
+
+const FLAT = 0.035;
+
+/** Raised sidewalks along the main roads and streets, level at the corners, and the paved ring round each turning circle. */
+export function walkGeometry(town: Town): { walks: THREE.BufferGeometry; corners: THREE.BufferGeometry; kerbs: THREE.BufferGeometry } {
+  const walks = new Strips(), kerbs = new Strips();
   for (const road of town.roads) {
     if (road.cls === 'highway') continue;
-    const prof = PROFILES[road.cls];
-    b.ribbon(road.path, prof.kerb, prof.walk, 0.03, [-1, 0, 0, 0]);
-    b.ribbon(road.path, -prof.walk, -prof.kerb, 0.03, [-1, 0, 0, 0]);
+    const { kerb, walk } = PROFILES[road.cls];
+    const stops = walkStops(town, road);
+    const top = (s: number) => FLAT + (KERB - FLAT) * kerbShare(town, road, s);
+    for (const side of [1, -1]) {
+      kerbs.add(road.path, stops, side * kerb, () => 0.02, side * (kerb + 0.03), top, [-side * 0.8, 0.6]);
+      kerbs.add(road.path, stops, side * (kerb + 0.03), top, side * (kerb + 0.22), top, [0, 1]);
+      walks.add(road.path, stops, side * (kerb + 0.22), top, side * walk, top, [0, 1]);
+      walks.add(road.path, stops, side * walk, top, side * (walk + 0.4), () => -0.03, [side * 0.45, 0.9]);
+    }
   }
+  const b = new Builder();
   for (const node of town.nodes) {
-    if (node.roads.length === 1) b.disc(node.x, node.z, 15.2, 0.035);
-    else if (node.roads.length > 2) b.disc(node.x, node.z, node.radius + 3.5, 0.035);
+    if (node.roads.length === 1) b.disc(node.x, node.z, 15.2, FLAT);
+    else if (node.roads.length > 2) b.disc(node.x, node.z, node.radius + 3.5, FLAT);
   }
-  return b.build();
+  return { walks: walks.build(), corners: b.build(), kerbs: kerbs.build() };
 }
 
 /** Sound walls on the highway's verges and the jersey barrier down its median. */
@@ -140,22 +195,6 @@ export function wallGeometry(town: Town): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   geometry.setIndex(index);
-  const flat = geometry.toNonIndexed();
-  flat.computeVertexNormals();
-  return flat;
-}
-
-/** A gable roof one unit wide, deep and tall, ridge along local X, sitting on y = 0. */
-export function roofGeometry(): THREE.BufferGeometry {
-  const v = [
-    -0.5, 0, -0.5, 0.5, 0, -0.5, 0.5, 1, 0, -0.5, 1, 0,
-    0.5, 0, 0.5, -0.5, 0, 0.5, -0.5, 1, 0, 0.5, 1, 0,
-    -0.5, 0, 0.5, -0.5, 0, -0.5, -0.5, 1, 0,
-    0.5, 0, -0.5, 0.5, 0, 0.5, 0.5, 1, 0,
-  ];
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
-  geometry.setIndex([0, 3, 2, 0, 2, 1, 4, 7, 6, 4, 6, 5, 8, 10, 9, 11, 13, 12]);
   const flat = geometry.toNonIndexed();
   flat.computeVertexNormals();
   return flat;

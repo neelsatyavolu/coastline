@@ -4,7 +4,7 @@
  */
 import type { Ground } from '../../car/physics';
 import { smoothstep } from '../../core/math';
-import { PROFILES, SegmentIndex, town, type Town } from './layout';
+import { KERB, kerbShare, PROFILES, SegmentIndex, town, type Town } from './layout';
 import { parkedCars } from './parked';
 import { projectSegment, rectDistance } from './path';
 
@@ -118,6 +118,18 @@ export function surface(x: number, z: number): number {
     return 0.25 + 0.5 * smoothstep(walk, walk + 2, hit.distance);
   }
   return 0.75;
+}
+
+/** How far the ground a car rides on stands above the road: the sidewalks, and the slope off their far edge. */
+export function rideHeight(x: number, z: number): number {
+  const { town: t, roads } = index();
+  const hit = roads.nearest(x, z, 14);
+  if (!hit) return 0;
+  const road = t.roads[hit.road]!;
+  const { kerb, walk } = PROFILES[road.cls];
+  if (hit.distance < kerb - 0.12 || hit.distance > walk + 0.5) return 0;
+  return KERB * kerbShare(t, road, hit.s) * smoothstep(kerb - 0.12, kerb + 0.12, hit.distance)
+    * (1 - smoothstep(walk, walk + 0.5, hit.distance));
 }
 
 /** The town's ground for the car physics: the corridor is the distance to solid things. */

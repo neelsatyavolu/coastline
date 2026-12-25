@@ -1,6 +1,7 @@
 /**
  * Headless town chases over many seeds, reporting how fast and how cleanly the suspect runs.
  * Run: npx vitest run --config tests/bench/vitest.config.mts town
+ * Split: FIRST=1 SEEDS=8 and FIRST=9 SEEDS=8, each with -t light or -t busy.
  */
 import { it, vi } from 'vitest';
 import { PATROL } from '../../src/car/catalog/patrol';
@@ -17,11 +18,13 @@ import { report, tally } from './metrics';
 vi.mock('../../src/world/roadProfile', () => ({ patrolRoad: true, patrolWorld: 'town' }));
 
 const SEEDS = Number(process.env.SEEDS ?? 12);
+/** The first seed, so a long run can be split into ranges that run side by side. */
+const FIRST = Number(process.env.FIRST ?? 1);
 const SECONDS = Number(process.env.DURATION ?? 60);
 
 it.each(['light', 'busy'] as const)('town chase, %s traffic', (level) => {
   const runs = [];
-  for (let seed = 1; seed <= SEEDS; seed++) {
+  for (let seed = FIRST; seed < FIRST + SEEDS; seed++) {
     // Each run starts the lights afresh, so one seed's chase does not depend on the ones before it.
     signalClock.time = 0;
     const traffic = createTownTraffic(seed, level);

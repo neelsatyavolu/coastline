@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { hazed } from '../../world/atmosphere';
 import { PROFILES, type Town } from './layout';
 import { sampleAt } from './path';
+import type { Instanced } from './rings';
 import { phases } from './signals';
 
 const COLUMNS = 4;
@@ -14,10 +15,6 @@ const BLADE_H = 0.3;
 const POST = 3.1;
 /** Guide-sign green, as on the interface. */
 const GREEN = '#0f5e49';
-
-type Put = ((x: number, y: number, z: number, w?: number, h?: number, d?: number, yaw?: number, colour?: number) => void)
-  & { mesh: THREE.InstancedMesh };
-type Instanced = (geometry: THREE.BufferGeometry, material: THREE.Material, count: number, shadow?: boolean) => Put;
 
 const FONT = '600 44px "Barlow Semi Condensed", "Arial Narrow", sans-serif';
 
@@ -97,21 +94,15 @@ export function streetSigns(t: Town, instanced: Instanced): void {
     blades.push({ x, y: POST + 0.1, z, yaw: along(cross), cell: cellOf.get(cross.name)! });
   }
   const steel = hazed(new THREE.MeshStandardMaterial({ color: 0x9aa0a4, roughness: 0.5 }));
-  const poles = instanced(new THREE.BoxGeometry().translate(0, 0.5, 0), steel, posts.length);
+  const poles = instanced(new THREE.BoxGeometry().translate(0, 0.5, 0), steel, { reach: 300 });
   for (const post of posts) poles(post.x, 0, post.z, 0.07, POST + 0.3, 0.07);
-  poles.mesh.instanceMatrix.needsUpdate = true;
 
   // Two faces back to back for each blade, so it reads from both directions.
   const plane = new THREE.PlaneGeometry(BLADE_W, BLADE_H);
-  const cells = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, blades.length * 2) * 2), 2);
-  plane.setAttribute('aCell', cells);
-  const faces = instanced(plane, bladeMaterial(atlas(names)), blades.length * 2);
+  const faces = instanced(plane, bladeMaterial(atlas(names)), { reach: 300, extras: { aCell: 2 } });
   for (const blade of blades) {
     for (const turn of [0, Math.PI]) {
-      cells.setXY(faces.mesh.count, blade.cell[0], blade.cell[1]);
-      faces(blade.x, blade.y, blade.z, 1, 1, 1, blade.yaw + turn);
+      faces(blade.x, blade.y, blade.z, 1, 1, 1, blade.yaw + turn, undefined, blade.cell);
     }
   }
-  cells.needsUpdate = true;
-  faces.mesh.instanceMatrix.needsUpdate = true;
 }

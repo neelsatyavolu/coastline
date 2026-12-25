@@ -25,7 +25,6 @@ much more fun.
 | The whole town is drawn even when it is behind you | Every town mesh sets `frustumCulled = false` |
 | After an arrest you get a time and "press R" | `pursuit.ts` has two outcomes and nothing carries over |
 | The opening chase has one suspect per cruiser, on the same street | `suspectFor()`, `START_S` |
-| With self-drive on, the cruiser fell 1,600 ft behind and did 26 mph | `P` still works in patrol but does not chase |
 
 Known from earlier work: about a quarter of 3-minute chases end with the suspect
 wrecking itself.
@@ -63,7 +62,6 @@ Check: before and after shots of all 10 spots at each step, and chase benches no
 
 ### 3. Bugs and UI (about 1 h)
 
-- Self-drive in patrol: make it chase the suspect.
 - Reproduce and fix suspects that stall or wreck themselves with nobody near them.
 - Sweep for: cars inside scenery, falling through curbs, stuck backup, stuck siren sound,
   pause or R during a chase, swapping cruisers mid-session.

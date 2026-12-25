@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { hazed } from '../../world/atmosphere';
 import { PROFILES, type Town } from './layout';
 import { sampleAt } from './path';
+import type { Instanced } from './rings';
 
 const SPACING = 42;
 const HEIGHT = 9.5;
@@ -10,13 +11,10 @@ const HEIGHT = 9.5;
 const WIRES = [[-0.9, HEIGHT - 0.25], [0, HEIGHT - 0.25], [0.9, HEIGHT - 0.25], [0, HEIGHT - 2.1]] as const;
 const SAG = 0.7;
 const PIECES = 6;
+const REACH = 700;
 /** How close a pole may stand to a driveway or a junction. */
 const DRIVE_CLEAR = 3.5;
 const JUNCTION_CLEAR = 14;
-
-type Put = ((x: number, y: number, z: number, w?: number, h?: number, d?: number, yaw?: number, colour?: number) => void)
-  & { mesh: THREE.InstancedMesh };
-type Instanced = (geometry: THREE.BufferGeometry, material: THREE.Material, count: number, shadow?: boolean) => Put;
 
 interface Pole { x: number; z: number; ax: number; az: number }
 
@@ -49,12 +47,11 @@ function polesAlong(t: Town, mouths: readonly (readonly [number, number])[]): Po
 
 export function utilityLines(t: Town, mouths: readonly (readonly [number, number])[], instanced: Instanced): THREE.Object3D {
   const lines = polesAlong(t, mouths);
-  const count = lines.reduce((n, l) => n + l.length, 0);
   const wood = hazed(new THREE.MeshStandardMaterial({ color: 0x6b5643, roughness: 0.95 }));
-  const shafts = instanced(new THREE.CylinderGeometry(0.11, 0.15, 1, 7).translate(0, 0.5, 0), wood, count, true);
-  const arms = instanced(new THREE.BoxGeometry().translate(0, 0.5, 0), wood, count);
+  const shafts = instanced(new THREE.CylinderGeometry(0.11, 0.15, 1, 7).translate(0, 0.5, 0), wood, { reach: REACH, shadow: true });
+  const arms = instanced(new THREE.BoxGeometry().translate(0, 0.5, 0), wood, { reach: REACH });
   const cans = instanced(new THREE.CylinderGeometry(0.24, 0.24, 1, 8).translate(0, 0.5, 0),
-    hazed(new THREE.MeshStandardMaterial({ color: 0x8a9196, roughness: 0.5, metalness: 0.3 })), count);
+    hazed(new THREE.MeshStandardMaterial({ color: 0x8a9196, roughness: 0.5, metalness: 0.3 })), { reach: REACH });
   const wire: number[] = [];
   for (const line of lines) {
     line.forEach((pole, i) => {
@@ -75,7 +72,6 @@ export function utilityLines(t: Town, mouths: readonly (readonly [number, number
       }
     });
   }
-  for (const put of [shafts, arms, cans]) put.mesh.instanceMatrix.needsUpdate = true;
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(wire, 3));
   const wires = new THREE.LineSegments(geometry, hazed(new THREE.LineBasicMaterial({ color: 0x1d2022 })));

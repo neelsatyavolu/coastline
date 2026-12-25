@@ -6,7 +6,7 @@ import { requiredShelf, siteInfluence, type Site } from './sites';
 import {
   BEACH_FOOT, FALLS_FOOT, FALLS_HEIGHT, FALLS_TOP, beachHeight, coveFactor, creekS, strataLedges,
 } from './geology/coast';
-import { TOWN_HEIGHT } from '../patrol/town/ground';
+import { rideHeight, TOWN_HEIGHT } from '../patrol/town/ground';
 import { patrolRoad } from './roadProfile';
 import { narrow } from './lanes';
 import { BRIDGE_SPACING, bridgeInCell, onBridge } from './bridges';
@@ -168,7 +168,7 @@ export function terrainHeight(s: number, u: number): number {
  * real offset `u`; the ground itself is shaped on the narrow road's offsets.
  */
 export function surfaceHeight(s: number, real: number): number {
-  if (patrolRoad) return TOWN_HEIGHT;
+  if (patrolRoad) return TOWN_HEIGHT + rideHeight(real, -s);
   const u = narrow(s, real);
   const paved = roadY(s) + roadSurfaceOffset(s, u);
   const blend = smoothstep(SHOULDER, SHOULDER + 1.6, Math.abs(u));
