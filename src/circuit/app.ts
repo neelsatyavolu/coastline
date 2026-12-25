@@ -311,7 +311,6 @@ export function createCircuitApp(
           gear: gearName(e.car), revs: e.car.drivetrain.rpm / entry.spec.redlineRpm,
         },
       });
-      if (!mine) model.seenBy(camera);
     });
   }
 
@@ -369,6 +368,8 @@ export function createCircuitApp(
     scenery.lights.set(lightsOn(race));
     drawCars(running ? dt : 0);
     aimCamera(dt);
+    camera.updateMatrixWorld();
+    models.forEach((m, i) => { if (field[i]?.id !== PLAYER) m.seenBy(camera); });
     const me = player();
     const model = playerModel();
     if (me && model) {

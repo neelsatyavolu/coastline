@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { movesAlone } from './cells';
 
 type Standard = THREE.MeshStandardMaterial;
 
@@ -77,7 +78,7 @@ export function mergeParts(root: THREE.Object3D, kindOf: (mesh: THREE.Mesh, mate
   root.traverse((object) => {
     if (!(object instanceof THREE.Mesh) || object instanceof THREE.InstancedMesh || object instanceof THREE.SkinnedMesh) return;
     const material = object.material as THREE.Material | THREE.Material[];
-    if (Array.isArray(material) || !isPlain(material) || !object.visible || !object.parent || object.children.length) return;
+    if (Array.isArray(material) || !isPlain(material) || !object.visible || !object.parent || object.children.length || movesAlone(object)) return;
     if (Object.keys(object.geometry.morphAttributes).length || !object.geometry.getAttribute('normal')) return;
     const kind = kindOf(object, material);
     if (kind === null) return;

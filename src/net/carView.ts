@@ -111,7 +111,6 @@ export async function createFriendCar(
       const state = stateOf(pose);
       if (frame++ % 8 === 0) sunlit = sunVisibility(pose.x, model.root.position.y + 0.8, pose.z, sun);
       const speed = speedOf(state);
-      if (viewer instanceof THREE.PerspectiveCamera) model.seenBy(viewer);
       model.update(state, originS, dt, {
         sunVisibility: sunlit, offroad: 0,
         readout: {
@@ -119,6 +118,7 @@ export async function createFriendCar(
           gear: String(pose.gear), revs: pose.rpm / entry.spec.redlineRpm,
         },
       });
+      if (viewer instanceof THREE.PerspectiveCamera) model.seenBy(viewer);
       wear.update({
         damage: { front: pose.dentFront, rear: pose.dentRear, left: pose.dentLeft, right: pose.dentRight },
         car: state, originS, dt, cockpit: false, renderHeight,

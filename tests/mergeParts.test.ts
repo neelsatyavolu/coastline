@@ -40,6 +40,13 @@ describe('joining the plain parts of a car', () => {
     expect(meshes(root)).toHaveLength(5);
   });
 
+  it('leaves out a part that moves or hides on its own', () => {
+    const car = new THREE.Group();
+    car.add(part('body', plain(1)), part('seats', plain(2)), part('steering', plain(3)), part('spin_FL', plain(4)));
+    mergeParts(car, () => '');
+    expect(meshes(car).map((m) => m.name).sort()).toEqual(['_joined', 'spin_FL', 'steering']);
+  });
+
   it('leaves glass, lamps, textures and lacquer alone', () => {
     const root = new THREE.Group();
     for (const material of [

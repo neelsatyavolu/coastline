@@ -25,6 +25,18 @@ describe('a car far off', () => {
     expect(lighter(slab).index!.count).toBeGreaterThanOrEqual(12);
   });
 
+  it('keeps seams in a picture and changes of colour', () => {
+    const ball = new THREE.SphereGeometry(0.4, 200, 100);
+    const count = ball.getAttribute('position').count;
+    ball.setAttribute('color', new THREE.BufferAttribute(Float32Array.from({ length: count * 3 }, (_, k) => Math.floor(k / 3) % 2), 3));
+    const { index, attributes } = lighter(ball);
+    const source = ball.index!;
+    const mixed = (list: THREE.BufferAttribute) => { let n = 0; for (let i = 0; i < list.count; i += 3) if (attributes.uv!.getX(list.getX(i)) - attributes.uv!.getX(list.getX(i + 1)) > 0.5) n++; return n; };
+    expect(mixed(source as THREE.BufferAttribute)).toBe(0);
+    expect(mixed(index!)).toBe(0);
+    expect(new Set(Array.from(index!.array, (v) => attributes.color!.getX(v))).size).toBe(2);
+  });
+
   it('swaps the shapes there and back', () => {
     const root = new THREE.Group();
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.4, 100, 50));

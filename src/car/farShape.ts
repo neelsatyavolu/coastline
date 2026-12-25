@@ -3,7 +3,7 @@
  * the screen are joined. It uses the same corners, so it takes no more than a second index.
  */
 import * as THREE from 'three';
-import { cellKey } from './cells';
+import { cellKey, inCar } from './cells';
 
 /** Corners closer together than this become one, m. The lighter version shows once a dot covers as much. */
 const CELL = 0.03;
@@ -13,6 +13,9 @@ const DOTS = 1600;
 const HOLD = 0.88;
 /** Shapes with fewer corners than this are left as they are. */
 const SMALL = 1500;
+/** Corners are alike when their normals are within about 45 degrees, and their colours and places in a picture this close. */
+const FACING = 0.7;
+const LIKE = 0.03;
 
 /** Whether a car this far off, m, through a lens this tall, degrees, is drawn light. */
 export function isFar(distance: number, fov: number, was: boolean): boolean {
@@ -20,18 +23,29 @@ export function isFar(distance: number, fov: number, was: boolean): boolean {
   return dot > (was ? CELL * HOLD : CELL);
 }
 
-/** The same corners with the triangles that vanish at that distance left out. */
+/** Whether two corners look alike, so one can stand for both: a panel's two faces, a seam in its picture and a change of colour stay. */
+function alike(attributes: readonly (THREE.BufferAttribute | THREE.InterleavedBufferAttribute)[], normal: THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined, a: number, b: number): boolean {
+  if (normal && normal.getX(a) * normal.getX(b) + normal.getY(a) * normal.getY(b) + normal.getZ(a) * normal.getZ(b) < FACING) return false;
+  return attributes.every((attribute) => {
+    for (let k = 0; k < attribute.itemSize; k++) if (Math.abs(attribute.getComponent(a, k) - attribute.getComponent(b, k)) > LIKE) return false;
+    return true;
+  });
+}
+
+/** The same corners with the triangles that vanish at that distance left out. `matrix` takes them to the car's frame, in metres. */
 export function lighter(source: THREE.BufferGeometry, matrix = new THREE.Matrix4()): THREE.BufferGeometry {
   const position = source.getAttribute('position'), normal = source.getAttribute('normal');
-  const known = new Map<number, number>();
+  const looks = Object.entries(source.attributes).filter(([name]) => name !== 'position' && name !== 'normal' && name !== 'tangent').map(([, attribute]) => attribute);
+  const known = new Map<number, number[]>();
   const point = new THREE.Vector3();
   const corners = Array.from({ length: position.count }, (_, i) => {
-    point.fromBufferAttribute(position, i).applyMatrix4(matrix);
-    // Only corners that face the same way, or a panel's two faces and its edges would swap their light.
-    const way = normal ? [normal.getX(i), normal.getY(i), normal.getZ(i)].reduce((sum, n) => sum * 8 + Math.round(n * 1.5) + 4, 0) : 0;
-    const key = cellKey(point, CELL) * 512 + way;
-    if (!known.has(key)) known.set(key, i);
-    return known.get(key)!;
+    const key = cellKey(point.fromBufferAttribute(position, i).applyMatrix4(matrix), CELL);
+    const here = known.get(key);
+    const same = here?.find((other) => alike(looks, normal, i, other));
+    if (same !== undefined) return same;
+    if (here) here.push(i);
+    else known.set(key, [i]);
+    return i;
   });
   const index: number[] = [];
   const count = source.index?.count ?? position.count;
@@ -55,11 +69,12 @@ export interface FarShape {
 
 export function createFarShape(root: THREE.Object3D, include: (mesh: THREE.Mesh) => boolean): FarShape {
   const parts: { mesh: THREE.Mesh; full: THREE.BufferGeometry; light: THREE.BufferGeometry }[] = [];
+  root.updateWorldMatrix(true, true);
   root.traverse((object) => {
     if (!(object instanceof THREE.Mesh) || !include(object)) return;
     const full = object.geometry as THREE.BufferGeometry;
     if (full.getAttribute('position').count < SMALL || full.groups.length) return;
-    parts.push({ mesh: object, full, light: lighter(full, object.matrix) });
+    parts.push({ mesh: object, full, light: lighter(full, inCar(object, root)) });
   });
   let shown = false;
   return {
