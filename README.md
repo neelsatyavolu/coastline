@@ -148,7 +148,8 @@ is kept for each level and car. **Leave race mode** goes back to the open road.
 ## Controls
 
 Driving needs a keyboard or a gamepad. On a touch screen you can watch the car
-drive itself.
+drive itself, or drive the patrol with your thumbs: slide the left pad to steer,
+hold the pedals on the right, and tap the buttons for lights, spikes and roadblocks.
 
 | Key | Action |
 |---|---|

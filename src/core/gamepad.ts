@@ -78,7 +78,7 @@ export interface GamepadDriver {
   drive(keys: Controls): Controls;
 }
 
-interface Hands {
+export interface Hands {
   readonly steer: number;
   readonly throttle: number;
   readonly brake: number;

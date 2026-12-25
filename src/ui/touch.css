@@ -1,0 +1,77 @@
+/* Thumb controls for the patrol: only where a finger is the main pointer. */
+#touch { display: none; }
+
+@media (pointer: coarse) {
+  html body.in-patrol #touch { display: contents; }
+  html body.in-patrol .touch-note { display: none; }
+  html .key-tips { display: none; }
+  html #pursuit > #pursuit-gear, html .shift-keys { display: none; }
+  /* The buttons say when spikes and a roadblock are to hand, in place of the panel's line. */
+  #hud:not(:has(#gear-spikes.ready)) [data-action='spikes'], #hud:not(:has(#gear-roadblock.ready)) [data-action='roadblock'] { opacity: 0.45; }
+
+  #touch :is(button, [data-steer]) {
+    position: absolute; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    background: rgb(7 19 24 / 55%); border: 2px solid rgb(241 244 240 / 62%); border-radius: 6px;
+    font-size: 18px; font-weight: 600; line-height: 1.1;
+  }
+  #touch button:is(.held, :active) { background: var(--sign); border-color: var(--fog); }
+
+  #touch [data-steer] {
+    left: var(--edge); bottom: var(--edge); width: min(208px, 44vw); height: 104px;
+    display: grid; place-items: center;
+  }
+  #touch [data-steer]::before {
+    content: ''; width: 144px; max-width: 80%; height: 8px;
+    background: repeating-linear-gradient(90deg, rgb(241 244 240 / 34%) 0 14px, transparent 14px 22px);
+  }
+  #touch [data-steer] i {
+    position: absolute; width: 44px; height: 64px; border-radius: 6px; background: var(--fog);
+    transform: translateX(var(--slide, 0));
+  }
+  #touch [data-pedal='throttle'] { right: var(--edge); bottom: var(--edge); width: 84px; height: 124px; }
+  #touch [data-pedal='brake'] { right: calc(var(--edge) + 96px); bottom: var(--edge); width: 84px; height: 84px; }
+  #touch [data-pedal='handbrake'] { right: var(--edge); bottom: calc(var(--edge) + 136px); width: 84px; height: 48px; }
+
+  #touch .touch-row {
+    position: absolute; left: var(--edge); bottom: calc(var(--edge) + 116px); display: flex; flex-wrap: wrap; gap: 8px; max-width: 224px;
+  }
+  #touch .touch-row button { position: static; min-height: 44px; padding: 4px 12px; font-size: 16px; }
+
+  /* The dials make room for the thumbs. */
+  html body.in-patrol .postmile, html body.in-patrol #revs { display: none; }
+  html body.in-patrol .cluster { right: auto; left: 50%; transform: translateX(-50%); flex-direction: row; align-items: center; gap: 12px; }
+  html body.in-patrol .speed { gap: 6px; margin: 0; }
+  html body.in-patrol .speed strong { font-size: 52px; }
+  html body.in-patrol .speed span { font-size: 18px; min-width: 0; }
+  html body.in-patrol .gear { width: 40px; height: 40px; }
+  html body.in-patrol .gear strong { font-size: 28px; }
+  html body.in-patrol .minimap { top: var(--edge); bottom: auto; width: 116px; }
+  html body.in-patrol #pursuit { width: min(250px, 56vw); top: calc(var(--edge) + 44px); padding: 8px 12px; }
+  html body.in-patrol #pursuit-title { font-size: 19px; }
+  html body.in-patrol #pursuit-status { font-size: 16px; }
+  html body.in-patrol #pursuit-backup { display: none; }
+  html body.in-patrol .gauge { grid-template-columns: 78px 1fr 66px; font-size: 13px; }
+  html body.in-patrol #radio { bottom: calc(var(--edge) + 72px); max-width: 36vw; font-size: 15px; }
+}
+
+/* Held sideways the drift button goes beside the brake, clear of the panel above. */
+@media (pointer: coarse) and (orientation: landscape) {
+  #touch [data-steer] { width: min(208px, 28vw); }
+  #touch [data-pedal='handbrake'] { right: calc(var(--edge) + 192px); bottom: var(--edge); width: 72px; height: 60px; }
+  html body.in-patrol .cluster { left: calc(50% - 34px); }
+  html body.in-patrol .minimap { width: 100px; }
+  /* Between the map and the panel. */
+  html body.in-patrol #turn { top: var(--edge); bottom: auto; left: calc(50% - 74px); gap: 8px; padding-block: 4px; }
+  html body.in-patrol #turn svg { width: 36px; height: 36px; }
+  html body.in-patrol #turn strong { font-size: 19px; }
+  html body.in-patrol #turn span { font-size: 15px; }
+}
+
+/* Held upright there is no room between the thumbs. */
+@media (pointer: coarse) and (orientation: portrait) {
+  #touch [data-steer] { bottom: calc(var(--edge) + 20px); }
+  html body.in-patrol .cluster { bottom: calc(var(--edge) + 196px); left: auto; right: var(--edge); transform: none; }
+  html body.in-patrol .gear-row { display: none; }
+  #touch .touch-row { bottom: calc(var(--edge) + 136px); max-width: 256px; }
+  html body.in-patrol #radio { bottom: calc(var(--edge) + 268px); max-width: calc(100vw - 2 * var(--edge)); }
+}

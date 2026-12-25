@@ -62,6 +62,10 @@ ahead drawn straight, the centre line in `--line`, traffic in `--fog` (oncoming
 in `--haze`), police in `--redline`, a rival as a `--line` block rimmed in
 `--fog` and the player a `--line` arrowhead.
 
+On a touch screen the patrol has thumb controls: a steering slide at the bottom left, pedals at
+the bottom right and a short row of buttons above the slide, all `--sea` at 55% with a `--fog`
+rim, `--sign` while held. The map moves to the top left and the speed between the thumbs.
+
 Cockpit and bonnet views hang a 4:1 rear-view mirror at the top centre, in a 3px
 `--sea` rim with a 6px radius. On narrow windows the bend warning and the camera
 message move down to clear it. The mirror and the strip step back with the dials

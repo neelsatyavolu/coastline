@@ -54,6 +54,10 @@ export function createPanel() {
   };
   const at = new THREE.Vector3();
   let quiet = 0;
+  /** The newest line of the points feed. */
+  let latest: { readonly item: HTMLElement; readonly label: string; points: number; gone: number } | null = null;
+  const line = (points: number, label: string): string => `${points > 0 ? '+' : '−'}${Math.abs(points)}  ${label}`;
+  const expire = (item: HTMLElement) => () => item.remove();
 
   return {
     show(state: PanelState): void {
@@ -106,12 +110,22 @@ export function createPanel() {
     },
     /** Points just earned or lost. */
     score(label: string, points: number): void {
+      // The same thing again while its line still shows adds to that line: a fence is many panels.
+      if (latest?.item.isConnected && latest.label === label && latest.points > 0 === points > 0) {
+        latest.points += points;
+        latest.item.textContent = line(latest.points, label);
+        // Back to where the line has just come up, so it stays as long as a new one.
+        for (const animation of latest.item.getAnimations()) animation.currentTime = FEED_LIFE * 0.1;
+        clearTimeout(latest.gone);
+        latest.gone = window.setTimeout(expire(latest.item), FEED_LIFE * 0.9);
+        return;
+      }
       const item = document.createElement('li');
-      item.textContent = `${points > 0 ? '+' : '−'}${Math.abs(points)}  ${label}`;
+      item.textContent = line(points, label);
       if (points < 0) item.className = 'loss';
       feed.append(item);
       while (feed.children.length > FEED_MOST) feed.firstElementChild!.remove();
-      setTimeout(() => item.remove(), FEED_LIFE);
+      latest = { item, label, points, gone: window.setTimeout(expire(item), FEED_LIFE) };
     },
     /** Something from dispatch, shown for as long as it takes to read. */
     say(text: string): void {

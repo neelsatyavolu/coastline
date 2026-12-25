@@ -1,6 +1,6 @@
 /** Keyboard and gamepad driving, and mouse look. */
 import type { Controls } from '../car/physics';
-import { browserPad, createGamepadDriver } from './gamepad';
+import { browserPad, createGamepadDriver, type Hands } from './gamepad';
 
 export type Action =
   | 'targetPrev' | 'targetNext' | 'spikes' | 'roadblock'
@@ -67,6 +67,8 @@ export function createInput(
     zoom(steps: number): void;
     /** Identify a moving target on press, then commit on release if it was a tap. */
     pick?(clientX: number, clientY: number): (() => void) | undefined;
+    /** The thumbs on a touch screen's controls, which have the car while they are down. */
+    thumbs?(): Hands | null;
   },
 ): Input {
   const held = new Set<string>();
@@ -140,6 +142,8 @@ export function createInput(
       const keys = controlsFrom(held, up, down);
       up = down = false;
       const controls = gamepad.drive(keys);
+      const thumbs = driving ? on.thumbs?.() : null;
+      if (thumbs) return { ...controls, ...thumbs, analogue: true };
       return driving ? controls : keys;
     },
     get driving() { return driving; },

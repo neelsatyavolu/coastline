@@ -29,6 +29,7 @@ import { createBendCallout } from '../ui/bendCallout';
 import { createHud, element, speedIn } from '../ui/hud';
 import type { Menu } from '../ui/menu';
 import { createMinimap } from '../ui/minimap';
+import { createTouch } from '../ui/touch';
 import { applyConditions } from '../world/conditions/apply';
 import { narrow } from '../world/lanes';
 import { roadHeading, toRoadCoords } from '../world/road';
@@ -166,7 +167,9 @@ export function createGame(
     resize();
   };
 
+  const touch = createTouch(element('touch'), (a) => { if (phase === 'driving') act(a); });
   const input = createInput(renderer.domElement, {
+    thumbs: () => touch.read(),
     action: (a) => act(a),
     pick(x, y) {
       if (beat !== 'roadside' || phase !== 'driving') return;
@@ -247,6 +250,7 @@ export function createGame(
     resumePhase = phase;
     phase = 'paused';
     input.driving = false;
+    touch.release();
     audio?.setPaused(true);
     menu.setPaused(true);
   };

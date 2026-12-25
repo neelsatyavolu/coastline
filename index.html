@@ -52,6 +52,19 @@
         <button id="shift-again" class="sign" type="button">Start another shift</button>
         <p class="shift-keys">or press <kbd>R</kbd>, or <kbd>X</kbd> on a gamepad</p>
       </section>
+      <div id="touch">
+        <div data-steer role="img" aria-label="Slide to steer"><i></i></div>
+        <button data-pedal="brake" type="button">Brake</button>
+        <button data-pedal="throttle" type="button">Gas</button>
+        <button data-pedal="handbrake" type="button">Drift</button>
+        <div class="touch-row">
+          <button data-action="race" type="button">Lights</button>
+          <button class="town-only" data-action="spikes" type="button">Spikes</button>
+          <button data-action="camera" type="button">View</button>
+          <button class="town-only" data-action="roadblock" type="button">Roadblock</button>
+          <button data-action="reset" type="button">Reset</button>
+        </div>
+      </div>
       <div class="postmile" aria-label="Distance driven">
         <span id="distance-unit">mi</span>
         <strong id="distance">0.0</strong>
@@ -200,7 +213,7 @@
           </div>
           <p><span class="invite-note" role="status">Send this link to up to three friends.</span> <a href="./">Leave the drive</a></p>
         </div>
-        <p class="patrol-only"><span class="town-only"><kbd>B</kbd> lays spikes and <kbd>G</kbd> calls a roadblock ahead of the suspect. </span><kbd>Enter</kbd> changes the siren, and <kbd>J</kbd> sounds the air horn. <kbd>R</kbd> starts a new chase<span class="town-only">, or puts you back on the road during a shift</span>. On roadside patrol, click a car or use <kbd>Z</kbd> and <kbd>X</kbd> to choose it, then <kbd>Enter</kbd> to light it up. <a href="./">Leave patrol</a></p>
+        <p class="patrol-only"><span class="key-tips"><span class="town-only"><kbd>B</kbd> lays spikes and <kbd>G</kbd> calls a roadblock ahead of the suspect. </span><kbd>Enter</kbd> changes the siren, and <kbd>J</kbd> sounds the air horn. <kbd>R</kbd> starts a new chase<span class="town-only">, or puts you back on the road during a shift</span>. On roadside patrol, click a car or use <kbd>Z</kbd> and <kbd>X</kbd> to choose it, then <kbd>Enter</kbd> to light it up. </span><a href="./">Leave patrol</a></p>
         <button id="open-garage" class="garage-link" type="button">
           <span class="garage-link-title">Garage</span>
           <span id="garage-summary" class="garage-link-summary"></span>
