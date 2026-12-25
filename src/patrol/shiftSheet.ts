@@ -29,7 +29,8 @@ export function createShiftSheet(again: () => void) {
     if (lines.length) {
       const detail = document.createElement('p');
       detail.className = 'lines';
-      detail.textContent = lines.map((line) => `${line.label} ${line.points < 0 ? '−' : ''}${Math.abs(line.points)}`).join(', ');
+      // Each label stays on one line with its points.
+      detail.textContent = lines.map((line) => `${line.label} ${line.points < 0 ? '−' : ''}${Math.abs(line.points)}`.replaceAll(' ', '\u00a0')).join(', ');
       item.append(detail);
     }
     if (outcome === 'escaped') item.className = 'lost';
