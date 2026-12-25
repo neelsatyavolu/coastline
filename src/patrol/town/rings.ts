@@ -5,6 +5,7 @@
  * with the picture, and paired near and far versions of a thing swap on the same frame.
  */
 import * as THREE from 'three';
+import { ownDepth } from '../../render/instancedDepth';
 
 export const CELL = 80;
 /** The rings are filled again after the driver moves this far. */
@@ -104,6 +105,7 @@ function createRing(group: THREE.Group, geometry: THREE.BufferGeometry, material
     if (coloured) mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
     mesh.castShadow = casts;
     if (options.depth) mesh.customDepthMaterial = options.depth;
+    else if (casts) ownDepth(mesh);
     mesh.receiveShadow = true;
     mesh.frustumCulled = false;
     mesh.count = 0;

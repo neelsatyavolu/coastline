@@ -1,5 +1,6 @@
 /** Draws the spike strip: a dark folding bar studded with steel spikes, laid across the gap. */
 import * as THREE from 'three';
+import { ownDepth } from '../render/instancedDepth';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Box } from '../traffic/sim/collision';
 import { toRoadCoords } from '../world/road';
@@ -30,6 +31,7 @@ export function createSpikeRender(): SpikeRender {
   const CAPACITY = 12;
   const mesh = new THREE.InstancedMesh(geometry, material, CAPACITY);
   mesh.castShadow = true;
+  ownDepth(mesh);
   mesh.frustumCulled = false;
   group.add(mesh);
   const matrix = new THREE.Matrix4();

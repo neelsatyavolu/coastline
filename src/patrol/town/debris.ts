@@ -1,5 +1,6 @@
 /** Bits that fly off when a car goes through a fence, hedge, mailbox or bin. */
 import * as THREE from 'three';
+import { ownDepth } from '../../render/instancedDepth';
 import { hazed } from '../../world/atmosphere';
 import type { Breakable, Stuff } from './breakables';
 
@@ -27,6 +28,7 @@ export function createDebris() {
   mesh.count = 0;
   mesh.frustumCulled = false;
   mesh.castShadow = true;
+  ownDepth(mesh);
   const pieces: Piece[] = [];
   const colours: THREE.Color[] = [];
   const place = new THREE.Object3D();

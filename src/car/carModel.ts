@@ -10,6 +10,7 @@ import { cabinFill, refine, texturesOf, type Refined } from './carMaterials';
 import { bodyAhead, type CarEntry, type CarLook } from './catalog/types';
 import { createContactShadow } from './contactShadow';
 import { createDashScreen, type DashReadout } from './dashScreen';
+import { trimShadows } from './shadowCasters';
 import { mirrorColours, mirrorTint } from './mirrorGlass';
 import { WHEELS } from './modelContract';
 import { speedOf, type CarState } from './physics';
@@ -132,6 +133,7 @@ export async function createCarModel(
     }
     owned.add(object.material as THREE.Material);
   });
+  trimShadows(scene);
 
   const root = new THREE.Group();
   const body = new THREE.Group();

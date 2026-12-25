@@ -1,5 +1,6 @@
 /** The people and dogs on the sidewalks: one shape each, drawn many times, their limbs swung on the graphics card. */
 import * as THREE from 'three';
+import { ownDepth } from '../../render/instancedDepth';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hash } from '../../core/noise';
 import { hazed } from '../../world/atmosphere';
@@ -126,6 +127,7 @@ function crowd(geometry: THREE.BufferGeometry, material: THREE.Material, most: n
   COLOURS.forEach((name, k) => geometry.setAttribute(name, colours[k]!));
   const mesh = new THREE.InstancedMesh(geometry, material, most);
   mesh.castShadow = mesh.receiveShadow = true;
+  ownDepth(mesh);
   mesh.frustumCulled = false;
   mesh.count = 0;
   mesh.visible = false;

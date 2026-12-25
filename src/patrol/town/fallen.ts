@@ -1,5 +1,6 @@
 /** Lamp posts knocked off their bases: each topples the way the car was going and lies there. */
 import * as THREE from 'three';
+import { ownDepth } from '../../render/instancedDepth';
 import { livery, LIVERY } from './parts';
 
 const MOST = 12;
@@ -24,6 +25,7 @@ export function createFallen(group: THREE.Group, shape: THREE.BufferGeometry, ma
   }
   const mesh = new THREE.InstancedMesh(shape, material, MOST);
   mesh.castShadow = mesh.receiveShadow = true;
+  ownDepth(mesh);
   mesh.frustumCulled = false;
   mesh.visible = false;
   mesh.count = 0;

@@ -1,5 +1,6 @@
 /** Draws every vehicle with a handful of instanced meshes and two levels of detail. */
 import * as THREE from 'three';
+import { ownDepth } from '../../render/instancedDepth';
 import { patrolRoad } from '../../world/roadProfile';
 import type { Quality } from '../../render/quality';
 import { roadY, lateralX } from '../../world/road';
@@ -70,6 +71,7 @@ export function createFleet(assets: TrafficAssets, sun: SunDirection): Fleet {
     mesh.frustumCulled = false;
     // Left visible while empty, so its shader is compiled during loading.
     mesh.count = 0;
+    ownDepth(mesh);
     group.add(mesh);
     const made: Batch = { mesh, paint, state, count: 0, casting: 0 };
     mesh.onBeforeShadow = () => { mesh.count = made.casting; };

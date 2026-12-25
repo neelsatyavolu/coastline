@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Loader } from '../core/assets';
+import { ownDepth } from '../render/instancedDepth';
 import { warmUp } from '../render/warm';
 import { surfaceHeight } from '../world/terrain';
 import { toRoadCoords } from '../world/road';
@@ -68,6 +69,7 @@ export function createStanding(loader: Loader, renderer: THREE.WebGLRenderer | u
     for (const { geometry, material } of bake(prepareTemplate(await loader.model(MODEL)).scene)) {
       const mesh = instances(geometry, material);
       mesh.castShadow = !material.transparent;
+      ownDepth(mesh);
       if (material.transparent) mesh.renderOrder = 3;
       mesh.receiveShadow = true;
       cars.add(mesh);

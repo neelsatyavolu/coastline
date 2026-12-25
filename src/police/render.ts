@@ -10,6 +10,7 @@ import { EMIRA } from '../car/catalog/emira';
 import { JESKO } from '../car/catalog/jesko';
 import { LT765 } from '../car/catalog/765lt';
 import type { CarEntry } from '../car/catalog/types';
+import { trimShadows } from '../car/shadowCasters';
 import type { Loader } from '../core/assets';
 import { clamp } from '../core/math';
 import { surfaceHeight } from '../world/terrain';
@@ -98,6 +99,7 @@ export function prepareTemplate(scene: THREE.Object3D): Template {
       object.renderOrder = 3;
     }
   });
+  trimShadows(scene);
   const layout = lampsOf(scene);
   return { scene, layout };
 }
