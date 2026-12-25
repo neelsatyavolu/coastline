@@ -5,6 +5,8 @@
  * direction; dusk and night light the scene from the same bearing instead
  * (the afterglow, then the moon).
  */
+import { patrolRoad } from '../roadProfile';
+
 export type ConditionsId = 'golden' | 'dusk' | 'night' | 'rain' | 'fog';
 
 export const CONDITIONS: readonly ConditionsId[] = ['golden', 'dusk', 'night', 'rain', 'fog'];
@@ -82,9 +84,12 @@ const DUSK: Preset = {
   exposure: 1.4, glare: 0, night: 0.3, city: 0.75, wet: 0, rain: 0, lamps: 1, scatter: 0.12, glitter: 0.3,
 };
 
+/** A town's glow on its own sky: its nights are lighter than those on the open coast. */
+const NIGHT_GLOW = patrolRoad ? 1.5 : 1;
+
 const NIGHT: Preset = {
-  light: { colour: [0.55, 0.68, 1], intensity: 0.42 },
-  environment: 0.22,
+  light: { colour: [0.55, 0.68, 1], intensity: 0.42 * NIGHT_GLOW },
+  environment: 0.22 * NIGHT_GLOW,
   sky: {
     zenith: [0.004, 0.007, 0.018], horizon: [0.018, 0.026, 0.05], glow: [0.05, 0.06, 0.1], glowSpread: 0.6,
     stars: 1, moon: 1, cloud: 0.22, cloudLit: [0.09, 0.1, 0.13], cloudShade: [0.006, 0.008, 0.014],

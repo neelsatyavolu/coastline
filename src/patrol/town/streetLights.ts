@@ -22,10 +22,12 @@ const HANDOVER = 18;
 const CANDELA = 420;
 /** Posts further off than this are a simpler shape. */
 const NEAR_POST = 260;
-/** Radius of the pool under a lamp, m. */
-const POOL = 18;
+/** Radius of the pool under a lamp, m: enough for pools to meet along a side street, where lamps are 40 m apart. */
+const POOL = 28;
+/** Distance from the foot at which the light has fallen to about a third, m. */
+const REACH = 9;
 /** How much brighter than moonlight the ground is under a lamp. */
-const GAIN = 48;
+const GAIN = 32;
 const WARM = new THREE.Color(1, 0.74, 0.44);
 
 /** A tapered post with a curved arm over the road (+Z) and a flat lamp head. */
@@ -116,7 +118,7 @@ function poolMaterial(real: readonly THREE.Vector3[]): THREE.ShaderMaterial {
       void main() {
         float r = length(vPool);
         // Light from a lamp above a floor, eased to nothing at the edge of the disc.
-        float fall = pow(1.0 / (1.0 + r * r * 4.0), 1.5) * (1.0 - smoothstep(0.5, 1.0, r));
+        float fall = pow(1.0 / (1.0 + r * r * ${(POOL * POOL / REACH ** 2).toFixed(2)}), 1.5) * (1.0 - smoothstep(0.6, 1.0, r));
         vec3 gain = 1.0 + uWarm * ${GAIN.toFixed(1)} * fall * vShare * uPools * exp(-vFar * uHazeDensity);
         // Pools multiply where they overlap, so each point is shared out among the lamps round it.
         float mine = claim(vPool);
@@ -216,8 +218,8 @@ export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, pa
     const side = road.id % 2 ? -1 : 1;
     const out = PROFILES.local.kerb + 0.75;
     const end = road.path.length - t.nodes[road.to]!.radius - 8;
-    for (let s = t.nodes[road.from]!.radius + 18; s < end; s += 52) {
-      const p = [0, 5, -5].map((shift) => sampleAt(road.path, s + shift)).map((q) => ({ x: q.x - q.tz * out * side, z: q.z + q.tx * out * side, q }))
+    for (let s = t.nodes[road.from]!.radius + 18; s < end; s += 40) {
+      const p = [0, 5, -5, 10, -10, 15, -15].filter((shift) => s + shift > 0 && s + shift < end).map((shift) => sampleAt(road.path, s + shift)).map((q) => ({ x: q.x - q.tz * out * side, z: q.z + q.tx * out * side, q }))
         .find((c) => !nearMouth(c.x, c.z, 4));
       if (!p) continue;
       const rx = -p.q.tz * side, rz = p.q.tx * side;
