@@ -5,12 +5,13 @@
  */
 import { PATROL } from '../../car/catalog/patrol';
 import type { CarSpec } from '../../car/catalog/types';
-import { NO_CONTROLS, speedOf, steeringLimit, stepCar, type CarState } from '../../car/physics';
+import { FLAT_GRIP, NO_CONTROLS, speedOf, steeringLimit, stepCar, type CarState } from '../../car/physics';
 import { clamp, smoothstep, wrapAngle } from '../../core/math';
 import { randomStream } from '../../core/noise';
 import { overlap, playerBox } from '../../traffic/sim/collision';
 import { halfLength, halfWidth, type Vehicle } from '../../traffic/sim/state';
 import { surfaceGrip } from '../../world/conditions/grip';
+import type { Nerve } from '../calls';
 import { CHARGER_PACE, type Pace, pursuitPedal } from '../pace';
 import { catchSlide, LOST, slipAngle } from '../recover';
 import { clearanceAt, nearestRoad, TOWN_GROUND } from './ground';
@@ -37,7 +38,16 @@ const STALLED = 3;
 const BOXING = 12;
 /** Sideways acceleration a lane change is planned on, m/s². */
 const LATERAL = 4;
+/** A swipe at a cruiser alongside, and braking in front of one behind: how long each lasts and the
+ * wait before the next, s, and how far across the swipe aims, m. */
+const SWIPE = { lasts: 0.7, wait: 4, across: 3.2 } as const;
+const CHECK = { lasts: 0.45, wait: 9 } as const;
+/** Share of its speed a car on torn tyres still tries for. */
+const LIMP = 0.55;
 type Dir = 1 | -1;
+
+/** A place on the route ahead of the suspect, on the side of the road it drives on. */
+export interface Ahead { readonly x: number; readonly z: number; readonly heading: number; readonly road: Road }
 
 /** Whether a stalled car or a wreck stands in a junction's box. Moving cars are left to the
  * crossing prediction: with sirens coming they are on their way out of it. */
@@ -153,7 +163,7 @@ function passingLane(car: CarState, cop: CarState, traffic: readonly Vehicle[], 
   return { lane: lanes[best]!, limit };
 }
 
-export function createTownDriver(seed: number, spec: CarSpec, cruise: number) {
+export function createTownDriver(seed: number, spec: CarSpec, cruise: number, nerve: Nerve = {}) {
   const t = town();
   const settings = { spec, transmission: 'auto', assist: 'off', ground: TOWN_GROUND } as const;
   const random = randomStream(seed);
@@ -177,6 +187,9 @@ export function createTownDriver(seed: number, spec: CarSpec, cruise: number) {
   /** Times it has had to back out on the way through this junction, and the exits that failed. */
   let retries = 0;
   let failed: number[] = [];
+  /** Distance along the present street. */
+  let along = 0;
+  let swipe = 0, swipeSide = 0, check = 0, anger = 3;
 
   const endOf = (r: Road, d: Dir) => t.nodes[d > 0 ? r.to : r.from]!;
   const tangent = (r: Road, d: Dir, s: number) => {
@@ -228,6 +241,23 @@ export function createTownDriver(seed: number, spec: CarSpec, cruise: number) {
     scan = 0;
   }
 
+  /** Turns on a cruiser that comes alongside or sits on the bumper. */
+  function provoke(car: CarState, cop: CarState, speed: number, toTurn: number, dt: number) {
+    swipe -= dt; check -= dt; anger -= dt;
+    if (anger > 0 || speed < 12 || toTurn < 60) return;
+    const dx = cop.x - car.x, dz = cop.z - car.z;
+    const ahead = dx * Math.sin(car.heading) - dz * Math.cos(car.heading);
+    const side = dx * Math.cos(car.heading) + dz * Math.sin(car.heading);
+    if (Math.abs(ahead) < 5 && Math.abs(side) > 1.5 && Math.abs(side) < 6) {
+      swipe = SWIPE.lasts;
+      swipeSide = Math.sign(side);
+      anger = SWIPE.wait;
+    } else if (ahead < -5 && ahead > -13 && Math.abs(side) < 1.6 && speed > 18) {
+      check = CHECK.lasts;
+      anger = CHECK.wait;
+    }
+  }
+
   function drive(car: CarState, cop: CarState, traffic: readonly Vehicle[], dt: number, stopped: boolean) {
     if (!ready) { locate(car, cop); ready = true; }
     let proj = project(road.path, car.x, car.z, hint);
@@ -252,6 +282,7 @@ export function createTownDriver(seed: number, spec: CarSpec, cruise: number) {
       proj = project(road.path, car.x, car.z, hint);
       s = dir > 0 ? proj.s : road.path.length - proj.s;
     }
+    along = s;
     const prof = PROFILES[road.cls];
     const u = proj.side * dir;
     const here = tangent(road, dir, s);
@@ -269,7 +300,7 @@ export function createTownDriver(seed: number, spec: CarSpec, cruise: number) {
     }
 
     const speed = speedOf(car);
-    const grip = spec.grip * surfaceGrip.value;
+    const grip = spec.grip * surfaceGrip.value * (car.flat ? FLAT_GRIP : 1);
     // Plan on what this car's brakes can do at the pedal the driver uses, not on a sports car's.
     const decel = Math.min(7 - 1.4 * smoothstep(0.16, 0.2, spec.cgHeight / spec.wheelbase),
       0.8 * 0.85 * spec.brakeForce / spec.mass);
@@ -320,11 +351,14 @@ export function createTownDriver(seed: number, spec: CarSpec, cruise: number) {
       scan = 0.12;
     }
 
+    if (nerve.rams) provoke(car, cop, speed, toTurn, dt);
+    const steerTo = swipe > 0 ? clamp(u + swipeSide * SWIPE.across, -prof.kerb, prof.walk - 1) : lane;
+
     // Aim at a point down the route: this street, then the next one past the junction.
     const look = 8 + speed * 0.5;
     let aimX: number, aimZ: number;
     if (s + look < road.path.length - node.radius * 0.5 || !next) {
-      ({ x: aimX, z: aimZ } = at(road, dir, Math.min(road.path.length, s + look), lane));
+      ({ x: aimX, z: aimZ } = at(road, dir, Math.min(road.path.length, s + look), steerTo));
     } else {
       const nextProf = PROFILES[next.road.cls];
       // Off the shoulder it keeps to the outside: cutting back to the inside lane at speed crosses
@@ -343,6 +377,8 @@ export function createTownDriver(seed: number, spec: CarSpec, cruise: number) {
     // nose forward so one of them moves, or close enough to back out and go round.
     waited = speed < 1.5 ? waited + dt : 0;
     let target = waited > STALL ? Math.max(limit, CREEP) : limit;
+    if (car.flat) target = Math.min(target, top() * LIMP);
+    if (check > 0) target = Math.min(target, speed * 0.4);
     const ease = (v: number, d: number) => Math.sqrt(v * v + 2 * decel * grip * Math.max(0, d - speed * 0.32));
     let previous = heading;
     for (let d = 10; d < Math.min(reach, toNode); d += 10) {
@@ -391,6 +427,19 @@ export function createTownDriver(seed: number, spec: CarSpec, cruise: number) {
 
   return {
     step, hit, get contained() { return contained; }, get branch() { return branch; },
+    /** Where the route will be `distance` on, clear of the junction between, or null past the end of it. */
+    ahead(distance: number): Ahead | null {
+      const node = endOf(road, dir);
+      const clear = node.radius + 14;
+      const spot = (r: Road, d: Dir, s: number): Ahead => {
+        const p = tangent(r, d, s);
+        return { x: p.x, z: p.z, heading: Math.atan2(p.tx, -p.tz), road: r };
+      };
+      if (along + distance < road.path.length - clear) return spot(road, dir, along + distance);
+      if (!next) return null;
+      const into = Math.max(clear, along + distance - road.path.length);
+      return into < next.road.path.length - 10 ? spot(next.road, next.dir, into) : null;
+    },
     /** Match the suspect to the cruiser chasing it. */
     pace(next: Pace) { pace = next; },
   };

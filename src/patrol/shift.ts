@@ -1,0 +1,64 @@
+/** The rules of a shift: what each call earns and the grade at the end. Pure. */
+export type Outcome = 'caught' | 'escaped';
+
+/** What happened during one call. */
+export interface Tally {
+  /** Seconds from the suspect running to the arrest. */
+  readonly seconds: number;
+  readonly pits: number;
+  readonly nearMisses: number;
+  /** Drivers hit hard, and fences and the like flattened. */
+  readonly crashes: number;
+  readonly property: number;
+  /** The suspect gave up. */
+  readonly surrendered: boolean;
+  /** Tyres spiked, or stopped at a roadblock. */
+  readonly gear: boolean;
+}
+
+export const NO_TALLY: Tally = { seconds: 0, pits: 0, nearMisses: 0, crashes: 0, property: 0, surrendered: false, gear: false };
+
+export interface Line { readonly label: string; readonly points: number }
+export interface Result { readonly name: string; readonly outcome: Outcome; readonly lines: readonly Line[]; readonly points: number }
+
+export const POINTS = {
+  pit: 150, nearMiss: 15, surrender: 150, gear: 100, crash: -75, property: -10,
+  /** For an instant arrest, falling to nothing over `slow` seconds. */
+  quick: 400, slow: 150,
+} as const;
+const MOST = { pits: 2, nearMisses: 10, property: 15 } as const;
+
+const plural = (n: number, one: string, many = `${one}s`): string => (n === 1 ? one : `${n} ${many}`);
+
+export function settle(name: string, worth: number, outcome: Outcome, t: Tally): Result {
+  const near = Math.min(MOST.nearMisses, t.nearMisses);
+  const lines = ([
+    [outcome === 'caught' && worth, 'Arrest'],
+    [outcome === 'caught' && Math.round(POINTS.quick * Math.max(0, 1 - t.seconds / POINTS.slow) / 10) * 10, 'Quick work'],
+    [outcome === 'caught' && Math.min(MOST.pits, t.pits) * POINTS.pit, plural(Math.min(MOST.pits, t.pits), 'PIT')],
+    [outcome === 'caught' && t.surrendered && POINTS.surrender, 'Gave up'],
+    [outcome === 'caught' && t.gear && POINTS.gear, 'Spikes or roadblock'],
+    [near * POINTS.nearMiss, plural(near, 'near miss', 'near misses')],
+    [t.crashes * POINTS.crash, plural(t.crashes, 'driver hit', 'drivers hit')],
+    [Math.min(MOST.property, t.property) * POINTS.property, 'Property damage'],
+  ] as const).filter((line): line is [number, string] => !!line[0]).map(([points, label]) => ({ label, points }));
+  return { name, outcome, lines, points: Math.max(0, lines.reduce((sum, { points }) => sum + points, 0)) };
+}
+
+/** Points above its arrests that a good shift earns on each call. */
+const STYLE = 250;
+const GRADES = [[1, 'A+'], [0.85, 'A'], [0.68, 'B'], [0.5, 'C'], [0.25, 'D']] as const;
+export type Grade = (typeof GRADES)[number][1] | 'F';
+
+/** `worth` is what every arrest of the shift would pay. */
+export function grade(points: number, worth: number, calls: number): Grade {
+  const share = points / (worth + calls * STYLE);
+  return GRADES.find(([least]) => share >= least)?.[1] ?? 'F';
+}
+
+/** How sound the cruiser is, 1 to 0, from the dents on each side. */
+export const condition = (damage: Readonly<Record<string, number>>): number =>
+  Math.max(0, 1 - Object.values(damage).reduce((sum, side) => sum + side, 0) / 3.2);
+
+/** The most throttle a battered engine gives. */
+export const strength = (health: number): number => (health >= 0.5 ? 1 : 0.6 + 0.8 * health);

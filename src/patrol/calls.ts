@@ -1,0 +1,90 @@
+/** The people a shift sends you after: what they drive, how they behave and what dispatch says. */
+import { JESKO } from '../car/catalog/jesko';
+import { SUPRA } from '../car/catalog/supra';
+import type { CarEntry, CarSpec } from '../car/catalog/types';
+import { randomStream } from '../core/noise';
+import { VEHICLES } from '../traffic/specs';
+import { PURSUIT_SPEED } from './pace';
+import { suspectSpec } from './roadside';
+import type { Spot } from './town/spots';
+import type { SiteKind } from './town/sites';
+
+export interface Nerve {
+  /** Swerves at a cruiser alongside and brakes in front of one behind. */
+  readonly rams?: boolean;
+  /** Gives up once stopped with a cruiser in front of them. */
+  readonly yields?: boolean;
+  /** How much of each blow the car shrugs off: 1 takes them in full, 2 takes half. */
+  readonly tough?: number;
+}
+
+export interface Offender extends Nerve {
+  readonly id: 'reckless' | 'van' | 'pickup' | 'racer' | 'hypercar';
+  readonly name: string;
+  readonly spec: CarSpec;
+  /** A model of its own, or the kind of traffic car it is drawn as. */
+  readonly entry?: CarEntry;
+  readonly kind?: number;
+  /** Speed it runs at on an open road, m/s. */
+  readonly cruise: number;
+  /** Points for stopping it. */
+  readonly worth: number;
+  readonly from: readonly SiteKind[];
+  /** What dispatch says; `at` is where. */
+  readonly report: (at: string) => string;
+  /** How to go about it, once it runs. */
+  readonly tip: string;
+}
+
+const kindOf = (id: string): number => VEHICLES.findIndex((v) => v.id === id);
+const ordinary = (id: string, cruise: number) => ({ kind: kindOf(id), spec: suspectSpec(kindOf(id)), cruise });
+
+export const OFFENDERS: readonly Offender[] = [
+  {
+    id: 'reckless', name: 'Reckless driver', ...ordinary('hatchback', 44), worth: 400, yields: true,
+    from: ['school', 'playground', 'library'],
+    report: (at) => `Hatchback driving on the sidewalk ${at}.`,
+    tip: 'Likely to give up if you box them in.',
+  },
+  {
+    id: 'van', name: 'Getaway van', ...ordinary('van', 45), worth: 500, tough: 1.5,
+    from: ['gas', 'diner'],
+    report: (at) => `Robbery ${at}. They left in a van.`,
+    tip: 'It’s heavy. Spikes work better than shoving.',
+  },
+  {
+    id: 'pickup', name: 'Stolen pickup', ...ordinary('pickup', 48), worth: 600, tough: 1.35, rams: true,
+    from: ['diner', 'church', 'gas'],
+    report: (at) => `Stolen pickup spotted ${at}. The driver has already rammed one unit.`,
+    tip: 'Don’t sit alongside. It will swerve at you.',
+  },
+  {
+    id: 'racer', name: 'Street racer', spec: SUPRA.spec, entry: SUPRA, cruise: PURSUIT_SPEED, worth: 700,
+    from: ['court', 'diner', 'gas'],
+    report: (at) => `Supra doing burnouts ${at}.`,
+    tip: 'It’s quick out of corners. Tap a rear corner to spin it.',
+  },
+  {
+    id: 'hypercar', name: 'Stolen Jesko', spec: JESKO.spec, entry: JESKO, cruise: PURSUIT_SPEED * 1.08, worth: 1000, tough: 0.85,
+    from: ['library', 'court', 'church'],
+    report: (at) => `Stolen Koenigsegg Jesko ${at}. All units, this is the big one.`,
+    tip: 'You won’t outrun it. Get a roadblock ahead of it.',
+  },
+];
+
+const PLACES: Partial<Record<SiteKind, string>> = {
+  school: 'by the school', playground: 'by the playground', library: 'at the library', gas: 'at the gas station',
+  diner: 'at the diner', church: 'outside the church', court: 'by the basketball court',
+};
+
+export const whereabouts = ({ site, street }: Pick<Spot, 'site' | 'street'>): string =>
+  `${site ? `${PLACES[site] ?? 'near a landmark'} ` : ''}on ${street}`;
+
+/** Five calls: an easy one first, the hypercar last, and the rest in any order. */
+export function roster(seed: number): readonly Offender[] {
+  const random = randomStream(seed);
+  const [first, ...rest] = OFFENDERS;
+  const last = rest.at(-1)!;
+  const middle = rest.slice(0, -1).map((o) => ({ o, at: random() })).sort((a, b) => a.at - b.at).map(({ o }) => o);
+  return [first!, ...middle, last];
+}

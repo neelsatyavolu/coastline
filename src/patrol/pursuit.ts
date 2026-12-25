@@ -8,6 +8,9 @@ import { bump } from '../net/contact';
 import { DROP_BEHIND } from '../traffic/sim/spawn';
 import type { Traffic } from '../traffic/sim/traffic';
 import { createBackup, joinAt } from './backup';
+import type { Nerve } from './calls';
+import { createGear, type GearKind } from './gear';
+import { asTraffic } from './roadside';
 import { START_S } from './town/layout';
 import { createTownDriver } from './town/driver';
 import { createHighwayDriver } from './highwayDriver';
@@ -37,8 +40,32 @@ export function rolling(spec: CarSpec, s: number, vf: number): CarState {
   return { ...car, vf, drivetrain: { ...car.drivetrain, gear, rpm: wheelRpm(spec, vf, gear) } };
 }
 
-export function createPursuit(traffic: Traffic, start: CarState, seed = 1, target = SUPRA.spec, cruise = PURSUIT_SPEED) {
-  const driver = patrolRoad ? createTownDriver(seed, target, cruise) : createHighwayDriver(target, cruise);
+/** A suspect pulled over somewhere bolts when the cruiser is this close (m), or after this long (s). */
+export const BOLT = 120;
+export const PATIENCE = 90;
+/** Seconds stopped nose to nose with the cruiser before a suspect who yields gives up. */
+const YIELD = 0.8;
+/** After the cruiser touches it, a suspect sliding this far (rad) within this long (s) was PITted. */
+const PIT_SLIDE = 0.6;
+const PIT_WINDOW = 1.6;
+/** Share of the suspect's car a spin wears out. */
+const PIT_WEAR = 0.2;
+
+export interface Situation extends Nerve {
+  /** Pulled over until the cruiser arrives, rather than already running. */
+  readonly waiting?: boolean;
+}
+
+export function createPursuit(traffic: Traffic, start: CarState, seed = 1, target = SUPRA.spec, cruise = PURSUIT_SPEED, situation: Situation = {}) {
+  const townDriver = patrolRoad ? createTownDriver(seed, target, cruise, situation) : null;
+  const driver = townDriver ?? createHighwayDriver(target, cruise);
+  const gear = createGear();
+  let waiting = !!situation.waiting;
+  let waited = 0;
+  let cornered = 0;
+  let surrendered = false;
+  let tapped = 0;
+  let pits = 0;
   let paced: CarSpec | undefined;
   let backup: ReturnType<typeof createBackup> | null = null;
   let dispatchAt = 5;
@@ -60,7 +87,19 @@ export function createPursuit(traffic: Traffic, start: CarState, seed = 1, targe
     get suspect() { return suspect; },
     get damage() { return marks.damage; },
     get wreckage() { return wreckage; },
-    get disabled() { return wreckage >= 1; },
+    get disabled() { return wreckage >= 1 || surrendered; },
+    get surrendered() { return surrendered; },
+    /** Still pulled over, and for how long. */
+    get waiting() { return waiting; },
+    get waited() { return waited; },
+    /** Times the cruiser spun it out. */
+    get pits() { return pits; },
+    gear,
+    /** Calls for a spike strip or roadblock ahead of the suspect. */
+    call(kind: GearKind) {
+      return !!townDriver && !waiting && !outcome && wreckage < 1 && !surrendered
+        && gear.call(kind, suspect, townDriver.ahead);
+    },
     get contained() { return driver.contained; },
     get branch() { return driver.branch; },
     get telemetry() { return telemetry; },
@@ -71,11 +110,19 @@ export function createPursuit(traffic: Traffic, start: CarState, seed = 1, targe
     get outcome() { return outcome; },
     step(cop: CarState, spec: CarSpec, dt: number, backupReady = true) {
       impact = 0;
+      if (waiting) {
+        waited += dt;
+        const near = Math.hypot(cop.x - suspect.x, cop.z - suspect.z) < BOLT;
+        if (!near && waited < PATIENCE) return null;
+        waiting = false;
+      }
+      const down = wreckage >= 1 || surrendered;
       // Sirens on: traffic up the road moves over for the chase.
-      traffic.fleeing = outcome || wreckage >= 1 ? null : suspect;
+      traffic.fleeing = outcome || down ? null : suspect;
       if (outcome === 'escaped') return null;
       if (spec !== paced) driver.pace(paceOf(paced = spec));
-      const result = driver.step(suspect, cop, traffic.vehicles, dt, outcome === 'caught' || wreckage >= 1);
+      const around = gear.block.length ? [...traffic.vehicles, ...gear.block.map((unit) => asTraffic(unit))] : traffic.vehicles;
+      const result = driver.step(suspect, cop, around, dt, outcome === 'caught' || down);
       suspect = result.car;
       telemetry = result.telemetry;
       impact = telemetry.impact;
@@ -89,6 +136,13 @@ export function createPursuit(traffic: Traffic, start: CarState, seed = 1, targe
         suspect = contact.car;
         driver.hit(contact.impact);
       }
+      const obstacle = gear.step(suspect, target, cop, dt);
+      if (obstacle.impact > 0) {
+        bumps.push({ side: 'front', speed: obstacle.impact });
+        impact = Math.max(impact, obstacle.impact);
+        driver.hit(obstacle.impact);
+      }
+      suspect = obstacle.car;
       // The same two-body solver as shared drives. Neither car gets a scripted spin.
       const hit = bump(spec, cop, target, suspect);
       if (hit) {
@@ -103,8 +157,18 @@ export function createPursuit(traffic: Traffic, start: CarState, seed = 1, targe
           vr: suspect.vr + (hit.other.vr - suspect.vr) * (0.4 + 0.6 * PIT_RESIST),
         };
         driver.hit(hit.closing);
+        if (tapped === 0 && speedOf(suspect) > 10) tapped = PIT_WINDOW;
       }
-      const mobile = !outcome && !driver.contained && wreckage < 1;
+      if (tapped > 0) {
+        tapped -= dt;
+        if (!outcome && Math.abs(Math.atan2(suspect.vr, Math.max(1, Math.abs(suspect.vf)))) > PIT_SLIDE) {
+          pits++;
+          wreckage = Math.min(1, wreckage + PIT_WEAR / (situation.tough ?? 1));
+          // One slide counts once.
+          tapped = -4;
+        }
+      } else tapped = Math.min(0, tapped + dt);
+      const mobile = !outcome && !driver.contained && !down;
       // A stranded unit outside the live traffic area is relieved by another from behind.
       if (backup && Math.hypot(backup.car.x - cop.x, backup.car.z - cop.z) > DROP_BEHIND) {
         backup = null;
@@ -126,17 +190,21 @@ export function createPursuit(traffic: Traffic, start: CarState, seed = 1, targe
       if (!outcome) {
         // Only the strongest blow in one collision counts. Mechanical damage
         // scales with the energy above a 10 m/s closing speed, unlike dents.
-        clear = hit || assist || contact || impact || telemetry.scrape ? 0 : clear + dt;
+        clear = hit || assist || contact || obstacle.impact || impact || telemetry.scrape ? 0 : clear + dt;
         if (clear > 0.75) peak = 0;
-        const severity = Math.min(0.6, (impact * impact - 100) / 900);
+        const severity = Math.min(0.6, (impact * impact - 100) / 900) / (situation.tough ?? 1);
         if (severity > peak) {
           wreckage = Math.min(1, wreckage + severity - peak);
           peak = severity;
         }
         elapsed += dt;
         const gap = Math.hypot(cop.x - suspect.x, cop.z - suspect.z);
+        if (situation.yields && !surrendered) {
+          cornered = gap < 9 && speedOf(suspect) < 2.5 ? cornered + dt : 0;
+          surrendered = cornered > YIELD;
+        }
         const stopped = speedOf(cop) < 1.5 && speedOf(suspect) < 1.5;
-        held = gap <= 7 && stopped && (driver.contained || wreckage >= 1) ? held + dt : 0;
+        held = gap <= 7 && stopped && (driver.contained || wreckage >= 1 || surrendered) ? held + dt : 0;
         lost = gap > ESCAPE_GAP ? lost + dt : 0;
         if (held >= HOLD - 1e-6) outcome = 'caught';
         if (lost >= LOSE - 1e-6) outcome = 'escaped';

@@ -33,6 +33,7 @@ const classes: Record<string, { name: string; torque: number; top: number; base:
   hatchback: { name: 'Hatchback', torque: 290, top: 64, base: EMIRA.spec },
   suv: { name: 'SUV', torque: 460, top: 61, base: EMIRA.spec },
   pickup: { name: 'Pickup', torque: 610, top: 60, base: PATROL.spec },
+  van: { name: 'Van', torque: 520, top: 54, base: PATROL.spec },
   coupe: { name: 'Sports coupe', torque: 590, top: 80, base: EMIRA.spec },
   concept: { name: 'Roadster', torque: 490, top: 75, base: EMIRA.spec },
 };
@@ -108,7 +109,7 @@ export function suspectSpec(kind: number): CarSpec {
     wheelbase, toFront: wheelbase * (sports ? 0.53 : 0.46), toRear: wheelbase * (sports ? 0.47 : 0.54),
     yawInertia: mass * (length * length + width * width) / 15, track: width - 0.28,
     cgHeight: height * 0.36, wheelRadius: height > 1.8 ? 0.37 : 0.33,
-    frontDrive: sports || id === 'pickup' ? 0 : 0.5, grip: sports ? 1.24 : 1.02,
+    frontDrive: sports || id === 'pickup' || id === 'van' ? 0 : 0.5, grip: sports ? 1.24 : 1.02,
     downforceArea: sports ? 0.55 : 0, dragArea: width * height * (height > 1.8 ? 0.3 : 0.24),
     brakeForce: mass * 11.5, topSpeed: top, torque: base.torque.map(([rpm, n]) => [rpm, n * factor]),
   };
