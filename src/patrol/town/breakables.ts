@@ -1,4 +1,4 @@
-/** Light things that give way to a car: fences, hedges, mailboxes, bins and signs. They never slow the chase's
+/** Things that give way to a car: fences, hedges, mailboxes, bins, signs, lamp posts and poles. They never slow the chase's
  * driver model, so the physics and the suspect's route planning do not know about them. */
 import type { Put } from './rings';
 import { rectDistance } from './path';
@@ -15,6 +15,11 @@ export interface Breakable {
   readonly kind: Stuff;
   /** What is drawn for it, hidden once it breaks. */
   readonly parts: readonly (readonly [Put, number])[];
+  /** The share of its speed a car keeps after going through it. */
+  readonly keep?: number;
+  /** Called as it breaks, with the way the car was going (m/s), and as it is put back. */
+  broken?(vx: number, vz: number): void;
+  mended?(): void;
 }
 
 const CELL = 16;
@@ -55,7 +60,10 @@ export function createBreakables(): Breakables {
     },
     restore() {
       if (!broken.size) return false;
-      for (const thing of broken) for (const [put, id] of thing.parts) put.hide(id, false);
+      for (const thing of broken) {
+        for (const [put, id] of thing.parts) put.hide(id, false);
+        thing.mended?.();
+      }
       broken.clear();
       return true;
     },

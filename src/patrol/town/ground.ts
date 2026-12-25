@@ -14,7 +14,7 @@ const OPEN = 14;
 const CELL = 24;
 
 type Shape =
-  | { kind: 'rect'; x: number; z: number; hw: number; hd: number; yaw: number }
+  | { kind: 'rect'; x: number; z: number; hw: number; hd: number; yaw: number; tall?: boolean }
   | { kind: 'wall'; wall: number; index: number; radius: number }
   | { kind: 'circle'; x: number; z: number; r: number };
 
@@ -48,7 +48,7 @@ function index(): Index {
   };
   for (const lot of t.lots) {
     const r = Math.hypot(lot.hw, lot.hd);
-    add({ kind: 'rect', x: lot.x, z: lot.z, hw: lot.hw, hd: lot.hd, yaw: lot.yaw }, lot.x - r, lot.z - r, lot.x + r, lot.z + r);
+    add({ kind: 'rect', x: lot.x, z: lot.z, hw: lot.hw, hd: lot.hd, yaw: lot.yaw, tall: true }, lot.x - r, lot.z - r, lot.x + r, lot.z + r);
   }
   t.walls.forEach((wall, w) => {
     const p = wall.path.points;
@@ -107,6 +107,34 @@ export function solid(x: number, z: number): { s: number; u: number } {
 }
 
 export const clearanceAt = (x: number, z: number): number => solid(x, z).u;
+
+/** Room a camera keeps from a wall, and the step it is looked for at, m. */
+const LENS_ROOM = 0.4;
+const LOOK_STEP = 0.35;
+
+/** Whether a camera above the cars would be in, or right against, a building or a sound wall here. */
+function walledIn(x: number, z: number): boolean {
+  const { cells, town: t } = index();
+  for (const shape of cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) ?? []) {
+    if (shape.kind === 'rect') {
+      if (shape.tall && rectDistance(x, z, shape.x, shape.z, shape.hw, shape.hd, shape.yaw).distance < LENS_ROOM) return true;
+    } else if (shape.kind === 'wall') {
+      const wall = t.walls[shape.wall]!;
+      if (wall.kind === 'sound' && projectSegment(wall.path, shape.index, x, z).distance - shape.radius < LENS_ROOM) return true;
+    }
+  }
+  return false;
+}
+
+/** The share of the way from one point to another that a camera can back off before a wall, 0 to 1. */
+export function openView(x0: number, z0: number, x1: number, z1: number): number {
+  const steps = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / LOOK_STEP);
+  for (let i = 1; i <= steps; i++) {
+    const f = i / steps;
+    if (walledIn(x0 + (x1 - x0) * f, z0 + (z1 - z0) * f)) return (i - 1) / steps;
+  }
+  return 1;
+}
 
 /** The road under or nearest a point, within 30 m. */
 export function nearestRoad(x: number, z: number, reach = 30) {

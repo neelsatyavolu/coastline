@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { smoothstep } from '../../core/math';
 import { atmosphere, hazed } from '../../world/atmosphere';
 import { lens } from '../../world/conditions/lens';
+import type { Breakables } from './breakables';
+import { createFallen, type Fallen } from './fallen';
 import { nearestRoad } from './ground';
 import { PROFILES, type Town } from './layout';
 import { Builder, livery, LIVERY, PART } from './parts';
@@ -26,7 +28,7 @@ const GAIN = 48;
 const WARM = new THREE.Color(1, 0.74, 0.44);
 
 /** A tapered post with a curved arm over the road (+Z) and a flat lamp head. */
-function lampPost(arms: readonly (1 | -1)[]): THREE.BufferGeometry {
+function lampPost(arms: readonly (1 | -1)[], dead = false): THREE.BufferGeometry {
   const b = new Builder();
   b.box(-0.2, 0.2, 0, 0.7, -0.2, 0.2, PART.steel, POLE);
   b.box(-0.1, 0.1, 0.7, 8.6, -0.1, 0.1, PART.steel, POLE);
@@ -45,7 +47,7 @@ function lampPost(arms: readonly (1 | -1)[]): THREE.BufferGeometry {
     }
     const z0 = way > 0 ? 2.3 : -3.5, z1 = z0 + 1.2;
     b.box(-0.24, 0.24, 9.46, 9.62, z0, z1, PART.steel, POLE);
-    b.poly([[-0.2, 9.45, z0 + 0.08], [0.2, 9.45, z0 + 0.08], [0.2, 9.45, z1 - 0.08], [-0.2, 9.45, z1 - 0.08]], PART.lamp, 0xffe0ae);
+    b.poly([[-0.2, 9.45, z0 + 0.08], [0.2, 9.45, z0 + 0.08], [0.2, 9.45, z1 - 0.08], [-0.2, 9.45, z1 - 0.08]], dead ? PART.steel : PART.lamp, dead ? POLE : 0xffe0ae);
   }
   return b.build();
 }
@@ -147,29 +149,56 @@ export function nearestLamps(lamps: readonly { readonly x: number; readonly z: n
   });
 }
 
-/** Places the lamps; returns the function that moves the real lights to those nearest a point. */
+export interface Lamps {
+  /** Moves the real lights to the lamps nearest a point, and any falling ones. */
+  update(x: number, z: number, dt: number): void;
+  /** Puts away the fallen. */
+  clear(): void;
+}
+
+/** Places the lamps. All but those on the highways' medians can be knocked down. */
 export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, paint: THREE.Material,
-  mouths: readonly (readonly [number, number])[]): (x: number, z: number) => void {
+  mouths: readonly (readonly [number, number])[], breakables: Breakables): Lamps {
   const real = Array.from({ length: REAL }, () => new THREE.Vector3(1e6, 1e6, 0));
   const lights = real.map(() => new THREE.PointLight(WARM, 0, 46, 2));
   group.add(...lights);
-  const glasses: { readonly x: number; readonly z: number }[] = [];
+  const glasses: { readonly x: number; readonly z: number; out: boolean }[] = [];
+  const plain = livery(0xffffff, 0xffffff, 0);
+  const toppled: Fallen[] = [];
+  let fromX = Infinity, fromZ = Infinity;
   const posts = (arms: readonly (1 | -1)[]) => {
     const near = instanced(lampPost(arms), paint, { reach: NEAR_POST, shadow: true, extras: LIVERY });
     const far = instanced(farLampPost(arms), paint, { from: NEAR_POST, reach: 900, extras: LIVERY });
-    return (x: number, z: number, yaw: number): void => {
-      for (const put of [near, far]) put(x, 0, z, 1, 1, 1, yaw, undefined, plain);
+    const fallen = createFallen(group, lampPost(arms, true), paint);
+    toppled.push(fallen);
+    return (x: number, z: number, yaw: number, where: 'street' | 'median' | 'lot' = 'street'): void => {
+      const parts = [near, far].map((put) => [put, put(x, 0, z, 1, 1, 1, yaw, undefined, plain)] as const);
+      // The two heads over a parking lot make one light between them.
+      const heads = where === 'lot' ? [lit(x, z)] : arms.map((way) => lit(x + Math.sin(yaw) * 2.9 * way, z + Math.cos(yaw) * 2.9 * way));
+      if (where === 'median') return;
+      const dark = (out: boolean) => {
+        for (const k of heads) {
+          glasses[k]!.out = out;
+          for (const put of [pools, sparks]) put.hide(k, out);
+        }
+        fromX = Infinity;
+      };
+      breakables.add({
+        x, z, hw: 0.2, hd: 0.2, yaw, height: 0.7, colour: POLE, kind: 'metal', keep: 0.88, parts,
+        broken(vx, vz) { fallen.fell(x, z, yaw, vx, vz); dark(true); },
+        mended() { dark(false); },
+      });
     };
   };
-  const plain = livery(0xffffff, 0xffffff, 0);
   const single = posts([1]);
   const twin = posts([1, -1]);
   const pools = instanced(new THREE.CircleGeometry(0.5, 28).rotateX(-Math.PI / 2), poolMaterial(real), { reach: 640, extras: { aNearA: 4, aNearB: 4 } });
   // Heads too far off to have a post drawn still show as points of light.
   const sparks = instanced(new THREE.BoxGeometry(), hazed(sparkMaterial()), { from: 420 });
-  const lit = (x: number, z: number) => {
+  /** Puts the light under a lamp's head; its pool and its spark are numbered as it is. */
+  const lit = (x: number, z: number): number => {
     sparks(x, GLASS, z, 0.5, 0.2, 0.5);
-    glasses.push({ x, z });
+    return glasses.push({ x, z, out: false }) - 1;
   };
   for (const lamp of t.lamps) {
     const hit = nearestRoad(lamp.x, lamp.z, 4);
@@ -177,11 +206,7 @@ export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, pa
     // Main-road lamps already face the road; a median lamp's yaw is the highway's heading.
     const tx = Math.sin(lamp.yaw), tz = -Math.cos(lamp.yaw);
     const yaw = median ? Math.atan2(-tz, tx) : lamp.yaw;
-    (median ? twin : single)(lamp.x, lamp.z, yaw);
-    for (const way of median ? [1, -1] : [1]) {
-      const x = lamp.x + Math.sin(yaw) * 2.9 * way, z = lamp.z + Math.cos(yaw) * 2.9 * way;
-      lit(x, z);
-    }
+    (median ? twin : single)(lamp.x, lamp.z, yaw, median ? 'median' : 'street');
   }
   // Along the neighbourhood streets, on the side away from the utility poles.
   for (const road of t.roads) {
@@ -195,7 +220,6 @@ export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, pa
       if (!p) continue;
       const rx = -p.q.tz * side, rz = p.q.tx * side;
       single(p.x, p.z, Math.atan2(-rx, -rz));
-      lit(p.x - rx * 2.9, p.z - rz * 2.9);
     }
   }
   // Twin lamps down the middle of each mall's lot and each landmark's.
@@ -205,8 +229,7 @@ export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, pa
     for (let k = 0; k < n; k++) {
       const a = ((k + 0.5) / n * 2 - 1) * pad.hw;
       const x = pad.x + c * a, z = pad.z - s * a;
-      twin(x, z, pad.yaw);
-      lit(x, z);
+      twin(x, z, pad.yaw, 'lot');
     }
   }
 
@@ -217,8 +240,7 @@ export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, pa
 
   // The lamps nearest the driver, looked for again only once it has moved a little.
   let near: { x: number; z: number; d: number }[] = [];
-  let fromX = Infinity, fromZ = Infinity;
-  return (cx, cz) => {
+  const shine = (cx: number, cz: number): void => {
     const on = lens.uNight.value > 0.12;
     for (const light of lights) light.visible = on;
     if (!on) {
@@ -229,7 +251,8 @@ export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, pa
       fromX = cx;
       fromZ = cz;
       near = [];
-      for (const { x, z } of glasses) {
+      for (const { x, z, out } of glasses) {
+        if (out) continue;
         const d = Math.hypot(x - cx, z - cz);
         if (d < 220) near.push({ x, z, d });
       }
@@ -244,6 +267,13 @@ export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, pa
       light.position.set(lamp.x, GLASS - 0.3, lamp.z);
       real[k]!.set(lamp.x, lamp.z, share);
     });
+  };
+  return {
+    update(x, z, dt) {
+      for (const fallen of toppled) fallen.update(dt);
+      shine(x, z);
+    },
+    clear() { for (const fallen of toppled) fallen.clear(); },
   };
 }
 

@@ -1,6 +1,7 @@
 /** Traffic lights over the junctions that have them, and stop signs where the side streets do not. */
 import * as THREE from 'three';
 import { hazed } from '../../world/atmosphere';
+import type { Breakables } from './breakables';
 import { PROFILES, type Road, type Town, type TownNode } from './layout';
 import { sampleAt } from './path';
 import type { Instanced } from './rings';
@@ -31,7 +32,7 @@ function lens(group: THREE.Group, colour: number, glow: number): THREE.Instanced
 }
 
 /** Builds them all; returns the function that shows each head's light near the driver. */
-export function plantSignals(t: Town, group: THREE.Group, instanced: Instanced): (x: number, z: number) => void {
+export function plantSignals(t: Town, group: THREE.Group, instanced: Instanced, breakables: Breakables): (x: number, z: number) => void {
   const cube = new THREE.BoxGeometry().translate(0, 0.5, 0);
   const heads: Head[] = [];
   const poles = instanced(cube, hazed(new THREE.MeshStandardMaterial({ color: 0x2e3336, roughness: 0.5 })), { reach: 900, shadow: true });
@@ -49,8 +50,10 @@ export function plantSignals(t: Town, group: THREE.Group, instanced: Instanced):
         if (road.cls !== 'local') continue;
         const a = approach(node, road, 1);
         const out = PROFILES.local.kerb + 0.9;
-        steel(a.x + a.rx * out, 0, a.z + a.rz * out, 0.07, 2.2, 0.07, a.yaw);
-        stops(a.x + a.rx * out - a.tx * 0.06, 2.45, a.z + a.rz * out - a.tz * 0.06, 1, 1, 1, a.yaw);
+        const x = a.x + a.rx * out, z = a.z + a.rz * out;
+        breakables.add({ x, z, hw: 0.1, hd: 0.1, yaw: a.yaw, height: 2.2, colour: 0xb3141b, kind: 'metal', parts: [
+          [steel, steel(x, 0, z, 0.07, 2.2, 0.07, a.yaw)], [stops, stops(x - a.tx * 0.06, 2.45, z - a.tz * 0.06, 1, 1, 1, a.yaw)],
+        ] });
         continue;
       }
       const prof = PROFILES[road.cls];

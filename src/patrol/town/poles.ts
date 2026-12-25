@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { hazed } from '../../world/atmosphere';
 import { PROFILES, type Town } from './layout';
 import { sampleAt } from './path';
+import type { Breakables } from './breakables';
 import type { Instanced } from './rings';
 
 const SPACING = 42;
@@ -10,6 +11,8 @@ const HEIGHT = 9.5;
 /** Wire heights and offsets along the crossarm. */
 const WIRES = [[-0.9, HEIGHT - 0.25], [0, HEIGHT - 0.25], [0.9, HEIGHT - 0.25], [0, HEIGHT - 2.1]] as const;
 const SAG = 0.7;
+/** Where a pole snaps when a car hits it; the wires hold up the rest. */
+const SNAP = 2.4;
 const PIECES = 6;
 export const REACH = 700;
 /** How close a pole may stand to a driveway or a junction. */
@@ -45,7 +48,7 @@ function polesAlong(t: Town, mouths: readonly (readonly [number, number])[]): Po
   return lines;
 }
 
-export function utilityLines(t: Town, mouths: readonly (readonly [number, number])[], instanced: Instanced): THREE.LineSegments {
+export function utilityLines(t: Town, mouths: readonly (readonly [number, number])[], instanced: Instanced, breakables: Breakables): THREE.LineSegments {
   const lines = polesAlong(t, mouths);
   const wood = hazed(new THREE.MeshStandardMaterial({ color: 0x6b5643, roughness: 0.95 }));
   const shafts = instanced(new THREE.CylinderGeometry(0.11, 0.15, 1, 7).translate(0, 0.5, 0), wood, { reach: REACH, shadow: true });
@@ -56,7 +59,9 @@ export function utilityLines(t: Town, mouths: readonly (readonly [number, number
   for (const line of lines) {
     line.forEach((pole, i) => {
       const yaw = Math.atan2(pole.ax, pole.az);
-      shafts(pole.x, 0, pole.z, 1, HEIGHT, 1, 0);
+      const foot = shafts(pole.x, 0, pole.z, 1, SNAP, 1, 0);
+      shafts(pole.x, SNAP, pole.z, 0.8, HEIGHT - SNAP, 0.8, 0);
+      breakables.add({ x: pole.x, z: pole.z, hw: 0.15, hd: 0.15, yaw, height: SNAP, colour: 0x6b5643, kind: 'wood', keep: 0.8, parts: [[shafts, foot]] });
       arms(pole.x, HEIGHT - 0.3, pole.z, 0.1, 0.12, 2.2, yaw);
       if (i % 3 === 1) cans(pole.x + pole.ax * 0.3, HEIGHT - 3.2, pole.z + pole.az * 0.3, 1, 0.9, 1);
       const next = line[i + 1];

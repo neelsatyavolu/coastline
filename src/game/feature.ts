@@ -182,6 +182,8 @@ export interface Feature {
   vehicles?(): readonly Vehicle[];
   /** Height above the road a camera at this world point needs to stay out of things. */
   headroom?(x: number, z: number): number;
+  /** The share of the way from one world point to another before a wall, for the chase camera to stay this side of. */
+  openView?(x0: number, z0: number, x1: number, z1: number): number;
   /** Footprints other road users must keep out of (police cars and roadblocks). */
   blocks?(): readonly Box[];
   /** Once, a distance down the road to put the player's car back at (after being busted). */

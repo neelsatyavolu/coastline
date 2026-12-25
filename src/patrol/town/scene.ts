@@ -17,7 +17,7 @@ import { createDebris } from './debris';
 import { plantFurniture } from './furniture';
 import { roadGeometry, walkGeometry, wallGeometry } from './geometry';
 import { plantTrees, shrubs } from './greenery';
-import { TOWN_HEIGHT } from './ground';
+import { openView, TOWN_HEIGHT } from './ground';
 import { plantHouses } from './houses';
 import { plantLandmarks } from './landmarks';
 import { town } from './layout';
@@ -33,7 +33,7 @@ import { streetSigns } from './streetSigns';
 import { plantSignals } from './trafficSignals';
 import { medianMaterial, soundWallMaterial } from './wallPaint';
 
-/** Half the width a car clears, m, and the share of its speed each thing it breaks leaves it. */
+/** Half the width a car clears, m, and the share of its speed each light thing it breaks leaves it. */
 const REACH = 0.95;
 const SCRUB = 0.985;
 /** How far off each part of the ground is drawn, m: about where it gets thinner than a pixel. */
@@ -85,16 +85,16 @@ export const createTownScene: FeatureFactory = async ({ renderer, loader, sky, e
   const mouths = plantHouses(t, {
     instanced, shrub: shrubs(instanced), breakables, stone, grass: { map: lawn.map, normalMap: lawn.normalMap },
   });
-  const wires = utilityLines(t, mouths, instanced);
+  const wires = utilityLines(t, mouths, instanced, breakables);
   group.add(wires);
   patches.push(createPatch(wires, POLE_REACH));
   streetSigns(t, instanced);
   plantMalls(t, instanced, paint);
-  const lightLamps = plantLamps(t, group, instanced, paint, mouths);
+  const lamps = plantLamps(t, group, instanced, paint, mouths, breakables);
   plantLandmarks(t, instanced, paint);
   plantFurniture(t, instanced, paint, stone, breakables, mouths);
   plantTrees(t, instanced, { renderer, atlas, bark, sun: sky.sunDirection, time });
-  const showLights = plantSignals(t, group, instanced);
+  const showLights = plantSignals(t, group, instanced, breakables);
   rings.seal();
 
   const debris = createDebris();
@@ -103,37 +103,41 @@ export const createTownScene: FeatureFactory = async ({ renderer, loader, sky, e
   group.add(crowd.group);
   /** The player's car, as the physics last reported it. */
   let own: CarSpec | null = null;
-  /** Knocks down whatever light things a car's nose, middle and tail are over, and says how many. */
-  const plough = (x: number, z: number, heading: number, vf: number, half: number): number => {
+  /** Knocks down whatever a car's nose, middle and tail are over; says how many, and the share of its speed that leaves. */
+  const plough = (x: number, z: number, heading: number, vf: number, half: number) => {
     const sin = Math.sin(heading), cos = Math.cos(heading);
-    let count = 0;
+    let count = 0, keep = 1;
     for (const along of [half - 0.8, 0, 0.8 - half]) {
       for (const thing of breakables.smash(x + sin * along, z - cos * along, REACH)) {
         debris.burst(thing, sin * vf, -cos * vf);
+        thing.broken?.(sin * vf, -cos * vf);
+        keep *= thing.keep ?? SCRUB;
         count++;
       }
     }
-    return count;
+    return { count, keep };
   };
 
   if (import.meta.env.DEV) Object.assign(window, { coastlineCrowd: crowd });
 
   return {
     group,
+    openView,
     reset(car) {
       // Not while putting a stuck cruiser back beside what it has just gone through.
       if (car.vf <= 0) return;
       breakables.restore();
       debris.clear();
+      lamps.clear();
       crowd.clear();
     },
     collide(car, _dt, spec) {
       own = spec;
       if (speedOf(car) < 1) return null;
-      const broken = plough(car.x, car.z, car.heading, car.vf, spec.halfLength);
-      if (!broken) return null;
-      for (let i = 0; i < broken; i++) events.emit({ type: 'property' });
-      return { car: { ...car, vf: car.vf * SCRUB ** broken }, impact: 0 };
+      const { count, keep } = plough(car.x, car.z, car.heading, car.vf, spec.halfLength);
+      if (!count) return null;
+      for (let i = 0; i < count; i++) events.emit({ type: 'property' });
+      return { car: { ...car, vf: car.vf * keep }, impact: 0 };
     },
     update({ car, time: elapsed, dt, vehicles }) {
       // The suspect, backup and anyone shoved off the road go through things too.
@@ -149,7 +153,7 @@ export const createTownScene: FeatureFactory = async ({ renderer, loader, sky, e
       debris.update(dt);
       time.value = elapsed;
       showLights(car.x, car.z);
-      lightLamps(car.x, car.z);
+      lamps.update(car.x, car.z, dt);
       rings.update(car.x, car.z);
       for (const patch of patches) patch.update(car.x, car.z);
     },

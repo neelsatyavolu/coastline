@@ -111,6 +111,8 @@ export function createGame(
     for (const feature of stage.features) high = Math.max(high, feature.headroom?.(x, z) ?? 0);
     return high;
   };
+  const openView = (x0: number, z0: number, x1: number, z1: number): number =>
+    stage.features.reduce((open, feature) => Math.min(open, feature.openView?.(x0, z0, x1, z1) ?? 1), 1);
   const vehicles = () => stage.features.flatMap((feature) => feature.vehicles?.() ?? []);
   const closedAt = () => stage.features.map((feature) => feature.closes?.() ?? null).find((s) => s !== null) ?? null;
   /** Height of the ground or sea under a point as drawn, for the photo camera. */
@@ -431,7 +433,7 @@ export function createGame(
       const at = stage.car.root.position;
       photo.frame(rig.camera, dt, [at.x, at.y + 0.7, at.z], groundUnder);
     } else {
-      rig.update(car, stage.car, originS, dt, headroom);
+      rig.update(car, stage.car, originS, dt, headroom, openView);
     }
     if (garage) turntable.apply(rig.camera, stage.car.root, car.heading, spec, originS, dt, garage);
     else if (turntable.active) {

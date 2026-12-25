@@ -25,6 +25,12 @@ export const VIEWS = [
 export type View = (typeof VIEWS)[number]['id'];
 
 export type Headroom = (x: number, z: number) => number;
+/** The share of the way from one world point to another before a wall. */
+export type OpenView = (x0: number, z0: number, x1: number, z1: number) => number;
+
+/** The closest a wall can push the chase camera in, as a share of its distance, and how much higher it goes there, m. */
+const CLOSEST = 0.42;
+const CLOSE_LIFT = 1.5;
 
 export interface CameraRig {
   readonly camera: THREE.PerspectiveCamera;
@@ -38,8 +44,8 @@ export interface CameraRig {
   /** Mouse drag in radians. */
   look(yaw: number, pitch: number): void;
   zoom(steps: number): void;
-  /** `headroom` says how high a lens at a world point must be to clear the traffic. */
-  update(car: CarState, model: CarModel, originS: number, dt: number, headroom?: Headroom): void;
+  /** `headroom` says how high a lens at a world point must be to clear the traffic, `openView` where walls stand in its way. */
+  update(car: CarState, model: CarModel, originS: number, dt: number, headroom?: Headroom, openView?: OpenView): void;
   shift(dz: number): void;
   /** Forget smoothing, e.g. after a reset. */
   snap(): void;
@@ -89,6 +95,9 @@ export function createCameraRig(aspect: number): CameraRig {
   let kick = 0;
   let lift = 0;
   let clearance: Headroom | undefined;
+  let sight: OpenView | undefined;
+  /** Share of its distance the chase camera has, less than 1 with a wall behind the car. */
+  let room = 1;
   let look: CarLook | null = null;
   const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
@@ -117,6 +126,13 @@ export function createCameraRig(aspect: number): CameraRig {
     const car3 = model.root.position;
     eye.set(car3.x - Math.sin(yaw) * flat, car3.y + lift, car3.z + Math.cos(yaw) * flat);
     aim.set(car3.x + Math.sin(yaw) * 2.6, car3.y + 0.92, car3.z - Math.cos(yaw) * 2.6);
+    const open = Math.max(CLOSEST, sight?.(car3.x, car3.z - originS, eye.x, eye.z - originS) ?? 1);
+    room = !settled || open < room ? open : damp(room, open, 3, dt);
+    if (room < 0.999) {
+      eye.x = car3.x + (eye.x - car3.x) * room;
+      eye.z = car3.z + (eye.z - car3.z) * room;
+      eye.y += (1 - room) / (1 - CLOSEST) * CLOSE_LIFT;
+    }
     aboveGround(eye, originS, 0.45);
     overTraffic(eye, originS, car3.y, dt);
     if (!settled) {
@@ -297,10 +313,11 @@ export function createCameraRig(aspect: number): CameraRig {
     zoom(steps) {
       distance = clamp(distance * Math.pow(1.1, steps), 0.7, 2.4);
     },
-    update(car, model, originS, dt, headroom) {
+    update(car, model, originS, dt, headroom, openView) {
       cut = !settled || cutPending;
       cutPending = false;
       clearance = headroom;
+      sight = openView;
       time += dt;
       idle += dt;
       // Drift back to the default angle after the mouse is let go.
