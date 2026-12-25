@@ -11,7 +11,7 @@ import type { FeatureFactory, FrameContext } from '../game/feature';
 import { interpolate, STEP } from '../game/simulation';
 import { asTraffic as policeTraffic } from '../police/asTraffic';
 import { createUnit, type Unit } from '../police/driver';
-import { createPoliceRender } from '../police/render';
+import { createPoliceRender, type Shown } from '../police/render';
 import { headroom } from '../traffic/sim/headroom';
 import { worldX, type Vehicle } from '../traffic/sim/state';
 import { warmUp } from '../render/warm';
@@ -24,6 +24,7 @@ import { createChaseReadout } from './readout';
 import { createNearMisses } from './nearMiss';
 import { createPanel } from './panel';
 import { clickedCar } from './pick';
+import { parkedCars } from './town/parked';
 import { createPursuit, OPENING, PATROL_START, rolling, suspectFor } from './pursuit';
 import { createRepairs } from './repairs';
 import { asTraffic, createRadar, fleeingVehicle, lightUp, park, vehicleName } from './roadside';
@@ -41,6 +42,9 @@ import { backTo, callSpot, carAt, onRoad, openings, type Spot } from './town/spo
 export type PatrolMode = 'chase' | 'shift' | 'roadside';
 
 const BACKUP_ID = -2;
+/** The cruisers standing at the station are numbered down from here, and drawn within this distance, m. */
+const STATION_ID = -20;
+const STATION_REACH = 260;
 /** The hit that ends a chase plays at this rate for this many seconds of real time. */
 const SLOW = { rate: 0.28, seconds: 1.1 } as const;
 
@@ -231,7 +235,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
     const scanned = radar.selected;
     group.visible = true;
     suspectCar.visible = effects.group.visible = strip.mesh.visible = false;
-    support.update([], originS, frame.time, dt);
+    support.update(standing(car), originS, frame.time, dt);
     audio?.police({ units: frame.horn ? [sirenAt(1, car, 'horn')] : [], helicopter: null, volume: frame.sirenVolume });
     marker.visible = !!scanned && !group.parent?.userData.frozen;
     panel.point(frame.camera, null);
@@ -246,6 +250,13 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
     const { s, u } = toRoadCoords(car.x, car.z);
     return { ...createUnit(id, 'cruiser', s, u, car.heading - roadHeading(s), car.vf, 0, 1), steer: car.steerAngle };
   };
+
+  /** The cruisers parked at the station, once near enough to see. */
+  const parked: readonly Shown[] = patrolRoad ? parkedCars().filter((p) => p.police).map(({ x, z, vehicle }, i) => ({
+    unit: unitAt(STATION_ID - i, { ...spawn(-z), x, z, heading: vehicle.yaw }), lights: false, braking: false, parked: true,
+  })) : [];
+  const standing = (car: CarState): readonly Shown[] =>
+    parked.filter(({ unit }) => Math.hypot(worldX(unit) - car.x, -unit.s - car.z) < STATION_REACH);
 
   if (import.meta.env.DEV) {
     // For playing it from a script: what is being chased, and the way there.
@@ -439,7 +450,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
       const drawn = gear.block.map((unit, i) => ({ unit: unitAt(BACKUP_ID - 1 - i, unit), lights: true, braking: false }));
       if (ally) drawn.push({ unit: unitAt(BACKUP_ID, ally), lights: !outcome, braking: ally.brake > 0.1 });
       shown.push(...drawn.map(({ unit }) => policeTraffic(unit)));
-      support.update(drawn, originS, frame.time, dt, carS);
+      support.update([...drawn, ...standing(car)], originS, frame.time, dt, carS);
       strip.update(gear.strip);
       model.update(suspect, originS, dt, {
         sunVisibility: 1, offroad: telemetry?.offroad ?? 0,

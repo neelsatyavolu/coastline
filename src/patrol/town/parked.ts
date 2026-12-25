@@ -2,6 +2,7 @@
  * Cars parked on the town's driveways, in front of the garage, and in the strip malls' lots. They are drawn with the
  * traffic fleet and are solid, like the houses.
  */
+import { PATROL } from '../../car/catalog/patrol';
 import { hash } from '../../core/noise';
 import { specOf } from '../../traffic/specs';
 import type { Vehicle } from '../../traffic/sim/state';
@@ -15,6 +16,8 @@ export interface Parked {
   readonly hw: number;
   readonly hd: number;
   readonly yaw: number;
+  /** A cruiser outside the police station, drawn by the patrol rather than the traffic. */
+  readonly police: boolean;
 }
 
 /** Sedan, hatchback, SUV, pickup and van, the cars people keep at home. */
@@ -27,14 +30,16 @@ const ROOM = 6.5;
 const BAY = 2.8;
 const BAY_DEPTH = 5.2;
 const LOT_SHARE = 0.5;
+/** Cruisers in the bays nearest the police station's door. */
+const CRUISERS = 4;
 
 let parked: readonly Parked[] | null = null;
 
 /** Adds a car parked at x, z: its box lies along `yaw`'s Z axis, its nose points along `heading`. */
-function place(cars: Parked[], x: number, z: number, yaw: number, heading: number, kind: number, seed: number) {
+function place(cars: Parked[], x: number, z: number, yaw: number, heading: number, kind: number, seed: number, police = false) {
   const spec = specOf(kind);
   cars.push({
-    x, z, hw: spec.width / 2, hd: spec.length / 2, yaw,
+    x, z, yaw, police, hw: police ? PATROL.spec.halfWidth : spec.width / 2, hd: police ? PATROL.spec.halfLength : spec.length / 2,
     vehicle: {
       id: 1_000_000 + cars.length, kind, dir: 1, s: -z, u: x, v: 0, vu: 0, yaw: heading, yawRate: 0,
       paint: Math.floor(hash(seed, 34) * spec.paints.length), plate: Math.floor(hash(seed, 35) * 8),
@@ -67,18 +72,25 @@ export function parkedCars(): readonly Parked[] {
     place(cars, x, z, h.yaw, heading, kind, h.seed);
   }
   // Shoppers' cars in the painted bays of the strip-mall lots, nosed in toward the lot's edge.
+  const station = t.sites.find((site) => site.kind === 'police');
   t.pads.forEach((pad, n) => {
+    const police = !!station && Math.hypot(pad.x - station.x, pad.z - station.z) < pad.hd + station.hd + 1;
     const c = Math.cos(pad.yaw), s = Math.sin(pad.yaw);
     for (const row of [-1, 1]) {
       const b = row * (pad.hd - BAY_DEPTH / 2 - 0.8);
       // Between the painted lines, which fall on whole multiples of a bay's width.
       for (let a = Math.ceil(-pad.hw / BAY) * BAY + BAY / 2; a < pad.hw - BAY / 2; a += BAY) {
+        // The far row stands against the building.
+        const middle = police && Math.abs(a) < BAY * CRUISERS / 2;
+        const cruiser = middle && row < 0;
+        // Nobody parks in front of them.
+        if (middle && !cruiser) continue;
         const seed = n * 4099 + Math.round(a * 10) * 3 + row;
-        if (hash(seed, 41) > LOT_SHARE) continue;
+        if (!cruiser && hash(seed, 41) > LOT_SHARE) continue;
         const kind = KINDS[Math.floor(hash(seed, 42) * KINDS.length)]!;
         const x = pad.x + c * a + s * b, z = pad.z - s * a + c * b;
         const nose = row * (hash(seed, 43) < 0.2 ? -1 : 1);
-        place(cars, x, z, pad.yaw, Math.atan2(s * nose, -c * nose), kind, seed);
+        place(cars, x, z, pad.yaw, Math.atan2(s * nose, -c * nose), kind, seed, cruiser);
       }
     }
   });

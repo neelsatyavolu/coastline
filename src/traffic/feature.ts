@@ -60,7 +60,7 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
     if (Math.hypot(x - parkedX, z - parkedZ) > PARKED_REFRESH) {
       parkedX = x;
       parkedZ = z;
-      parked = parkedCars().filter((p) => Math.hypot(p.x - x, p.z - z) < PARKED_REACH).map((p) => p.vehicle);
+      parked = parkedCars().filter((p) => !p.police && Math.hypot(p.x - x, p.z - z) < PARKED_REACH).map((p) => p.vehicle);
     }
     return parked;
   };

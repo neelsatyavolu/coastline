@@ -256,9 +256,12 @@ export function partsMaterial(signs?: THREE.Texture): THREE.MeshStandardMaterial
         // Shop windows: shelves and light a little way behind the glass.
         float goods = partHash(vec2(floor(vFace.x / 0.28), floor(vFace.y / 0.42) + floor(seed * 37.0)));
         float shelf = step(0.12, fract(vFace.y / 0.42));
-        vec3 stock = mix(vec3(0.05, 0.07, 0.08), vec3(0.5 * goods, 0.32, 0.6 * (1.0 - goods)) * 0.4, shelf * step(0.35, goods));
+        float after = smoothstep(0.05, 0.6, uNightCity);
+        // By day the glass is darker than the street and little shows through it; far off the goods run together.
+        float seen = shelf * mix(0.45, step(0.35, goods), 1.0 - smoothstep(0.08, 0.3, fwidth(vFace.x)));
+        vec3 stock = mix(vec3(0.05, 0.07, 0.08), vec3(0.5 * goods, 0.32, 0.6 * (1.0 - goods)) * 0.4, seen * mix(0.22, 1.0, after));
         diffuseColor.rgb = stock;
-        partGlow = (vec3(0.95, 0.8, 0.6) * 0.4 + stock) * (0.05 + 0.5 * smoothstep(0.05, 0.6, uNightCity));
+        partGlow = (vec3(0.95, 0.8, 0.6) * 0.4 + stock) * (0.03 + 0.52 * after);
         partRough = 0.08;
       } else if (part == ${PART.door}) {
         vec3 paints = seed < 0.25 ? vec3(0.33, 0.06, 0.05) : seed < 0.5 ? vec3(0.05, 0.12, 0.2) : seed < 0.75 ? vec3(0.22, 0.11, 0.05) : vec3(0.06, 0.16, 0.11);
