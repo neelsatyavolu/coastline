@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CIRCLE, RING } from './frontYard';
+import { junctionOutline } from './junction';
 import { KERB, kerbShare, PROFILES, RAMP, type Road, type Town, type Wall } from './layout';
 import { sampleAt, type Path } from './path';
 import { phases } from './signals';
@@ -55,6 +56,14 @@ class Builder {
     for (let i = 0; i < n; i++) this.index.push(centre, first + ((i + 1) % n), first + i);
   }
 
+  /** A fan from x, z round an outline. */
+  fan(x: number, z: number, outline: readonly (readonly [number, number])[], y: number) {
+    const centre = this.vertex(x, y, z);
+    const first = this.position.length / 3;
+    for (const [px, pz] of outline) this.vertex(px, y, pz);
+    outline.forEach((_, i) => this.index.push(centre, first + ((i + 1) % outline.length), first + i));
+  }
+
   rect(x: number, z: number, hw: number, hd: number, yaw: number, y: number, info: readonly number[]) {
     const c = Math.cos(yaw), s = Math.sin(yaw);
     const corner = (a: number, b: number) =>
@@ -79,20 +88,22 @@ class Builder {
   }
 }
 
+/** Half the width of the asphalt. */
+const carriageway = (road: Road) => (road.cls === 'highway' ? PROFILES[road.cls].walk : PROFILES[road.cls].kerb);
+
 /** Carriageways with their paint, bare junctions, cul-de-sac turning circles and parking lots. */
 export function roadGeometry(town: Town): THREE.BufferGeometry {
   const b = new Builder();
   for (const road of town.roads) {
-    const prof = PROFILES[road.cls];
     const start = town.nodes[road.from]!, end = town.nodes[road.to]!;
     const clearFrom = start.roads.length > 2 ? start.radius : 0;
     const clearTo = road.path.length - (end.roads.length > 2 ? end.radius : end.roads.length === 1 ? 10 : 0);
     const flags = (phases(end.id) ? 1 : 0) + (phases(start.id) ? 2 : 0);
-    const half = road.cls === 'highway' ? prof.walk : prof.kerb;
+    const half = carriageway(road);
     b.ribbon(road.path, -half, half, 0.05, [CLASS[road.cls], clearFrom, clearTo, flags]);
   }
   for (const node of town.nodes) {
-    if (node.roads.length > 2) b.disc(node.x, node.z, node.radius + 1, 0.06);
+    if (node.roads.length > 2) b.fan(node.x, node.z, junctionOutline(node, town.roads, carriageway, node.radius + 1, 4), 0.06);
     if (node.roads.length === 1) b.disc(node.x, node.z, CIRCLE, 0.055);
   }
   for (const pad of town.pads) b.rect(pad.x, pad.z, pad.hw, pad.hd, pad.yaw, 0.045, [3, pad.hd, 0, 0]);
@@ -165,7 +176,7 @@ export function walkGeometry(town: Town): { walks: THREE.BufferGeometry; corners
   const b = new Builder();
   for (const node of town.nodes) {
     if (node.roads.length === 1) b.disc(node.x, node.z, RING, FLAT);
-    else if (node.roads.length > 2) b.disc(node.x, node.z, node.radius + 3.5, FLAT);
+    else if (node.roads.length > 2) b.fan(node.x, node.z, junctionOutline(node, town.roads, (r) => PROFILES[r.cls].walk, node.radius + 3.5, 2.5), FLAT);
   }
   return { walks: walks.build(), corners: b.build(), kerbs: kerbs.build() };
 }

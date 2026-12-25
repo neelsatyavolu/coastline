@@ -82,9 +82,9 @@ export async function roadMaterial(loader: Loader): Promise<THREE.MeshStandardMa
         float flags = vInfo.w;
         float endSide = step(0.5, mod(flags, 2.0)) * step(0.2, across) * step(across, kerb);
         float startSide = step(1.5, flags) * step(across, -0.2) * step(-kerb, across);
-        float bar = endSide * line(abs(along - (vInfo.z - 5.5)), 0.25) + startSide * line(abs(along - (vInfo.y + 4.5)), 0.25);
+        float bar = endSide * line(abs(along - (vInfo.z - 5.5)), 0.25) + startSide * line(abs(along - (vInfo.y + 5.5)), 0.25);
         float zebraEnd = step(0.5, mod(flags, 2.0)) * step(vInfo.z - 4.6, along) * step(along, vInfo.z - 1.2);
-        float zebraStart = step(1.5, flags) * step(vInfo.y, along) * step(along, vInfo.y + 3.4);
+        float zebraStart = step(1.5, flags) * step(vInfo.y + 1.2, along) * step(along, vInfo.y + 4.6);
         float zebra = max(zebraEnd, zebraStart) * step(mod(across, 1.25), 0.6) * step(lat, kerb - 0.3);
         white = max(white, max(bar, zebra));
       }
@@ -92,7 +92,7 @@ export async function roadMaterial(loader: Loader): Promise<THREE.MeshStandardMa
       if (kind == 1) {
         for (int side = 0; side < 2; side++) {
           float has = side == 0 ? step(0.5, mod(vInfo.w, 2.0)) * step(0.0, across) : step(1.5, vInfo.w) * step(across, 0.0);
-          float gap = side == 0 ? vInfo.z - 5.5 - along : along - vInfo.y - 4.5;
+          float gap = side == 0 ? vInfo.z - 5.5 - along : along - vInfo.y - 5.5;
           float way = side == 0 ? 1.0 : -1.0;
           for (int k = 0; k < 2; k++) {
             float y = gap - 9.0 - float(k) * 17.0;
