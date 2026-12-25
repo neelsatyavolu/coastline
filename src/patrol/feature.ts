@@ -28,7 +28,7 @@ import { createRepairs } from './repairs';
 import { asTraffic, createRadar, fleeingVehicle, lightUp, park, vehicleName } from './roadside';
 import { condition, strength } from './shift';
 import { createShiftRun, type ShiftRun } from './shiftRun';
-import { createShiftSheet } from './shiftSheet';
+import { createShiftSheet, rank } from './shiftSheet';
 import { createSiren } from './siren';
 import { createStripModel } from './stripModel';
 import { nearestRoad } from './town/ground';
@@ -83,6 +83,8 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
   // Suspects' cars, each loaded once when it is first needed.
   const bodies = new Map<string, Promise<Body>>();
   const loaded = new Map<string, Body>();
+  /** Cars that could not be loaded: the shift goes on with whichever body is there. */
+  const missing = new Set<string>();
   const loadBody = (suspect: { entry: CarEntry; name: string }): Promise<Body> => {
     const id = suspect.entry.spec.id;
     let body = bodies.get(id);
@@ -167,7 +169,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
     const at = where ?? upTheStreet(car, 55);
     before = carAt(call.spec, at, running ? OPENING.cruiser : 0);
     suspectName = call.name;
-    if (call.entry) drawAs(loaded.get(call.entry.spec.id)!);
+    if (call.entry) drawAs(loaded.get(call.entry.spec.id) ?? body);
     else {
       source = { ...asTraffic(before, call.kind), id: SUSPECT_ID + run.number, paint: seed() % specOf(call.kind!).paints.length };
       traffic.pursued = source;
@@ -281,8 +283,11 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
       if (!fresh) mode = 'roadside';
       fresh = false;
       if (mode === 'shift') {
-        shift = createShiftRun(seed());
-        for (const { entry: own, name } of OFFENDERS) if (own) loadBody({ entry: own, name }).catch((error) => console.error(`The ${name}'s car could not be loaded.`, error));
+        shift = createShiftRun(seed(), rank().level);
+        for (const { entry: own, name } of OFFENDERS) if (own) loadBody({ entry: own, name }).catch((error) => {
+          missing.add(own.spec.id);
+          console.error(`The ${name}'s car could not be loaded.`, error);
+        });
         startCall(shift, car, true);
       } else if (mode === 'chase') {
         const suspect = suspectFor(cruiser);
@@ -389,7 +394,8 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
       if (!pursuit) { roadsideFrame(frame); return; }
       slow = Math.max(0, slow - dt / SLOW.rate);
       keepScore(frame);
-      if (shift?.due(dt, !shift.calls[shift.number]?.entry || loaded.has(shift.calls[shift.number]!.entry!.spec.id))) startCall(shift, car, false);
+      const coming = shift?.calls[shift.number]?.entry?.spec.id;
+      if (shift?.due(dt, !coming || loaded.has(coming) || missing.has(coming))) startCall(shift, car, false);
       carry = Math.max(0, Math.min(STEP, carry + dt));
       const suspect = interpolate(before, pursuit.suspect, carry / STEP);
       const speed = speedOf(suspect);

@@ -22,7 +22,7 @@ export interface Line { readonly label: string; readonly points: number }
 export interface Result { readonly name: string; readonly outcome: Outcome; readonly lines: readonly Line[]; readonly points: number }
 
 export const POINTS = {
-  pit: 150, nearMiss: 15, surrender: 150, gear: 100, crash: -75, property: -10,
+  pit: 150, nearMiss: 15, surrender: 150, gear: 100, clean: 150, crash: -75, property: -10,
   /** For an instant arrest, falling to nothing over `slow` seconds. */
   quick: 400, slow: 150,
 } as const;
@@ -38,16 +38,17 @@ export function settle(name: string, worth: number, outcome: Outcome, t: Tally):
     [outcome === 'caught' && Math.min(MOST.pits, t.pits) * POINTS.pit, plural(Math.min(MOST.pits, t.pits), 'PIT')],
     [outcome === 'caught' && t.surrendered && POINTS.surrender, 'Gave up'],
     [outcome === 'caught' && t.gear && POINTS.gear, 'Spikes or roadblock'],
-    [near * POINTS.nearMiss, plural(near, 'near miss', 'near misses')],
-    [t.crashes * POINTS.crash, plural(t.crashes, 'driver hit', 'drivers hit')],
+    [outcome === 'caught' && !t.crashes && !t.property && POINTS.clean, 'Clean driving'],
+    [near * POINTS.nearMiss, plural(near, 'Near miss', 'near misses')],
+    [t.crashes * POINTS.crash, plural(t.crashes, 'Driver hit', 'drivers hit')],
     [Math.min(MOST.property, t.property) * POINTS.property, 'Property damage'],
   ] as const).filter((line): line is [number, string] => !!line[0]).map(([points, label]) => ({ label, points }));
   return { name, outcome, lines, points: Math.max(0, lines.reduce((sum, { points }) => sum + points, 0)) };
 }
 
-/** Points above its arrests that a good shift earns on each call. */
-const STYLE = 250;
-const GRADES = [[1, 'A+'], [0.85, 'A'], [0.68, 'B'], [0.5, 'C'], [0.25, 'D']] as const;
+/** Points above its arrests that a near-perfect shift earns on each call. */
+const STYLE = 650;
+const GRADES = [[0.97, 'A+'], [0.84, 'A'], [0.68, 'B'], [0.5, 'C'], [0.25, 'D']] as const;
 export type Grade = (typeof GRADES)[number][1] | 'F';
 
 /** `worth` is what every arrest of the shift would pay. */

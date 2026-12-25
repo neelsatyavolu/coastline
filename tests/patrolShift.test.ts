@@ -9,6 +9,7 @@ import { STEP } from '../src/game/simulation';
 import { OFFENDERS, roster, whereabouts } from '../src/patrol/calls';
 import { COOLDOWN, FIRST } from '../src/patrol/gear';
 import { BOLT, createPursuit, HOLD, PATIENCE } from '../src/patrol/pursuit';
+import { rankAt, seasoned } from '../src/patrol/career';
 import { condition, grade, NO_TALLY, POINTS, settle, strength } from '../src/patrol/shift';
 import { clearanceAt, nearestRoad, TOWN_GROUND } from '../src/patrol/town/ground';
 import { PROFILES, town } from '../src/patrol/town/layout';
@@ -38,9 +39,9 @@ describe('shift rules', () => {
 
   it('pays for a quick, clean arrest and takes points off for damage', () => {
     const clean = settle('Van', 500, 'caught', { ...NO_TALLY, seconds: 0, pits: 1 });
-    expect(clean.points).toBe(500 + POINTS.quick + POINTS.pit);
+    expect(clean.points).toBe(500 + POINTS.quick + POINTS.pit + POINTS.clean);
     const messy = settle('Van', 500, 'caught', { ...NO_TALLY, seconds: 0, pits: 1, crashes: 3, property: 2 });
-    expect(messy.points).toBe(clean.points + 3 * POINTS.crash + 2 * POINTS.property);
+    expect(messy.points).toBe(clean.points - POINTS.clean + 3 * POINTS.crash + 2 * POINTS.property);
   });
 
   it('never pays for a suspect who got away, nor less than nothing', () => {
@@ -49,9 +50,22 @@ describe('shift rules', () => {
   });
 
   it('grades a perfect shift A+ and an empty one F', () => {
-    expect(grade(3200 + 5 * 250, 3200, 5)).toBe('A+');
+    const best = POINTS.quick * 0.8 + POINTS.pit + POINTS.surrender + POINTS.gear + POINTS.clean;
+    expect(grade(3200 + 5 * best, 3200, 5)).toBe('A+');
+    // Every suspect stopped, but slowly and with no style.
+    expect(grade(3200, 3200, 5)).toBe('D');
     expect(grade(3200 * 0.6, 3200, 5)).toBe('D');
     expect(grade(0, 3200, 5)).toBe('F');
+  });
+
+  it('promotes on points and sends harder suspects to higher ranks', () => {
+    expect(rankAt(0)).toEqual({ name: 'Cadet', level: 0, next: { name: 'Officer', points: 4000 } });
+    expect(rankAt(4000).name).toBe('Officer');
+    expect(rankAt(1e9)).toMatchObject({ name: 'Captain', next: null });
+    const [easy] = roster(1);
+    expect(seasoned(easy!, 0)).toEqual({ ...easy!, tough: 1 });
+    expect(seasoned(easy!, 5).cruise).toBeGreaterThan(easy!.cruise);
+    expect(seasoned(easy!, 5).tough).toBeGreaterThan(1.3);
   });
 
   it('weakens the engine only once the cruiser is half wrecked', () => {

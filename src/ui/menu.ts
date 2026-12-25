@@ -5,7 +5,7 @@ import { parsePreferences, type Preferences } from '../core/settings';
 import { loadProgress } from '../game/progress';
 import { patrolRoad } from '../world/roadProfile';
 import type { PatrolMode } from '../patrol/feature';
-import { bestShift } from '../patrol/shiftSheet';
+import { bestShift, rank, toNext } from '../patrol/shiftSheet';
 import type { GarageChoice } from '../garage/choice';
 import { applyIntent, createPadMenu } from '../garage/padMenu';
 import { createGarageScreen } from '../garage/screen';
@@ -89,7 +89,7 @@ export function createMenu(initial: Preferences, choice: GarageChoice, on: MenuE
     garage.setPoints(progress.points);
     const best = patrol ? bestShift() : 0;
     element('shift-record').hidden = !best;
-    element('shift-record').textContent = `Best shift: ${best.toLocaleString('en-US')} points`;
+    if (best) element('shift-record').textContent = `${rank().name}, ${toNext(rank())}. Best shift ${best.toLocaleString('en-US')}.`;
     for (const id of ['start-records', 'pause-records']) drawRecords(element(id), progress, preferences.units);
   };
 

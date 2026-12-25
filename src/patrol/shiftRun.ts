@@ -1,5 +1,6 @@
 /** One shift in progress: which call is on, what has been done on it and what it has earned. */
 import { roster, type Offender } from './calls';
+import { seasoned } from './career';
 import { NO_TALLY, settle, type Outcome, type Result, type Tally } from './shift';
 
 /** Seconds from the end of one call to the next coming in. */
@@ -23,8 +24,9 @@ export interface ShiftRun {
   due(dt: number, ready: boolean): boolean;
 }
 
-export function createShiftRun(seed: number): ShiftRun {
-  const calls = roster(seed);
+/** `level` is the player's rank, which makes the suspects harder. */
+export function createShiftRun(seed: number, level = 0): ShiftRun {
+  const calls = roster(seed).map((call) => seasoned(call, level));
   let index = 0;
   let results: readonly Result[] = [];
   let tally = NO_TALLY;

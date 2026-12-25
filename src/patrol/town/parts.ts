@@ -285,8 +285,10 @@ export function partsMaterial(signs?: THREE.Texture): THREE.MeshStandardMaterial
         // The whole part of the seed picks the cell.
         float cell = floor(seed);
         vec3 board = texture(uSigns, (vec2(mod(cell, 4.0), 7.0 - floor(cell / 4.0)) + clamp(vFace, 0.01, 0.99)) / vec2(4.0, 8.0)).rgb;
-        diffuseColor.rgb = board;
-        partGlow = board * (0.12 + 0.42 * smoothstep(0.05, 0.6, uNightCity));
+        // Lit from inside at night, so a lamp on its face adds little.
+        float after = smoothstep(0.05, 0.6, uNightCity);
+        diffuseColor.rgb = board * (1.0 - 0.75 * after);
+        partGlow = board * (0.12 + 0.24 * after);
         partRough = 0.4;
       }` : ''}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n      roughnessFactor = partRough;')

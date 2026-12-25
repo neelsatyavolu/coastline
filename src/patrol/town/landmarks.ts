@@ -113,7 +113,14 @@ function church(b: Builder) {
   });
   b.box(-0.07, 0.07, 22.8, 24.8, 11.43, 11.57, PART.plain, WHITE);
   b.box(-0.55, 0.55, 23.9, 24.05, 11.43, 11.57, PART.plain, WHITE);
-  b.door('front', 13.5, 0, 0.1);
+  // Double doors up two steps, a tall window over them and one each side of the tower.
+  b.box(-2.4, 2.4, 0, 0.18, 13.5, 15.3, PART.concrete, STONE);
+  b.box(-2, 2, 0.18, 0.36, 13.5, 14.6, PART.concrete, STONE);
+  b.slab('front', 13.5, -1.25, 1.25, 0.36, 3.15, 0.08, PART.plain, WHITE);
+  for (const x of [-0.53, 0.53]) b.panel('front', 13.5, x - 0.5, x + 0.5, 0.36, 2.9, 0.1, PART.door);
+  b.window('front', 13.5, 0, 5.2, 1.3, 3.4);
+  for (const x of [-4, 4]) b.window('front', 10, x, 1.6, 1.1, 3);
+  b.box(-2.08, 2.08, 9.6, 9.8, 9.42, 13.58, PART.plain, WHITE);
   for (const side of ['left', 'right'] as const) for (const z of spread(5, 4, -1)) b.window(side, side === 'left' ? -6 : 6, z, 1.3, 1, 3);
   // The notice board on the lawn.
   b.box(7.5, 11.5, 0, 0.6, 11, 11.6, PART.brick);

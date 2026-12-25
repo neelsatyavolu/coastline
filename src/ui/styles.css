@@ -277,6 +277,7 @@ body.mirrored #turn { top: calc(var(--edge) + var(--mirror) / 4 + 14px); }
   padding: 24px; background: rgb(7 19 24 / 92%); border: 2px solid var(--fog); border-radius: 6px;
 }
 #shift-over > * + * { margin-top: 16px; }
+#shift-over #shift-rank { margin-top: 4px; color: var(--haze); }
 .shift-head { display: flex; align-items: center; gap: 20px; }
 #shift-grade { font-size: 96px; font-weight: 600; line-height: 0.85; color: var(--line); }
 #shift-title { font-size: 34px; }
@@ -288,7 +289,8 @@ body.mirrored #turn { top: calc(var(--edge) + var(--mirror) / 4 + 14px); }
 #shift-calls .lost span { color: var(--redline); }
 .shift-keys { font-size: 15px; color: var(--haze); }
 #shift-over #shift-again { margin: 20px 4px 0; }
-body:has(#shift-over:not([hidden])) :is(.minimap, .postmile, #radio) { visibility: hidden; }
+body:has(#shift-over:not([hidden])) :is(.minimap, .postmile, .cluster, #pursuit, #radio) { visibility: hidden; }
+@media (max-height: 760px) { .shift-keys { display: none; } }
 #shift-record { font-size: 16px; color: var(--haze); }
 
 /* A drive shared with friends: the sky is the link creator's, and there is no traffic. */

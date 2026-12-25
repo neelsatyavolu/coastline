@@ -1,11 +1,17 @@
 /** The end of a shift: the grade, what each call earned and the best so far. */
 import { loadProgress, saveProgress } from '../game/progress';
 import { element } from '../ui/hud';
+import { rankAt, type Rank } from './career';
 import { grade, type Result } from './shift';
 
 const BEST = 'patrolShift';
+const CAREER = 'patrolCareer';
 
 export const bestShift = (): number => loadProgress().best[BEST] ?? 0;
+export const rank = (): Rank => rankAt(loadProgress().best[CAREER] ?? 0);
+
+/** What is left to the next rank, in words. */
+export const toNext = ({ next }: Rank): string => (next ? `${next.points.toLocaleString('en-US')} points to ${next.name}` : 'Top rank');
 
 export function createShiftSheet(again: () => void) {
   const sheet = element('shift-over');
@@ -17,7 +23,7 @@ export function createShiftSheet(again: () => void) {
     const label = document.createElement('strong');
     label.textContent = name;
     const total = document.createElement('span');
-    total.textContent = outcome === 'caught' ? String(points) : points ? `Got away  ${points}` : 'Got away';
+    total.textContent = outcome === 'caught' ? points.toLocaleString('en-US') : points ? `Got away  ${points}` : 'Got away';
     head.append(label, total);
     item.append(head);
     if (lines.length) {
@@ -35,7 +41,14 @@ export function createShiftSheet(again: () => void) {
       const points = results.reduce((sum, r) => sum + r.points, 0);
       const before = bestShift();
       const progress = loadProgress();
-      if (points > before) saveProgress({ ...progress, best: { ...progress.best, [BEST]: points } });
+      const was = rank();
+      saveProgress({ ...progress, best: {
+        ...progress.best, [BEST]: Math.max(points, before), [CAREER]: (progress.best[CAREER] ?? 0) + points,
+      } });
+      const now = rank();
+      element('shift-title').textContent = now.level > was.level ? `Promoted to ${now.name}` : 'Shift over';
+      element('shift-rank').textContent = now.level > was.level
+        ? `Suspects will be faster and tougher from here. ${toNext(now)}.` : `${now.name}, ${toNext(now)}.`;
       element('shift-grade').textContent = grade(points, worth, results.length);
       element('shift-points').textContent = `${points.toLocaleString('en-US')} points`;
       const caught = results.filter((r) => r.outcome === 'caught').length;

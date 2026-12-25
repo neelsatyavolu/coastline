@@ -19,6 +19,8 @@ const ROUTE_EVERY = 0.4;
 const FOLLOW = 220;
 /** How far ahead a turn is called, m. */
 const CALL_TURN = 380;
+/** Seconds at a standstill before the way back to the road is offered. */
+const STRANDED = 3.5;
 /** Seconds the advice about a suspect stays up at the start. */
 const TIP = 8;
 
@@ -48,12 +50,13 @@ export interface ChaseView {
   readonly repair: boolean;
 }
 
-/** The one thing to do now. */
-function todo({ pursuit, gap, shift, roadside, repair, health }: ChaseView, still: number): string {
+/** The one thing to do now, given the seconds the suspect and the cruiser have been at a standstill. */
+function todo({ pursuit, gap, shift, roadside, repair, health }: ChaseView, still: number, stranded: number): string {
   const { outcome, lost, held, disabled, surrendered, contained, elapsed, waiting } = pursuit;
   if (outcome && shift) return shift.over ? 'Shift over' : 'Next call coming in';
   if (outcome) return roadside ? 'R or X to go back to the curb' : 'R or X for another chase';
-  if (repair && health < 0.97) return 'Stop here for repairs';
+  if (repair && health < 0.97 && (waiting || gap > FOLLOW)) return 'Stop here for repairs';
+  if (shift && stranded > STRANDED) return 'Stuck? R puts you back on the road';
   if (waiting) return 'Get there before they leave';
   if (lost) return `Losing them: ${Math.ceil(LOSE - lost)} s`;
   if (held) return `Hold still: ${(HOLD - held).toFixed(1)} s`;
@@ -70,6 +73,8 @@ export function createChaseReadout(panel: Panel) {
   let next = 0;
   /** Seconds the suspect has been at a standstill. */
   let still = 0;
+  /** Seconds the cruiser has been spent trying to move, away from the suspect. */
+  let stranded = 0;
 
   const sign = (view: ChaseView): TurnSign | null => {
     const { pursuit, gap, units } = view;
@@ -88,9 +93,9 @@ export function createChaseReadout(panel: Panel) {
     roadside(scanned: Vehicle | undefined, manual: boolean, car: CarState, units: Units): void {
       mapGuide.route = [];
       panel.show(scanned ? {
-        title: vehicleName(scanned), todo: 'Enter or B to light them up',
+        title: vehicleName(scanned), todo: 'Press Enter to light them up',
         detail: `${fast(units, Math.hypot(scanned.v, scanned.vu))}  ·  ${distance(units, Math.hypot(worldX(scanned) - car.x, -scanned.s - car.z))}`,
-        note: manual ? 'Target locked' : 'Click a car or use Z and X to choose another',
+        note: manual ? 'Target locked' : 'Click a car, or use Z and X, to choose another. B on a gamepad lights them up',
       } : {
         title: 'Roadside patrol', todo: manual ? 'Pick another car' : 'Wait for a passing driver',
         note: 'Click a car, or use Z and X',
@@ -100,7 +105,9 @@ export function createChaseReadout(panel: Panel) {
       const { pursuit, car, suspect, gap, units, dt, name, backup, shift, where, health, siren } = view;
       const { outcome, waiting } = pursuit;
       next -= dt;
-      still = !waiting && speedOf(suspect) < 2 ? still + dt : 0;
+      // It fades rather than stops, so the advice holds while they shuffle back and forth.
+      still = waiting ? 0 : speedOf(suspect) < 2 ? Math.min(3, still + dt) : Math.max(0, still - dt);
+      stranded = gap > 35 && speedOf(car) < 2 && Math.max(car.throttle, car.brake) > 0.3 ? stranded + dt : 0;
       if (patrolRoad && next <= 0) {
         next = ROUTE_EVERY;
         route = !outcome && (waiting || gap > FOLLOW * 0.7) ? routeTo(car, suspect) : null;
@@ -114,8 +121,8 @@ export function createChaseReadout(panel: Panel) {
       if (outcome) {
         const closed = shift?.closed;
         panel.show({
-          call, title: outcome === 'caught' ? 'Suspect stopped' : 'Suspect got away', todo: todo(view, still),
-          figure: closed ? `+${closed.points}` : undefined,
+          call, title: outcome === 'caught' ? 'Suspect stopped' : 'Suspect got away', todo: todo(view, still, stranded),
+          figure: closed ? `+${closed.points.toLocaleString('en-US')}` : undefined,
           detail: `Pursuit time ${lapTime(pursuit.elapsed)}`,
           note: closed?.lines.map((l) => `${l.label} ${l.points < 0 ? '−' : ''}${Math.abs(l.points)}`).join(', '),
           gauges: shift && battered ? [{ id: 'cruiser', value: health, text: `${Math.round(health * 100)}%`, warn: health < 0.5 }] : [],
@@ -125,14 +132,14 @@ export function createChaseReadout(panel: Panel) {
       const cruiser = { id: 'cruiser', value: health, text: `${Math.round(health * 100)}%`, warn: health < 0.5 } as const;
       if (waiting) {
         panel.show({
-          call, title: name, todo: todo(view, still), turn: sign(view),
+          call, title: name, todo: todo(view, still, stranded), turn: sign(view),
           detail: `${where ? whereabouts(where).replace(/^./, (c) => c.toUpperCase()) : ''}  ·  ${distance(units, route?.length ?? gap)}`,
           gauges: battered ? [cruiser] : [],
         });
         return;
       }
       panel.show({
-        call, title: name, todo: todo(view, still), losing: pursuit.lost > 0, turn: sign(view),
+        call, title: name, todo: todo(view, still, stranded), losing: pursuit.lost > 0, turn: sign(view),
         figure: fast(units, speedOf(suspect)),
         hold: pursuit.held ? pursuit.held / HOLD : undefined,
         gauges: [
