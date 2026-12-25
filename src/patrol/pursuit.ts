@@ -16,6 +16,7 @@ import { createTownDriver } from './town/driver';
 import { createHighwayDriver } from './highwayDriver';
 import { patrolRoad } from '../world/roadProfile';
 import { paceOf, PURSUIT_SPEED } from './pace';
+import { createPin } from './pinned';
 
 // On the highway: three lanes each way, with room to get up to speed before the first merge.
 export const PATROL_START = patrolRoad ? START_S : 16600;
@@ -75,6 +76,7 @@ export function createPursuit(traffic: Traffic, start: CarState, seed = 1, targe
   let waited = 0;
   let cornered = 0;
   let still = 0;
+  const pin = createPin();
   let surrendered = false;
   let tapped = 0;
   let pits = 0;
@@ -222,6 +224,7 @@ export function createPursuit(traffic: Traffic, start: CarState, seed = 1, targe
           cornered = gap < 9 && speedOf(suspect) < 2.5 ? cornered + dt : 0;
           surrendered = cornered > YIELD;
         }
+        if (pin.step(suspect, gap, dt)) surrendered = true;
         const stopped = speedOf(cop) < 1.5 && speedOf(suspect) < 1.5;
         still = gap <= 7 && stopped ? still + dt : 0;
         held = gap <= 7 && stopped && (driver.contained || down || still > STALEMATE) ? held + dt : 0;
