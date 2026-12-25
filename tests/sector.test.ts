@@ -97,3 +97,24 @@ it('draws only the ground in view', () => {
   for (let z = -990; z < 100; z++) expect(seen.has(z)).toBe(true);
   expect(Math.max(...seen)).toBeLessThan(500);
 });
+
+it('casts shadows only from what is close, in one mesh', () => {
+  const group = new THREE.Group();
+  const rings = createRings(group);
+  const put = rings.instanced(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), { shadow: true });
+  for (let x = -800; x <= 800; x += 20) put(x, 0, 0);
+  rings.seal();
+  rings.update(400, 0);
+  expect(group.children).toHaveLength(1);
+  const mesh = group.children[0] as THREE.InstancedMesh;
+  const drawn = mesh.count;
+  const call = (hook: 'onBeforeShadow' | 'onAfterShadow') => (mesh[hook] as () => void)();
+  call('onBeforeShadow');
+  const casting = Array.from({ length: mesh.count }, (_, n) => mesh.instanceMatrix.array[n * 16 + 12]!);
+  for (let x = 340; x <= 460; x += 20) expect(casting).toContain(x);
+  expect(Math.min(...casting)).toBeGreaterThan(400 - 80 - 81);
+  call('onAfterShadow');
+  expect(mesh.count).toBe(drawn);
+  rings.update(-3000, 0);
+  expect(mesh.castShadow).toBe(false);
+});

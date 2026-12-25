@@ -71,11 +71,13 @@ function createRing(group: THREE.Group, geometry: THREE.BufferGeometry, material
   const starts = new Int32Array(GRID * GRID + 1);
   let ranks = new Int32Array(0);
   let cells = new Int32Array(0);
-  /** For each cell now drawn, which mesh holds it and from which slot. */
-  const drawn = new Map<number, readonly [Drawn, number, number]>();
+  /** For each cell now drawn, its first slot in the mesh and how many follow. */
+  const drawn = new Map<number, readonly [number, number]>();
   /** The matrices of things taken away, to put back later. */
   const kept = new Map<number, Float32Array>();
-  let meshes: Drawn[] = [];
+  let made: Drawn | null = null;
+  /** How many are drawn, and how many of those cast shadows. */
+  let shown = 0, casting = 0;
   const pose = new THREE.Object3D();
   const tint = new THREE.Color();
 
@@ -95,7 +97,7 @@ function createRing(group: THREE.Group, geometry: THREE.BufferGeometry, material
     return count++;
   };
 
-  const make = (capacity: number, casts: boolean): Drawn => {
+  const make = (capacity: number): Drawn => {
     const own = new THREE.BufferGeometry();
     own.index = geometry.index;
     for (const [name, attribute] of Object.entries(geometry.attributes)) own.setAttribute(name, attribute);
@@ -106,9 +108,13 @@ function createRing(group: THREE.Group, geometry: THREE.BufferGeometry, material
     });
     const mesh = new THREE.InstancedMesh(own, material, capacity);
     if (coloured) mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
-    mesh.castShadow = casts;
     if (options.depth) mesh.customDepthMaterial = options.depth;
-    else if (casts) ownDepth(mesh);
+    else if (shadow) ownDepth(mesh);
+    if (shadow) {
+      // The first in the list are the ones close enough to cast shadows.
+      mesh.onBeforeShadow = () => { mesh.count = casting; };
+      mesh.onAfterShadow = () => { mesh.count = shown; };
+    }
     mesh.receiveShadow = true;
     mesh.frustumCulled = false;
     mesh.count = 0;
@@ -154,51 +160,53 @@ function createRing(group: THREE.Group, geometry: THREE.BufferGeometry, material
     colours = sorted(colours, 3);
     extras = extras.map((e, k) => sorted(e, sizes[k]!));
     if (!count) return;
-    const most = Math.max(1, mostWithin(reach));
-    meshes = shadow && reach > SHADOW_REACH ? [make(Math.max(1, mostWithin(SHADOW_REACH)), true), make(most, false)] : [make(most, shadow)];
+    made = make(Math.max(1, mostWithin(reach)));
   };
 
   const fill = (x: number, z: number, view: Sector | null) => {
-    if (!count) return;
+    if (!made) return;
     drawn.clear();
-    const split = meshes.length > 1;
-    const counts = [0, 0];
+    const { mesh, extras: attributes } = made;
     const far = Number.isFinite(reach) ? Math.ceil(reach / CELL) + 1 : GRID;
     const ci = cellOf(x), cj = cellOf(z);
+    const near: number[] = [], rest: number[] = [];
     for (let i = Math.max(0, ci - far); i <= Math.min(GRID - 1, ci + far); i++) {
       for (let j = Math.max(0, cj - far); j <= Math.min(GRID - 1, cj + far); j++) {
-        const a = starts[i * GRID + j]!, b = starts[i * GRID + j + 1]!;
-        if (a === b) continue;
+        const cell = i * GRID + j;
+        if (starts[cell] === starts[cell + 1]) continue;
         const distance = cellDistance(i, j, x, z);
         if (distance >= reach || distance < from) continue;
-        if (view && distance >= SHADOW_REACH && !inSector(view, (i - GRID / 2 + 0.5) * CELL, (j - GRID / 2 + 0.5) * CELL, CELL_RADIUS)) continue;
-        const which = split && distance >= SHADOW_REACH ? 1 : 0;
-        const target = meshes[which]!;
-        const { mesh, extras: attributes } = target;
-        const at = counts[which]!;
-        const n = Math.min(b - a, mesh.instanceMatrix.count - at);
-        mesh.instanceMatrix.array.set((matrices as Float32Array).subarray(a * 16, (a + n) * 16), at * 16);
-        mesh.instanceColor?.array.set((colours as Float32Array).subarray(a * 3, (a + n) * 3), at * 3);
-        attributes.forEach((attribute, k) => {
-          const size = sizes[k]!;
-          attribute.array.set((extras[k] as Float32Array).subarray(a * size, (a + n) * size), at * size);
-        });
-        drawn.set(i * GRID + j, [target, at, n]);
-        counts[which] = at + n;
+        if (distance < SHADOW_REACH) near.push(cell);
+        else if (!view || inSector(view, (i - GRID / 2 + 0.5) * CELL, (j - GRID / 2 + 0.5) * CELL, CELL_RADIUS)) rest.push(cell);
       }
     }
-    meshes.forEach(({ mesh, extras: attributes }, k) => {
-      mesh.count = counts[k]!;
-      // An empty one would still cost the setup of a draw.
-      mesh.visible = mesh.count > 0;
-      if (!mesh.visible) return;
-      for (const attribute of [mesh.instanceMatrix, mesh.instanceColor, ...attributes]) {
-        if (!attribute) continue;
-        attribute.clearUpdateRanges();
-        attribute.addUpdateRange(0, mesh.count * attribute.itemSize);
-        attribute.needsUpdate = true;
-      }
-    });
+    let at = 0;
+    const copy = (cell: number): void => {
+      const a = starts[cell]!;
+      const n = Math.min(starts[cell + 1]! - a, mesh.instanceMatrix.count - at);
+      mesh.instanceMatrix.array.set((matrices as Float32Array).subarray(a * 16, (a + n) * 16), at * 16);
+      mesh.instanceColor?.array.set((colours as Float32Array).subarray(a * 3, (a + n) * 3), at * 3);
+      attributes.forEach((attribute, k) => {
+        const size = sizes[k]!;
+        attribute.array.set((extras[k] as Float32Array).subarray(a * size, (a + n) * size), at * size);
+      });
+      drawn.set(cell, [at, n]);
+      at += n;
+    };
+    near.forEach(copy);
+    casting = at;
+    rest.forEach(copy);
+    shown = mesh.count = at;
+    mesh.castShadow = shadow && casting > 0;
+    // An empty one would still cost the setup of a draw.
+    mesh.visible = at > 0;
+    if (!mesh.visible) return;
+    for (const attribute of [mesh.instanceMatrix, mesh.instanceColor, ...attributes]) {
+      if (!attribute) continue;
+      attribute.clearUpdateRanges();
+      attribute.addUpdateRange(0, at * attribute.itemSize);
+      attribute.needsUpdate = true;
+    }
   };
 
   const hide = (id: number, hidden = true) => {
@@ -212,11 +220,11 @@ function createRing(group: THREE.Group, geometry: THREE.BufferGeometry, material
       (matrices as Float32Array).set(saved!, at);
       kept.delete(id);
     }
-    const shown = drawn.get(cells[id]!);
+    const slots = drawn.get(cells[id]!);
     const offset = ranks[id]! - starts[cells[id]!]!;
-    if (!shown || offset >= shown[2]) return;
-    const matrix = shown[0].mesh.instanceMatrix;
-    const slot = (shown[1] + offset) * 16;
+    if (!made || !slots || offset >= slots[1]) return;
+    const matrix = made.mesh.instanceMatrix;
+    const slot = (slots[0] + offset) * 16;
     matrix.array.set((matrices as Float32Array).subarray(at, at + 16), slot);
     matrix.addUpdateRange(slot, 16);
     matrix.needsUpdate = true;
