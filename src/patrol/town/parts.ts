@@ -8,7 +8,7 @@ import { lens } from '../../world/conditions/lens';
 
 /** What a surface is made of; the numbers are read by the shader below. */
 export const PART = {
-  plain: 0, siding: 1, shingle: 2, glass: 3, door: 4, brick: 5, garage: 6, concrete: 7, lamp: 8, stucco: 9, curtain: 10, sign: 11, fabric: 12, steel: 13, shop: 14,
+  plain: 0, siding: 1, shingle: 2, glass: 3, door: 4, brick: 5, garage: 6, concrete: 7, lamp: 8, stucco: 9, curtain: 10, sign: 11, fabric: 12, steel: 13, shop: 14, poster: 15,
 } as const;
 export type Part = (typeof PART)[keyof typeof PART];
 export type Side = 'front' | 'back' | 'left' | 'right';
@@ -279,6 +279,21 @@ export function partsMaterial(signs?: THREE.Texture): THREE.MeshStandardMaterial
         partRough = 0.95;
       } else if (part == ${PART.steel}) {
         partRough = 0.38;
+      } else if (part == ${PART.poster}) {
+        // An advertisement, 1.1 by 1.8 m: a sun over hills, a product, and lines of lettering.
+        vec2 p = vFace / vec2(1.1, 1.8);
+        vec3 tone = 0.5 + 0.45 * cos(6.2832 * (seed * 3.7 + vec3(0.0, 0.33, 0.6)));
+        vec3 art = mix(vec3(0.92, 0.85, 0.7), tone, smoothstep(0.25, 1.0, p.y));
+        art = mix(art, vec3(1.0, 0.93, 0.78), step(length((p - vec2(0.3 + 0.4 * seed, 0.72)) * vec2(1.1, 1.8)), 0.2));
+        art = mix(art, tone.zxy * 0.4, step(p.y, 0.42 + 0.09 * sin(p.x * 5.0 + seed * 20.0)));
+        art = mix(art, vec3(0.95), step(p.y, 0.24));
+        float row = floor(p.y / 0.06);
+        float words = step(0.35, fract(p.y / 0.06)) * step(0.1, p.x) * step(p.x, 0.9 - 0.4 * partHash(vec2(row, seed))) * step(0.06, p.y) * step(p.y, 0.24);
+        art = mix(art, tone.zxy * 0.3, words);
+        float edge = step(0.04, p.x) * step(p.x, 0.96) * step(0.025, p.y) * step(p.y, 0.975);
+        diffuseColor.rgb = mix(vec3(0.03), art, edge) * (1.0 - 0.6 * smoothstep(0.05, 0.6, uNightCity));
+        partGlow = art * edge * 0.3 * smoothstep(0.05, 0.6, uNightCity);
+        partRough = 0.25;
       } else if (part == ${PART.lamp}) {
         partGlow = vColor.rgb * 2.6 * smoothstep(0.1, 0.8, uNightCity);
       } ${signs ? `else if (part == ${PART.sign}) {

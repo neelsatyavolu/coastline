@@ -183,6 +183,9 @@ function createRing(group: THREE.Group, geometry: THREE.BufferGeometry, material
     }
     meshes.forEach(({ mesh, extras: attributes }, k) => {
       mesh.count = counts[k]!;
+      // An empty one would still cost the setup of a draw.
+      mesh.visible = mesh.count > 0;
+      if (!mesh.visible) return;
       for (const attribute of [mesh.instanceMatrix, mesh.instanceColor, ...attributes]) {
         if (!attribute) continue;
         attribute.clearUpdateRanges();

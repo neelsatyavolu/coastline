@@ -19,6 +19,8 @@ const HANDOVER = 18;
 const CANDELA = 420;
 /** Posts further off than this are a simpler shape. */
 const NEAR_POST = 260;
+/** Radius of the pool under a lamp, m. */
+const POOL = 18;
 /** How much brighter than moonlight the ground is under a lamp. */
 const GAIN = 48;
 const WARM = new THREE.Color(1, 0.74, 0.44);
@@ -76,6 +78,10 @@ function poolMaterial(real: readonly THREE.Vector3[]): THREE.ShaderMaterial {
       varying vec2 vPool;
       varying float vFar;
       varying float vShare;
+      varying vec4 vNearA;
+      varying vec4 vNearB;
+      attribute vec4 aNearA;
+      attribute vec4 aNearB;
       /** The lamps that are real lights: x, z and how much of the light is real. */
       uniform vec3 uReal[${REAL}];
       void main() {
@@ -84,6 +90,8 @@ function poolMaterial(real: readonly THREE.Vector3[]): THREE.ShaderMaterial {
           if (distance(uReal[i].xy, instanceMatrix[3].xz) < 0.5) vShare = 1.0 - uReal[i].z;
         }
         vPool = position.xz * 2.0;
+        vNearA = aNearA;
+        vNearB = aNearB;
         vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0);
         vFar = distance(world.xyz, cameraPosition);
         gl_Position = projectionMatrix * viewMatrix * world;
@@ -94,13 +102,47 @@ function poolMaterial(real: readonly THREE.Vector3[]): THREE.ShaderMaterial {
       varying vec2 vPool;
       varying float vFar;
       varying float vShare;
+      varying vec4 vNearA;
+      varying vec4 vNearB;
       uniform vec3 uWarm;
+      float claim(vec2 to) {
+        float d = dot(to, to) + 0.004;
+        return 1.0 / (d * d);
+      }
       void main() {
         float r = length(vPool);
         // Light from a lamp above a floor, eased to nothing at the edge of the disc.
         float fall = pow(1.0 / (1.0 + r * r * 4.0), 1.5) * (1.0 - smoothstep(0.5, 1.0, r));
-        gl_FragColor = vec4(uWarm * ${GAIN.toFixed(1)} * fall * vShare * smoothstep(0.12, 0.8, uNightCity) * exp(-vFar * uHazeDensity), 1.0);
+vec3 gain = 1.0 + uWarm * ${GAIN.toFixed(1)} * fall * vShare * smoothstep(0.12, 0.8, uNightCity) * exp(-vFar * uHazeDensity);
+        // Pools multiply where they overlap, so each point is shared out among the lamps round it.
+        float mine = claim(vPool);
+        float share = mine / (mine + claim(vPool - vNearA.xy) + claim(vPool - vNearA.zw) + claim(vPool - vNearB.xy) + claim(vPool - vNearB.zw));
+        gl_FragColor = vec4(pow(gain, vec3(share)) - 1.0, 1.0);
       }`,
+  });
+}
+
+/** For each lamp, where the four nearest whose pools meet its own are, in pool radii; far off when there are fewer. */
+export function nearestLamps(lamps: readonly { readonly x: number; readonly z: number }[]): number[][] {
+  const cell = POOL * 2;
+  const cells = new Map<string, number[]>();
+  const keyOf = (x: number, z: number) => `${Math.floor(x / cell)},${Math.floor(z / cell)}`;
+  lamps.forEach(({ x, z }, k) => {
+    const key = keyOf(x, z);
+    cells.set(key, [...(cells.get(key) ?? []), k]);
+  });
+  return lamps.map(({ x, z }, k) => {
+    const near: [number, number][] = [];
+    for (const i of [-cell, 0, cell]) {
+      for (const j of [-cell, 0, cell]) {
+        for (const n of cells.get(keyOf(x + i, z + j)) ?? []) {
+          const dx = (lamps[n]!.x - x) / POOL, dz = (lamps[n]!.z - z) / POOL;
+          if (n !== k && Math.hypot(dx, dz) < 2) near.push([dx, dz]);
+        }
+      }
+    }
+    near.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
+    return Array.from({ length: 4 }, (_, n) => near[n] ?? [1000, 1000]).flat();
   });
 }
 
@@ -121,11 +163,10 @@ export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, pa
   const plain = livery(0xffffff, 0xffffff, 0);
   const single = posts([1]);
   const twin = posts([1, -1]);
-  const pools = instanced(new THREE.CircleGeometry(0.5, 28).rotateX(-Math.PI / 2), poolMaterial(real), { reach: 640 });
+  const pools = instanced(new THREE.CircleGeometry(0.5, 28).rotateX(-Math.PI / 2), poolMaterial(real), { reach: 640, extras: { aNearA: 4, aNearB: 4 } });
   // Heads too far off to have a post drawn still show as points of light.
   const sparks = instanced(new THREE.BoxGeometry(), hazed(sparkMaterial()), { from: 420 });
   const lit = (x: number, z: number) => {
-    pools(x, 0.15, z, 36, 1, 36);
     sparks(x, GLASS, z, 0.5, 0.2, 0.5);
     glasses.push({ x, z });
   };
@@ -166,6 +207,11 @@ export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, pa
       twin(x, z, pad.yaw);
       lit(x, z);
     }
+  }
+
+  for (const [k, near] of nearestLamps(glasses).entries()) {
+    const { x, z } = glasses[k]!;
+    pools(x, 0.15, z, POOL * 2, 1, POOL * 2, 0, undefined, near);
   }
 
   // The lamps nearest the driver, looked for again only once it has moved a little.

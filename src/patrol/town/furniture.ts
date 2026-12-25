@@ -11,7 +11,6 @@ import { Builder, livery, LIVERY, PART } from './parts';
 import { sampleAt } from './path';
 import type { Instanced, Put } from './rings';
 
-const PLAIN = livery(0xffffff, 0xffffff, 0.3);
 
 function hydrant(): THREE.BufferGeometry {
   const b = new Builder();
@@ -33,7 +32,9 @@ function shelter(): THREE.BufferGeometry {
   b.box(-1.85, 1.85, 0.7, 0.75, -0.72, -0.68, PART.steel, 0x3a4144);
   b.box(-1.85, 1.85, 1.6, 1.65, -0.72, -0.68, PART.steel, 0x3a4144);
   // The advertisement at one end, lit at night, and the stop's flag.
-  b.box(1.86, 1.98, 0.3, 2.1, -0.6, 0.5, PART.lamp, 0xcfe0e6);
+  b.box(1.86, 1.98, 0.25, 2.15, -0.65, 0.55, PART.steel, 0x23282a);
+  b.panel('right', 1.98, -0.6, 0.5, 0.3, 2.1, 0.01, PART.poster);
+  b.panel('left', 1.86, -0.6, 0.5, 0.3, 2.1, 0.01, PART.poster);
   b.box(-2.7, -2.64, 0, 2.9, 0.4, 0.46, PART.steel, 0x9aa0a4);
   b.box(-2.95, -2.39, 2.3, 2.9, 0.41, 0.45, PART.plain, 0x1f5f9e);
   return b.build();
@@ -80,7 +81,7 @@ export function plantFurniture(t: Town, instanced: Instanced, paint: THREE.Mater
       const drop = (put: Put, out: number, hw: number, hd: number, height: number, colour: number, kind: 'metal' | 'plastic') => {
         const [x, z] = at(out);
         if (!clear(x, z, 4.5)) return;
-        const id = put(x, KERB, z, 1, 1, 1, yaw, undefined, PLAIN);
+        const id = put(x, KERB, z, 1, 1, 1, yaw, undefined, livery(0xffffff, 0xffffff, hash(road.id, Math.round(s) + 3)));
         breakables.add({ x, z, hw, hd, yaw, height, colour, kind, parts: [[put, id]] });
       };
       if (roll < 0.22) drop(hydrants, kerb + 0.55, 0.2, 0.2, 0.8, 0xc2301f, 'metal');

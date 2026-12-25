@@ -14,6 +14,7 @@ import { speedOf, type CarState, type Controls } from '../car/physics';
 import { createLoader } from '../core/assets';
 import { createInput, type Action } from '../core/input';
 import { savePreferences, type Preferences } from '../core/settings';
+import { createPacer, IDLE_FPS, PAUSED_FPS } from '../render/pace';
 import { turntablePose } from '../garage/turntable';
 import type { GarageChoice } from '../garage/choice';
 import { saveProgress, loadProgress } from '../game/progress';
@@ -184,7 +185,10 @@ export function createCircuitApp(
     last = performance.now();
   }
 
+  const pacer = createPacer();
   const resize = (): void => {
+    // Setting the size clears the canvas.
+    pacer.force();
     renderer.setPixelRatio(Math.min(devicePixelRatio, preferences.quality === 'low' ? 1 : 2));
     renderer.setSize(innerWidth, innerHeight, false);
     camera.aspect = innerWidth / innerHeight;
@@ -350,9 +354,12 @@ export function createCircuitApp(
   }
 
   function tick(now: number): void {
-    const dt = Math.min(0.05, (now - last) / 1000);
-    last = now;
     const running = phase !== 'paused';
+    const limit = !running ? PAUSED_FPS : phase === 'title' || preferences.frameRate === '60' ? IDLE_FPS : Infinity;
+    const elapsed = pacer.due(Math.max(0, (now - last) / 1000), limit);
+    last = now;
+    if (elapsed === null) return;
+    const dt = Math.min(0.05, elapsed);
     if (running) simulate(dt);
     scenery.lights.set(lightsOn(race));
     drawCars(running ? dt : 0);
