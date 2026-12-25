@@ -249,6 +249,11 @@ describe('spikes and roadblocks', () => {
     expect(spiked.mean).toBeLessThan(run(null, 26).mean * 0.85);
   });
 
+  it('wears a car out that keeps running on torn tyres', () => {
+    const { pursuit } = run('spikes', 36);
+    expect(pursuit.wreckage).toBeGreaterThan(run(null, 36).pursuit.wreckage + 0.1);
+  });
+
   it('parks two cruisers across the road ahead that a car cannot drive through', () => {
     const { pursuit, called } = run('roadblock', FIRST + 1);
     expect(called).toBe(true);

@@ -56,6 +56,9 @@ const PIT_SLIDE = 0.6;
 const PIT_WINDOW = 1.6;
 /** Share of the suspect's car a spin wears out. */
 const PIT_WEAR = 0.2;
+/** The same for each second run on torn tyres, above this speed (m/s): a strip is worth a spin or more. */
+const RIM_WEAR = 0.012;
+const RIM_SPEED = 8;
 
 export interface Situation extends Nerve {
   /** Pulled over until the cruiser arrives, rather than already running. */
@@ -205,6 +208,7 @@ export function createPursuit(traffic: Traffic, start: CarState, seed = 1, targe
           wreckage = Math.min(1, wreckage + severity - peak);
           peak = severity;
         }
+        if (suspect.flat && speedOf(suspect) > RIM_SPEED) wreckage = Math.min(1, wreckage + RIM_WEAR * dt / (situation.tough ?? 1));
         elapsed += dt;
         const gap = Math.hypot(cop.x - suspect.x, cop.z - suspect.z);
         if (situation.yields && !surrendered) {
