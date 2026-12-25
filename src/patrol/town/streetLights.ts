@@ -17,6 +17,8 @@ const REAL = 6;
 /** Metres over which a real light hands over to its painted pool as another lamp comes nearer. */
 const HANDOVER = 18;
 const CANDELA = 420;
+/** Posts further off than this are a simpler shape. */
+const NEAR_POST = 260;
 /** How much brighter than moonlight the ground is under a lamp. */
 const GAIN = 48;
 const WARM = new THREE.Color(1, 0.74, 0.44);
@@ -42,6 +44,19 @@ function lampPost(arms: readonly (1 | -1)[]): THREE.BufferGeometry {
     const z0 = way > 0 ? 2.3 : -3.5, z1 = z0 + 1.2;
     b.box(-0.24, 0.24, 9.46, 9.62, z0, z1, PART.steel, POLE);
     b.poly([[-0.2, 9.45, z0 + 0.08], [0.2, 9.45, z0 + 0.08], [0.2, 9.45, z1 - 0.08], [-0.2, 9.45, z1 - 0.08]], PART.lamp, 0xffe0ae);
+  }
+  return b.build();
+}
+
+/** The same lamp far off, where the post is a pixel wide. */
+function farLampPost(arms: readonly (1 | -1)[]): THREE.BufferGeometry {
+  const b = new Builder();
+  b.box(-0.1, 0.1, 0, 9.4, -0.1, 0.1, PART.steel, POLE, 'xXzZ');
+  for (const way of arms) {
+    const [z0, z1] = way > 0 ? [0, 3.5] : [-3.5, 0];
+    b.box(-0.1, 0.1, 9.45, 9.6, z0, z1, PART.steel, POLE, 'xX');
+    const head = way > 0 ? 2.38 : -3.42;
+    b.poly([[-0.2, 9.45, head], [0.2, 9.45, head], [0.2, 9.45, head + 1.04], [-0.2, 9.45, head + 1.04]], PART.lamp, 0xffe0ae);
   }
   return b.build();
 }
@@ -96,12 +111,19 @@ export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, pa
   const lights = real.map(() => new THREE.PointLight(WARM, 0, 46, 2));
   group.add(...lights);
   const glasses: { readonly x: number; readonly z: number }[] = [];
-  const single = instanced(lampPost([1]), paint, { reach: 900, shadow: true, extras: LIVERY });
-  const twin = instanced(lampPost([1, -1]), paint, { reach: 900, shadow: true, extras: LIVERY });
+  const posts = (arms: readonly (1 | -1)[]) => {
+    const near = instanced(lampPost(arms), paint, { reach: NEAR_POST, shadow: true, extras: LIVERY });
+    const far = instanced(farLampPost(arms), paint, { from: NEAR_POST, reach: 900, extras: LIVERY });
+    return (x: number, z: number, yaw: number): void => {
+      for (const put of [near, far]) put(x, 0, z, 1, 1, 1, yaw, undefined, plain);
+    };
+  };
+  const plain = livery(0xffffff, 0xffffff, 0);
+  const single = posts([1]);
+  const twin = posts([1, -1]);
   const pools = instanced(new THREE.CircleGeometry(0.5, 28).rotateX(-Math.PI / 2), poolMaterial(real), { reach: 640 });
   // Heads too far off to have a post drawn still show as points of light.
   const sparks = instanced(new THREE.BoxGeometry(), hazed(sparkMaterial()), { from: 420 });
-  const plain = livery(0xffffff, 0xffffff, 0);
   const lit = (x: number, z: number) => {
     pools(x, 0.15, z, 36, 1, 36);
     sparks(x, GLASS, z, 0.5, 0.2, 0.5);
@@ -113,7 +135,7 @@ export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, pa
     // Main-road lamps already face the road; a median lamp's yaw is the highway's heading.
     const tx = Math.sin(lamp.yaw), tz = -Math.cos(lamp.yaw);
     const yaw = median ? Math.atan2(-tz, tx) : lamp.yaw;
-    (median ? twin : single)(lamp.x, 0, lamp.z, 1, 1, 1, yaw, undefined, plain);
+    (median ? twin : single)(lamp.x, lamp.z, yaw);
     for (const way of median ? [1, -1] : [1]) {
       const x = lamp.x + Math.sin(yaw) * 2.9 * way, z = lamp.z + Math.cos(yaw) * 2.9 * way;
       lit(x, z);
@@ -130,7 +152,7 @@ export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, pa
         .find((c) => !mouths.some(([mx, mz]) => Math.abs(mx - c.x) < 4 && Math.abs(mz - c.z) < 4));
       if (!p) continue;
       const rx = -p.q.tz * side, rz = p.q.tx * side;
-      single(p.x, 0, p.z, 1, 1, 1, Math.atan2(-rx, -rz), undefined, plain);
+      single(p.x, p.z, Math.atan2(-rx, -rz));
       lit(p.x - rx * 2.9, p.z - rz * 2.9);
     }
   }
@@ -141,7 +163,7 @@ export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, pa
     for (let k = 0; k < n; k++) {
       const a = ((k + 0.5) / n * 2 - 1) * pad.hw;
       const x = pad.x + c * a, z = pad.z - s * a;
-      twin(x, 0, z, 1, 1, 1, pad.yaw, undefined, plain);
+      twin(x, z, pad.yaw);
       lit(x, z);
     }
   }

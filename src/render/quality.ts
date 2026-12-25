@@ -29,8 +29,11 @@ export const basePixelRatio = (width: number, height: number, device: number): n
   Math.min(device, 2, Math.sqrt(PIXEL_BUDGET / Math.max(1, width * height)));
 
 export interface Governor {
-  /** Call every frame; returns a new scale when it should change. */
-  sample(frameSeconds: number): number | null;
+  /**
+   * Call every frame; returns a new scale when it should change. `limit` is the most frames
+   * a second the game will draw, so a rate held down on purpose is not taken for a slow one.
+   */
+  sample(frameSeconds: number, limit?: number): number | null;
   readonly scale: number;
   readonly fps: number;
 }
@@ -46,10 +49,15 @@ export function createGovernor(profile: QualityProfile): Governor {
   // The fastest frames seen reveal the display's refresh interval.
   let refresh = 1 / 60;
   let calm = 0;
+  let held = Infinity;
   return {
     get scale() { return scale; },
     get fps() { return fps; },
-    sample(seconds) {
+    sample(seconds, limit = Infinity) {
+      if (limit !== held) {
+        held = limit;
+        frames = [];
+      }
       // Ignore stalls from tab switches or loading.
       if (seconds <= 0 || seconds > 0.25) return null;
       frames.push(seconds);
@@ -60,11 +68,12 @@ export function createGovernor(profile: QualityProfile): Governor {
       fps = 1 / average;
       refresh = clamp(Math.min(refresh, sorted[Math.floor(WINDOW * 0.1)]!), 1 / 120, 1 / 50);
       if (profile.minScale === profile.maxScale) return null;
+      const goal = Math.max(refresh, 1 / limit);
       let next = scale;
-      if (average > refresh * 1.12) {
-        next = scale * clamp(Math.sqrt(refresh / average), 0.86, 0.96);
+      if (average > goal * 1.12) {
+        next = scale * clamp(Math.sqrt(goal / average), 0.86, 0.96);
         calm = 0;
-      } else if (average < refresh * 1.035 && ++calm >= 4) {
+      } else if (average < goal * 1.035 && ++calm >= 4) {
         // Creep back up only after a settled spell, to avoid pumping.
         next = scale * 1.05;
         calm = 0;

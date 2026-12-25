@@ -4,14 +4,15 @@ import { hash } from '../../core/noise';
 import { hazed } from '../../world/atmosphere';
 import type { Breakables } from './breakables';
 import { nearestRoad } from './ground';
-import { farHouseGeometry, HOUSE_D, HOUSE_W, houseGeometry, SHAPES } from './houseShapes';
+import { distantHouseGeometry, farHouseGeometry, HOUSE_D, HOUSE_W, houseGeometry, SHAPES } from './houseShapes';
 import { KERB, PROFILES, type Lot, type Town } from './layout';
 import { fenceMaterial, lawnMaterial, walkMaterial } from './materials';
 import { livery, LIVERY, partsMaterial } from './parts';
 import type { Instanced, Put } from './rings';
 
-/** Houses are drawn in full this close, and as plain shapes beyond. */
+/** Houses are drawn in full this close, as plain shapes beyond, and as plainer ones past that. */
 const NEAR_HOUSE = 280;
+const FAR_HOUSE = 800;
 const YARD_REACH = 260;
 const PANEL = 2.4;
 const FENCES = [0xc29a70, 0xb08a66, 0xe9e5da, 0x9c8063];
@@ -35,7 +36,8 @@ export function plantHouses(t: Town, { instanced, shrub, breakables, stone, gras
   const paint = partsMaterial();
   const near = SHAPES.map((_, k) => [false, true].map((mirrored) =>
     instanced(houseGeometry(k, mirrored), paint, { reach: NEAR_HOUSE, shadow: true, extras: LIVERY })));
-  const far = ([1, 2] as const).map((n) => instanced(farHouseGeometry(n), paint, { from: NEAR_HOUSE, extras: LIVERY }));
+  const far = ([1, 2] as const).map((n) => instanced(farHouseGeometry(n), paint, { from: NEAR_HOUSE, reach: FAR_HOUSE, extras: LIVERY }));
+  const distant = ([1, 2] as const).map((n) => instanced(distantHouseGeometry(n), paint, { from: FAR_HOUSE, extras: LIVERY }));
   const lawns = instanced(new THREE.PlaneGeometry().rotateX(-Math.PI / 2), lawnMaterial(grass.map, grass.normalMap), { reach: 420 });
   const slabs = instanced(cube, walkMaterial(stone), { reach: 420 });
   const aprons = instanced(apronGeometry(), walkMaterial(stone), { reach: 300 });
@@ -59,7 +61,7 @@ export function plantHouses(t: Town, { instanced, shrub, breakables, stone, gras
     const colours = livery(wall, roof, hash(h.seed, 54));
     const w = h.hw * 2 / HOUSE_W, d = h.hd * 2 / HOUSE_D;
     near[design]![garage > 0 ? 0 : 1]!(h.x, 0, h.z, w, 1, d, h.yaw, undefined, colours);
-    far[two ? 1 : 0]!(h.x, 0, h.z, w, 1, d, h.yaw, undefined, colours);
+    for (const shapes of [far, distant]) shapes[two ? 1 : 0]!(h.x, 0, h.z, w, 1, d, h.yaw, undefined, colours);
 
     const hit = h.backs ? null : nearestRoad(h.x, h.z, 60);
     const front = hit ? Math.max(2, hit.distance - h.hd - PROFILES[t.roads[hit.road]!.cls].walk + 0.05) : 4;

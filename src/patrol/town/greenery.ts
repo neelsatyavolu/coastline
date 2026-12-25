@@ -15,6 +15,8 @@ import type { Instanced, Put } from './rings';
 const NEAR = new THREE.Vector2(85, 115);
 /** Leaves nearer the camera than the first are not drawn; it follows about 6 m behind the car. */
 const CLEAR = [6, 10] as const;
+/** Shrubs further off than this are a quarter of the triangles. */
+export const NEAR_SHRUB = 40;
 const BUSHES = [0x5a7a3a, 0x6b8a44, 0x76913f, 0x557347];
 
 /** Street and yard trees are mostly broadleaf; the woods mix in pines and gums. */
@@ -81,8 +83,10 @@ function shadeMaterial(): THREE.Material {
 
 /** Shrubs by the hundred, for flower beds and house fronts. Returns the placer. */
 export function shrubs(instanced: Instanced): (x: number, z: number, size: number, seed: number) => void {
-  const put = instanced(shrubGeometry(), hazed(new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true })), { reach: 240, shadow: true });
+  const leaves = hazed(new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true }));
+  const near = instanced(shrubGeometry(), leaves, { reach: NEAR_SHRUB, shadow: true });
+  const far = instanced(shrubGeometry(0), leaves, { from: NEAR_SHRUB, reach: 240, shadow: true });
   return (x, z, size, seed) => {
-    put(x, 0, z, size * 1.2, size, size * 1.2, hash(seed) * 6, BUSHES[Math.floor(hash(seed, 1) * BUSHES.length)]);
+    for (const put of [near, far]) put(x, 0, z, size * 1.2, size, size * 1.2, hash(seed) * 6, BUSHES[Math.floor(hash(seed, 1) * BUSHES.length)]);
   };
 }

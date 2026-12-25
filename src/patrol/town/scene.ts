@@ -20,7 +20,8 @@ import { town } from './layout';
 import { plantMalls } from './malls';
 import { grassMaterial, roadMaterial, walkMaterial } from './materials';
 import { partsMaterial } from './parts';
-import { utilityLines } from './poles';
+import { createPatch } from './patches';
+import { REACH as POLE_REACH, utilityLines } from './poles';
 import { createRings } from './rings';
 import { signAtlas } from './signs';
 import { plantLamps } from './streetLights';
@@ -31,6 +32,10 @@ import { medianMaterial, soundWallMaterial } from './wallPaint';
 /** Half the width a car clears, m, and the share of its speed each thing it breaks leaves it. */
 const REACH = 0.95;
 const SCRUB = 0.985;
+/** How far off each part of the ground is drawn, m: about where it gets thinner than a pixel. */
+const ROAD_REACH = 2400;
+const WALK_REACH = 1300;
+const KERB_REACH = 320;
 
 export const createTownScene: FeatureFactory = async ({ renderer, loader, sky, events }) => {
   const [road, lawn, stone, atlas, bark] = await Promise.all([
@@ -49,15 +54,23 @@ export const createTownScene: FeatureFactory = async ({ renderer, loader, sky, e
     group.add(mesh);
     return mesh;
   };
-  lay(new THREE.PlaneGeometry(14000, 14000).rotateX(-Math.PI / 2), lawn).position.y = -0.02;
-  lay(roadGeometry(t), road);
+  const fields = lay(new THREE.PlaneGeometry(14000, 14000).rotateX(-Math.PI / 2), lawn);
+  fields.position.y = -0.02;
+  // After everything that stands on it or covers it, so hidden grass is not shaded.
+  fields.renderOrder = 1;
   const paving = walkMaterial(stone);
   const { walks, corners, kerbs } = walkGeometry(t);
-  lay(walks, paving);
-  lay(corners, paving);
-  lay(kerbs, hazed(new THREE.MeshStandardMaterial({ color: 0xa9a69d, roughness: 0.9 })));
-  lay(wallGeometry(t, 'sound'), soundWallMaterial()).castShadow = true;
-  lay(wallGeometry(t, 'jersey'), medianMaterial()).castShadow = true;
+  const sound = lay(wallGeometry(t, 'sound'), soundWallMaterial());
+  const jersey = lay(wallGeometry(t, 'jersey'), medianMaterial());
+  sound.castShadow = jersey.castShadow = true;
+  const patches = [
+    createPatch(lay(roadGeometry(t), road), ROAD_REACH),
+    createPatch(lay(walks, paving), WALK_REACH),
+    createPatch(lay(corners, paving), WALK_REACH),
+    createPatch(lay(kerbs, hazed(new THREE.MeshStandardMaterial({ color: 0xa9a69d, roughness: 0.9 }))), KERB_REACH),
+    createPatch(sound, ROAD_REACH),
+    createPatch(jersey, WALK_REACH),
+  ];
 
   const rings = createRings(group);
   const { instanced } = rings;
@@ -68,7 +81,9 @@ export const createTownScene: FeatureFactory = async ({ renderer, loader, sky, e
   const mouths = plantHouses(t, {
     instanced, shrub: shrubs(instanced), breakables, stone, grass: { map: lawn.map, normalMap: lawn.normalMap },
   });
-  group.add(utilityLines(t, mouths, instanced));
+  const wires = utilityLines(t, mouths, instanced);
+  group.add(wires);
+  patches.push(createPatch(wires, POLE_REACH));
   streetSigns(t, instanced);
   plantMalls(t, instanced, paint);
   const lightLamps = plantLamps(t, group, instanced, paint, mouths);
@@ -116,6 +131,7 @@ export const createTownScene: FeatureFactory = async ({ renderer, loader, sky, e
       showLights(car.x, car.z);
       lightLamps(car.x, car.z);
       rings.update(car.x, car.z);
+      for (const patch of patches) patch.update(car.x, car.z);
     },
   };
 };

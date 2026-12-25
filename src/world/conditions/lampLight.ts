@@ -3,10 +3,15 @@
  * lights are summed. That is right for the sun and wrong for headlamps, so lamp
  * light (point and spot lights) is held aside and added back afterwards. With
  * no such lights in the scene the shaders are exactly as before.
+ *
+ * A lamp that does not reach a surface is also skipped there: three.js works out
+ * its full reflection first and then multiplies it by nothing.
  */
 import * as THREE from 'three';
 
 const DIRECTIONAL = '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )';
+
+const REFLECT = 'RE_Direct( directLight, geometryPosition';
 
 const HOLD = /* glsl */ `
 #if ( NUM_POINT_LIGHTS > 0 || NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )
@@ -37,6 +42,7 @@ export function installLampLight(): void {
     console.warn('Conditions: three.js light chunk has changed; lamps will dim in baked shadow.');
     return;
   }
-  chunks.lights_fragment_begin = begin.replace(DIRECTIONAL, `${HOLD}\n${DIRECTIONAL}`);
+  const [lamps, rest] = begin.split(DIRECTIONAL) as [string, string];
+  chunks.lights_fragment_begin = `${lamps.replaceAll(REFLECT, `if ( directLight.visible ) ${REFLECT}`)}\n${HOLD}\n${DIRECTIONAL}${rest}`;
   chunks.aomap_fragment = `${RETURN}\n${chunks.aomap_fragment!}`;
 }

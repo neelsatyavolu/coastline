@@ -209,10 +209,10 @@ export function wallGeometry(town: Town, kind: Wall['kind']): THREE.BufferGeomet
 
 /** A rounded shrub of three lumpy mounds, about a metre across, sitting on y = 0.
  * Darker toward the ground, through vertex colours the instance colour multiplies. */
-export function shrubGeometry(): THREE.BufferGeometry {
+export function shrubGeometry(detail = 1): THREE.BufferGeometry {
   const mounds = ([[0, 0.38, 0, 0.45], [-0.26, 0.27, 0.11, 0.32], [0.27, 0.29, -0.07, 0.34]] as const).map(([x, y, z, r]) => {
     // Welded, so the lumps displace shared corners and the normals come out smooth.
-    const mound = mergeVertices(new THREE.IcosahedronGeometry(r, 1).deleteAttribute('uv').deleteAttribute('normal'));
+    const mound = mergeVertices(new THREE.IcosahedronGeometry(r, detail).deleteAttribute('uv').deleteAttribute('normal'));
     const p = mound.attributes.position!;
     for (let i = 0; i < p.count; i++) {
       const px = p.getX(i), py = p.getY(i), pz = p.getZ(i);

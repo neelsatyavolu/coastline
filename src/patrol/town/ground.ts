@@ -22,7 +22,12 @@ interface Index {
   readonly town: Town;
   readonly cells: Map<number, Shape[]>;
   readonly roads: SegmentIndex;
+  /** The same roads in small cells, for the height under every wheel. */
+  readonly kerbs: SegmentIndex;
 }
+
+/** Further from a road's centre line than any sidewalk reaches (highways have none). */
+const KERB_REACH = 14;
 
 const key = (i: number, j: number) => (i + 4096) * 8192 + (j + 4096);
 
@@ -62,8 +67,12 @@ function index(): Index {
   }
   for (const tree of t.trees) add({ kind: 'circle', x: tree.x, z: tree.z, r: 0.32 + tree.size * 0.012 }, tree.x, tree.z, tree.x, tree.z);
   const roads = new SegmentIndex(t.roads.map((r) => r.path), 40);
-  t.roads.forEach((r) => roads.add(r.id));
-  return built = { town: t, cells, roads };
+  const kerbs = new SegmentIndex(t.roads.map((r) => r.path), 16, KERB_REACH);
+  for (const { id } of t.roads) {
+    roads.add(id);
+    kerbs.add(id);
+  }
+  return built = { town: t, cells, roads, kerbs };
 }
 
 /** Signed distance to the nearest solid thing, and the angle of the normal pointing away from it. */
@@ -136,8 +145,8 @@ export function surface(x: number, z: number): number {
 
 /** How far the ground a car rides on stands above the road: the sidewalks, and the slope off their far edge. */
 export function rideHeight(x: number, z: number): number {
-  const { town: t, roads } = index();
-  const hit = roads.nearest(x, z, 14);
+  const { town: t, kerbs } = index();
+  const hit = kerbs.nearest(x, z, KERB_REACH);
   if (!hit) return 0;
   const road = t.roads[hit.road]!;
   const { kerb, walk } = PROFILES[road.cls];

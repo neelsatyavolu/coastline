@@ -7,6 +7,23 @@ import { TUNNEL_COVER, inTunnel } from './tunnels';
 
 export type SunDirection = readonly [number, number, number];
 
+/** The part of the world the sun's shadow map covers: metres to each side of the car, and the depths from a light `back` metres up the sun. */
+export const SHADOW_BOX = { reach: 46, back: 120, near: 10, far: 260 } as const;
+
+/**
+ * Whether something `radius` metres across the middle, at an offset from the car, can throw
+ * a shadow into that map.
+ */
+export function castsIntoBox(x: number, y: number, z: number, radius: number, [sx, sy, sz]: SunDirection): boolean {
+  const { reach, back, near, far } = SHADOW_BOX;
+  // Along the sun, level across it, and what is left: the map's three axes.
+  const along = x * sx + y * sy + z * sz;
+  const across = (x * sz - z * sx) / (Math.hypot(sx, sz) || 1);
+  const up = Math.sqrt(Math.max(0, x * x + y * y + z * z - along * along - across * across));
+  const depth = back - along;
+  return Math.abs(across) < reach + radius && up < reach + radius && depth > near - radius && depth < far + radius;
+}
+
 const STEPS = [2.5, 6, 12, 21, 34, 54, 85, 135, 215, 330] as const;
 
 /** 1 in full sun, 0 in the shadow of a hill or cliff. */

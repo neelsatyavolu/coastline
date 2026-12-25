@@ -11,6 +11,8 @@ export interface Preferences {
   readonly transmission: Transmission;
   readonly units: 'mph' | 'kmh';
   readonly quality: Quality;
+  /** How often the picture is drawn: with every refresh of the display, or 60 times a second. */
+  readonly frameRate: 'display' | '60';
   readonly volume: number;
   readonly sirenVolume: number;
   readonly traffic: TrafficLevel;
@@ -24,7 +26,7 @@ export interface Preferences {
 
 export const DEFAULTS: Preferences = {
   assist: 'full', transmission: 'auto', units: 'mph', quality: 'auto', volume: 0.8, traffic: 'light', conditions: 'golden',
-  damage: 'on', sirenVolume: 1, selfDrive: 'standard',
+  damage: 'on', sirenVolume: 1, selfDrive: 'standard', frameRate: 'display',
 };
 
 const KEY = 'coastline.preferences';
@@ -42,6 +44,7 @@ export function parsePreferences(raw: unknown): Preferences {
     transmission: oneOf(data.transmission, ['auto', 'manual'], DEFAULTS.transmission),
     units: oneOf(data.units, ['mph', 'kmh'], DEFAULTS.units),
     quality: oneOf(data.quality, ['auto', 'high', 'low'], DEFAULTS.quality),
+    frameRate: oneOf(data.frameRate, ['display', '60'], DEFAULTS.frameRate),
     sirenVolume: Number.isFinite(sirenVolume) ? clamp01(sirenVolume) : DEFAULTS.sirenVolume,
     volume: Number.isFinite(volume) ? clamp01(volume) : DEFAULTS.volume,
     traffic: oneOf(data.traffic, ['off', 'light', 'busy'], DEFAULTS.traffic),

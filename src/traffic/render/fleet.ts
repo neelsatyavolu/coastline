@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { patrolRoad } from '../../world/roadProfile';
 import type { Quality } from '../../render/quality';
 import { roadY, lateralX } from '../../world/road';
-import { sunVisibility, type SunDirection } from '../../world/sunShadow';
+import { castsIntoBox, sunVisibility, type SunDirection } from '../../world/sunShadow';
 import { VEHICLES, specOf } from '../specs';
 import { pulledOver, type Vehicle } from '../sim/state';
 import type { TrafficAssets } from './assets';
@@ -26,10 +26,13 @@ const MIRROR_NOTICE = 220;
 
 export interface Fleet {
   readonly group: THREE.Group;
-  /** `mirror` is the camera of the rear-view mirror while one shows. */
+  /**
+   * `mirror` is the camera of the rear-view mirror while one shows. `focus` is what the sun's
+   * shadow map is centred on; vehicles that cannot throw a shadow into it are left out of it.
+   */
   update(
     cars: readonly Vehicle[], camera: THREE.Camera, originS: number, time: number, dt: number, quality: Quality,
-    mirror?: THREE.Camera | null,
+    mirror?: THREE.Camera | null, focus?: THREE.Vector3,
   ): void;
   /** True if a vehicle there would be outside the picture, or too far back in the mirror to be noticed. */
   hidden(s: number, u: number): boolean;
@@ -40,6 +43,8 @@ interface Batch {
   readonly paint: THREE.InstancedBufferAttribute | null;
   readonly state: THREE.InstancedBufferAttribute | null;
   count: number;
+  /** How many of them, drawn first, go into the shadow map too. */
+  casting: number;
 }
 
 export function createFleet(assets: TrafficAssets, sun: SunDirection): Fleet {
@@ -66,7 +71,10 @@ export function createFleet(assets: TrafficAssets, sun: SunDirection): Fleet {
     // Left visible while empty, so its shader is compiled during loading.
     mesh.count = 0;
     group.add(mesh);
-    return { mesh, paint, state, count: 0 };
+    const made: Batch = { mesh, paint, state, count: 0, casting: 0 };
+    mesh.onBeforeShadow = () => { mesh.count = made.casting; };
+    mesh.onAfterShadow = () => { mesh.count = made.count; };
+    return made;
   };
 
   const skin = (kind: number): THREE.Material => (DOWNLOADED.has(VEHICLES[kind]!.id) ? materials.shell : materials.body);
@@ -156,7 +164,7 @@ export function createFleet(assets: TrafficAssets, sun: SunDirection): Fleet {
       if (mirrored && probe.distanceTo(rearEye) < MIRROR_NOTICE && rear.intersectsSphere(sphere)) return false;
       return !frustum.intersectsSphere(sphere);
     },
-    update(cars, camera, originS, time, dt, quality, mirror = null) {
+    update(vehicles, camera, originS, time, dt, quality, mirror = null, focus) {
       origin = originS;
       frame++;
       materials.time.value = time;
@@ -174,7 +182,16 @@ export function createFleet(assets: TrafficAssets, sun: SunDirection): Fleet {
       const shade = quality !== 'low';
       for (const b of [...near, ...wheels]) b.mesh.castShadow = shade;
 
+      // Those that throw a shadow into the map come first, so the shadow pass can stop after them.
+      const casting: Vehicle[] = [], others: Vehicle[] = [];
+      for (const car of vehicles) {
+        const casts = !focus || castsIntoBox(lateralX(car.s, car.u) - focus.x, roadY(car.s) + 1 - focus.y,
+          originS - car.s - focus.z, assets.vehicles[car.kind]!.length * 0.75, sun);
+        (casts ? casting : others).push(car);
+      }
+      const cars = casting.concat(others);
       for (let n = 0; n < cars.length; n++) {
+        if (n === casting.length) for (const b of all) b.casting = b.count;
         const car = cars[n]!;
         const model = assets.vehicles[car.kind]!;
         probe.set(lateralX(car.s, car.u), roadY(car.s) + 1, originS - car.s);
@@ -204,6 +221,8 @@ export function createFleet(assets: TrafficAssets, sun: SunDirection): Fleet {
           push(leans ? bikeShadows : shadows, wheelMatrix.multiplyMatrices(ground, local), car, light, brake);
         }
       }
+
+      if (!others.length) for (const b of all) b.casting = b.count;
 
       for (const b of all) {
         b.mesh.count = b.count;

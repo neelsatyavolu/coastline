@@ -252,3 +252,20 @@ export function farHouseGeometry(storeys: 1 | 2): THREE.BufferGeometry {
   b.panel('front', F, 1.8, 6.4, 0, 2.3, 0.04, PART.garage, 0xeeebe4);
   return b.build();
 }
+
+/** A house on the horizon: four walls, two slopes of roof and a window a side to light up at night. */
+export function distantHouseGeometry(storeys: 1 | 2): THREE.BufferGeometry {
+  const b = new Builder();
+  const top = storeys === 2 ? 5.9 : 3.1, ridge = top + 2.3, mid = (B + 4.2) / 2;
+  b.box(L, R, 0, top, B, 4.2, PART.siding, 0xffffff, 'xXzZ');
+  b.poly([[L, top, 4.2], [R, top, 4.2], [R, ridge, mid], [L, ridge, mid]], PART.shingle);
+  b.poly([[R, top, B], [L, top, B], [L, ridge, mid], [R, ridge, mid]], PART.shingle);
+  b.poly([[L, top, B], [L, top, 4.2], [L, ridge, mid]], PART.siding);
+  b.poly([[R, top, 4.2], [R, top, B], [R, ridge, mid]], PART.siding);
+  const y = storeys === 2 ? 3.9 : 1;
+  b.panel('front', 4.2, -3, -1.4, y, y + 1.4, 0.04, PART.glass);
+  b.panel('back', B, 1.2, 2.8, y, y + 1.4, 0.04, PART.glass);
+  b.panel('left', L, 0.3, 1.7, y, y + 1.4, 0.04, PART.glass);
+  b.panel('right', R, 0.3, 1.7, y, y + 1.4, 0.04, PART.glass);
+  return b.build();
+}

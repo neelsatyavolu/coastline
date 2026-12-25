@@ -10,14 +10,13 @@ import { createWorldMaterials, type WorldMaterials } from '../world/materials';
 import { createOcean, type Ocean } from '../world/ocean';
 import { createProps, type Props } from '../world/props';
 import { createSky, type Sky } from '../world/sky';
+import { SHADOW_BOX } from '../world/sunShadow';
 import { createWorld, type World } from '../world/world';
 import { createEventBus, type EventBus } from './events';
 import type { Feature } from './feature';
 import { featuresFor } from './features';
 import { isPolice } from '../car/catalog';
 import { patrolRoad } from '../world/roadProfile';
-
-const SHADOW_REACH = 46;
 
 export interface Stage {
   readonly scene: THREE.Scene;
@@ -77,10 +76,10 @@ export async function createStage(
   const sunLight = new THREE.DirectionalLight(sky.sunColour, 4.9);
   sunLight.castShadow = true;
   const shadow = sunLight.shadow;
-  shadow.camera.left = shadow.camera.bottom = -SHADOW_REACH;
-  shadow.camera.right = shadow.camera.top = SHADOW_REACH;
-  shadow.camera.near = 10;
-  shadow.camera.far = 260;
+  shadow.camera.left = shadow.camera.bottom = -SHADOW_BOX.reach;
+  shadow.camera.right = shadow.camera.top = SHADOW_BOX.reach;
+  shadow.camera.near = SHADOW_BOX.near;
+  shadow.camera.far = SHADOW_BOX.far;
   shadow.bias = -0.00025;
   shadow.normalBias = 0.035;
   shadow.mapSize.set(2048, 2048);
@@ -117,13 +116,13 @@ export async function createStage(
     },
     aimSun(focus) {
       // Snapping to whole shadow texels stops shadow edges from crawling.
-      const texel = (SHADOW_REACH * 2) / shadow.mapSize.x;
+      const texel = (SHADOW_BOX.reach * 2) / shadow.mapSize.x;
       const x = Math.round(focus.dot(right) / texel) * texel;
       const y = Math.round(focus.dot(above) / texel) * texel;
       centre.copy(sky.sunDirection).multiplyScalar(focus.dot(sky.sunDirection))
         .addScaledVector(right, x).addScaledVector(above, y);
       sunLight.target.position.copy(centre);
-      sunLight.position.copy(centre).addScaledVector(sky.sunDirection, 120);
+      sunLight.position.copy(centre).addScaledVector(sky.sunDirection, SHADOW_BOX.back);
     },
     setShadowSize(size) {
       if (shadow.mapSize.x === size) return;

@@ -23,6 +23,7 @@ import { createPhotoSession } from '../photo/session';
 import { createRadio } from '../radio/radio';
 import { createRadioPanel } from '../radio/panel';
 import { createPost } from '../render/post';
+import { createPacer, IDLE_FPS, PAUSED_FPS } from '../render/pace';
 import { PROFILES, basePixelRatio, createGovernor } from '../render/quality';
 import { createBendCallout } from '../ui/bendCallout';
 import { createHud, element, speedIn } from '../ui/hud';
@@ -137,7 +138,11 @@ export function createGame(
   applyVolume();
   if (import.meta.env.DEV) Object.assign((window as { coastline?: object }).coastline ?? {}, { simulation, rig, mirror, damage, radio });
 
+  const pacer = createPacer();
+
   const resize = (): void => {
+    // Setting the size clears the canvas.
+    pacer.force();
     const ratio = basePixelRatio(innerWidth, innerHeight, devicePixelRatio);
     // A photo is taken at the screen's full resolution, whatever the governor has chosen.
     const sharp = preferences.quality === 'high' || photo.active;
@@ -578,13 +583,22 @@ export function createGame(
   };
 
   const tick = (now: number): void => {
-    const elapsed = Math.max(0, (now - last) / 1000);
+    // On a shared drive the friends keep moving, and must keep hearing where this car is.
+    const paused = phase === 'paused' && !shared && !swap.busy;
+    const still = paused && !menu.garageView();
+    const limit = still ? PAUSED_FPS : phase === 'title' || paused || preferences.frameRate === '60' ? IDLE_FPS : Infinity;
+    const elapsed = pacer.due(Math.max(0, (now - last) / 1000), limit);
     last = now;
+    if (elapsed === null) {
+      // The gamepad's Start button resumes from here.
+      if (still) input.read();
+      return;
+    }
     step_(Math.min(0.1, elapsed));
-    // Full-resolution photo frames say nothing about how fast the drive runs.
-    if (photo.active) return;
+    // Full-resolution photo frames say nothing about how fast the drive runs, nor do still ones.
+    if (photo.active || still) return;
     // Unclamped, so the governor can tell a stall from a slow frame.
-    const scale = governor.sample(elapsed);
+    const scale = governor.sample(elapsed, limit);
     if (scale !== null) resize();
   };
 

@@ -113,16 +113,17 @@ const MAINS = ['Mission Blvd', 'Valley Pkwy', 'Foothill Rd', 'Lincoln Ave', 'Par
 /** A spatial hash of road segments for nearest-road queries during generation and play. */
 export class SegmentIndex {
   private readonly cells = new Map<number, number[]>();
-  constructor(private readonly paths: Path[], readonly cell = 40) {}
+  /** With a `margin`, searches that reach no further than it look in one cell only. */
+  constructor(private readonly paths: Path[], readonly cell = 40, readonly margin = 0) {}
 
   private key(i: number, j: number) { return (i + 4096) * 8192 + (j + 4096); }
 
   add(id: number) {
     const path = this.paths[id]!;
-    const p = path.points;
+    const p = path.points, m = this.margin;
     for (let k = 0; k < path.cum.length - 1; k++) {
-      const x0 = Math.min(p[2 * k]!, p[2 * k + 2]!), x1 = Math.max(p[2 * k]!, p[2 * k + 2]!);
-      const z0 = Math.min(p[2 * k + 1]!, p[2 * k + 3]!), z1 = Math.max(p[2 * k + 1]!, p[2 * k + 3]!);
+      const x0 = Math.min(p[2 * k]!, p[2 * k + 2]!) - m, x1 = Math.max(p[2 * k]!, p[2 * k + 2]!) + m;
+      const z0 = Math.min(p[2 * k + 1]!, p[2 * k + 3]!) - m, z1 = Math.max(p[2 * k + 1]!, p[2 * k + 3]!) + m;
       for (let i = Math.floor(x0 / this.cell); i <= Math.floor(x1 / this.cell); i++) {
         for (let j = Math.floor(z0 / this.cell); j <= Math.floor(z1 / this.cell); j++) {
           const key = this.key(i, j);
@@ -136,22 +137,29 @@ export class SegmentIndex {
 
   /** Nearest segment within roughly `reach` metres, or null. */
   nearest(x: number, z: number, reach = 40, skip = -1, only?: (road: number) => boolean) {
-    const r = Math.ceil(reach / this.cell);
+    const r = reach <= this.margin ? 0 : Math.ceil(reach / this.cell);
     const ci = Math.floor(x / this.cell), cj = Math.floor(z / this.cell);
-    let best: { road: number; index: number; s: number; distance: number; side: number } | null = null;
+    // Run many times a frame, so the search itself makes no objects.
+    let road = -1, index = -1, best = Infinity;
     for (let i = ci - r; i <= ci + r; i++) {
       for (let j = cj - r; j <= cj + r; j++) {
         const list = this.cells.get(this.key(i, j));
         if (!list) continue;
         for (let n = 0; n < list.length; n += 2) {
-          const road = list[n]!;
-          if (road === skip || (only && !only(road))) continue;
-          const hit = projectSegment(this.paths[road]!, list[n + 1]!, x, z);
-          if (!best || hit.distance < best.distance) best = { road, index: list[n + 1]!, ...hit };
+          const id = list[n]!, k = list[n + 1]!;
+          if (id === skip || (only && !only(id))) continue;
+          const p = this.paths[id]!.points;
+          const ax = p[2 * k]!, az = p[2 * k + 1]!;
+          const dx = p[2 * k + 2]! - ax, dz = p[2 * k + 3]! - az;
+          const f = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+          const ox = x - ax - dx * f, oz = z - az - dz * f;
+          const d = ox * ox + oz * oz;
+          if (d < best) { best = d; road = id; index = k; }
         }
       }
     }
-    return best && best.distance <= reach ? best : null;
+    if (road < 0 || best > reach * reach) return null;
+    return { road, index, ...projectSegment(this.paths[road]!, index, x, z) };
   }
 }
 

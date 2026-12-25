@@ -8,6 +8,7 @@ import { createFleet } from './render/fleet';
 import { blend } from './render/pose';
 import { createTownTraffic } from '../patrol/town/traffic';
 import { parkedCars } from '../patrol/town/parked';
+import { roadY } from '../world/road';
 import { patrolRoad } from '../world/roadProfile';
 import { createTrafficSound } from './sound';
 import { pitTargets } from '../pit/targets';
@@ -36,6 +37,8 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
   /** How hard the self-driving car presses traffic to move over, until the next step. */
   let push = 1;
   const overtaker = createOvertaker();
+  /** The middle of the sun's shadow map. */
+  const sunlit = new THREE.Vector3();
   const forward = new THREE.Vector3();
   const right = new THREE.Vector3();
   /** The vehicles as they were one step ago. */
@@ -79,7 +82,8 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
     const target = traffic.pursued;
     const pursuing = target && previousTarget?.id === target.id ? blend(previousTarget, target, t) : target;
     const drawn = parkedNear(frame.car.x, frame.car.z);
-    fleet.update(shown.concat(pursuing ? [pursuing] : [], drawn), frame.camera, frame.originS, frame.time, frame.dt, frame.quality, frame.mirror);
+    fleet.update(shown.concat(pursuing ? [pursuing] : [], drawn), frame.camera, frame.originS, frame.time, frame.dt, frame.quality, frame.mirror,
+      sunlit.set(frame.car.x, roadY(frame.carS) + 1, frame.car.z + frame.originS));
   };
 
   const listen = (frame: FrameContext): void => {

@@ -4,6 +4,7 @@ import { hash } from '../../core/noise';
 import { hazed } from '../../world/atmosphere';
 import type { Breakables } from './breakables';
 import { shrubGeometry } from './geometry';
+import { NEAR_SHRUB } from './greenery';
 import { KERB, PROFILES, type Town } from './layout';
 import { walkMaterial } from './materials';
 import { Builder, livery, LIVERY, PART } from './parts';
@@ -104,7 +105,11 @@ export function plantFurniture(t: Town, instanced: Instanced, paint: THREE.Mater
   }
 
   // Vines on posts, in rows running with the road.
-  const vine = instanced(shrubGeometry(), hazed(new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true })), { reach: 300, shadow: true });
+  const leaves = hazed(new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true }));
+  const vines = [
+    instanced(shrubGeometry(), leaves, { reach: NEAR_SHRUB, shadow: true }),
+    instanced(shrubGeometry(0), leaves, { from: NEAR_SHRUB, reach: 300, shadow: true }),
+  ];
   const post = instanced(new THREE.BoxGeometry().translate(0, 0.5, 0), hazed(new THREE.MeshStandardMaterial({ color: 0x7d6a54, roughness: 0.95 })), { reach: 200 });
   for (const site of t.sites) {
     if (site.kind !== 'vineyard') continue;
@@ -113,9 +118,9 @@ export function plantFurniture(t: Town, instanced: Instanced, paint: THREE.Mater
       for (let a = -site.hw + 1.6; a <= site.hw - 1.6; a += 3.2) {
         const x = site.x + c * a + s * b, z = site.z - s * a + c * b;
         const roll = hash(Math.round(x * 3), Math.round(z * 3));
-        const id = vine(x, 0.42, z, 3.7, 1.05 + roll * 0.4, 1, site.yaw + (roll < 0.5 ? Math.PI : 0), LEAVES[Math.floor(roll * 97 % 1 * LEAVES.length)]);
+        const ids = vines.map((vine) => vine(x, 0.42, z, 3.7, 1.05 + roll * 0.4, 1, site.yaw + (roll < 0.5 ? Math.PI : 0), LEAVES[Math.floor(roll * 97 % 1 * LEAVES.length)]));
         const stake = post(x + c * 1.6, 0, z - s * 1.6, 0.07, 1.6, 0.07, site.yaw);
-        breakables.add({ x, z, hw: 1.6, hd: 0.3, yaw: site.yaw, height: 1.35, colour: 0x5e7a33, kind: 'hedge', parts: [[vine, id], [post, stake]] });
+        breakables.add({ x, z, hw: 1.6, hd: 0.3, yaw: site.yaw, height: 1.35, colour: 0x5e7a33, kind: 'hedge', parts: [...vines.map((vine, k) => [vine, ids[k]!] as const), [post, stake]] });
       }
     }
   }
