@@ -57,8 +57,12 @@
 /* Held sideways the drift button goes beside the brake, clear of the panel above. */
 @media (pointer: coarse) and (orientation: landscape) {
   #touch [data-steer] { width: min(208px, 28vw); }
-  #touch [data-pedal='handbrake'] { right: calc(var(--edge) + 192px); bottom: var(--edge); width: 72px; height: 60px; }
-  html body.in-patrol .cluster { left: calc(50% - 34px); }
+  #touch [data-pedal='handbrake'] { right: calc(var(--edge) + 192px); bottom: var(--edge); width: 64px; height: 60px; }
+  #touch [data-pedal='throttle'] { height: 108px; }
+  html body.in-patrol .cluster { left: calc(50% - 34px); gap: 6px; }
+  /* Short enough to end above the gas. */
+  html body.in-patrol #pursuit > * + * { margin-top: 2px; }
+  html body.in-patrol #pursuit > .gauges { margin-top: 4px; gap: 1px; }
   html body.in-patrol .minimap { width: 100px; }
   /* Between the map and the panel. */
   html body.in-patrol #turn { top: var(--edge); bottom: auto; left: calc(50% - 74px); gap: 8px; padding-block: 4px; }
