@@ -11,8 +11,8 @@ const PUFFS = 260;
 
 export interface Effects {
   readonly group: THREE.Group;
-  /** Steam or smoke from the engine of a car `worn` from 0 to 1, at its nose. Before `update`. */
-  engine(dt: number, at: THREE.Vector3, velocity: THREE.Vector3, worn: number): void;
+  /** Steam or smoke from the engine of a car `worn` from 0 to 1, at its nose; `share` thins it out. Before `update`. */
+  engine(dt: number, at: THREE.Vector3, velocity: THREE.Vector3, worn: number, share?: number): void;
   update(dt: number, state: EffectsState): void;
   /** Moves everything when the render origin jumps. */
   shift(dz: number): void;
@@ -236,10 +236,10 @@ export function createEffects(): Effects {
   };
   return {
     group,
-    engine(dt, at, velocity, worn) {
+    engine(dt, at, velocity, worn, share = 1) {
       const { rate, black } = engineSmoke(worn);
       // No faster than one a frame: two cars share the chance of each.
-      if (Math.random() < rate * dt) puffs.emit(at, velocity, 2 + black, 0.55 + 0.45 * black);
+      if (Math.random() < rate * share * dt) puffs.emit(at, velocity, 2 + black, (0.55 + 0.45 * black) * (0.4 + 0.6 * share));
     },
     update(dt, state) {
       const { contacts, slip, offroad, speed, velocity, renderHeight } = state;

@@ -12,7 +12,7 @@ import { interpolate, STEP } from '../game/simulation';
 import { asTraffic as policeTraffic } from '../police/asTraffic';
 import { createUnit, type Unit } from '../police/driver';
 import { createPoliceRender, type Shown } from '../police/render';
-import { headroom } from '../traffic/sim/headroom';
+import { headroom, roomBehind } from '../traffic/sim/headroom';
 import { worldX, type Vehicle } from '../traffic/sim/state';
 import { warmUp } from '../render/warm';
 import { specOf } from '../traffic/specs';
@@ -41,6 +41,8 @@ import { backTo, callSpot, carAt, onRoad, openings, type Spot } from './town/spo
 
 export type PatrolMode = 'chase' | 'shift' | 'roadside';
 
+/** The cruiser's own smoke against a suspect's: it blows back over the car and the camera. */
+const OWN_SMOKE = 0.3;
 const BACKUP_ID = -2;
 /** The cruisers standing at the station are numbered down from here, and drawn within this distance, m. */
 const STATION_ID = -20;
@@ -381,6 +383,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
         : shown.map(({ s, u, id }) => ({ s, u, kind: id < -1 ? 'police' : 'rival' }));
     },
     headroom: (x, z) => headroom(shown, x, z),
+    openView: (x0, z0, x1, z1) => roomBehind(shown, x0, z0, x1, z1),
     jolt() {
       const hit = jolt;
       jolt = 0;
@@ -465,7 +468,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
       if (here) effects.engine(dt, noseOf(model.root.position, suspect, pursuit.target.halfLength), velocity, pursuit.wreckage);
       if (frame.view !== 'cockpit' && frame.view !== 'hood') {
         travel.set(Math.sin(car.heading) * car.vf, 0, -Math.cos(car.heading) * car.vf);
-        effects.engine(dt, noseOf(place.set(car.x, roadY(carS), car.z + originS), car, 2.5), travel, 1 - health);
+        effects.engine(dt, noseOf(place.set(car.x, roadY(carS), car.z + originS), car, 2.5), travel, 1 - health, OWN_SMOKE);
       }
       effects.update(dt, {
         contacts: model.rearContacts, speed, velocity, car: suspect, spec: pursuit.target, position: model.root.position,

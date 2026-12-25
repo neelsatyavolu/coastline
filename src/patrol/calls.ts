@@ -80,7 +80,7 @@ export const OFFENDERS: readonly Offender[] = [
     id: 'racer', turn: 'middle', name: 'Street racer', spec: SUPRA.spec, entry: SUPRA, cruise: PURSUIT_SPEED, worth: 700,
     from: ['court', 'diner', 'gas'],
     report: (at) => `Supra doing burnouts ${at}.`,
-    tip: 'It’s quick out of corners. Tap a rear corner to spin it.',
+    tip: 'It’s quick. Tap a rear corner to spin it.',
   },
   {
     id: 'takeover', turn: 'middle', name: 'Street takeover', ...ordinary('coupe', 50), worth: 650,
