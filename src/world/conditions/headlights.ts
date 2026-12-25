@@ -8,6 +8,7 @@
  */
 import * as THREE from 'three';
 import { atmosphere } from '../atmosphere';
+import { patrolRoad } from '../roadProfile';
 import { CONE_FRAGMENT, CONE_VERTEX, GLOW_FRAGMENT, GLOW_VERTEX, POOL_FRAGMENT, POOL_VERTEX } from './lampShaders';
 
 const GLOWS = 1024;
@@ -309,11 +310,15 @@ export function drawVehicleLamps(matrix: THREE.Matrix4, layout: LampLayout, brak
 /** The player's two spot lights, aimed a little down the road from the headlamps. */
 /** How the beams weaken with distance; under 2, and used by no other light. */
 const BEAM_DECAY = 1.3;
-/** Flattens the first metres of a beam, as if the eye had got used to them: a car or wall at the bumper is not burnt to white. */
-const NEAR = 24;
+/**
+ * Flattens the first metres of a beam, as if the eye had got used to them: a car or wall at the bumper
+ * is not burnt to white. In town, full of pale walls and fences, it is evened out over some ten metres;
+ * the street lamps make up for the road there.
+ */
+const NEAR = patrolRoad ? '24.0 + 120.0 * exp( lightDistance / -9.0 )' : '24.0';
 const FALLOFF = 'max( pow( lightDistance, decayExponent ), 0.01 )';
 THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin
-  .replace(FALLOFF, `( ${FALLOFF} + ( decayExponent < 1.5 ? ${NEAR.toFixed(1)} : 0.0 ) )`);
+  .replace(FALLOFF, `( ${FALLOFF} + ( decayExponent < 1.5 ? ${NEAR} : 0.0 ) )`);
 
 export function createBeams(layout: LampLayout): THREE.Group {
   const group = new THREE.Group();
