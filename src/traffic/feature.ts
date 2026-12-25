@@ -8,7 +8,7 @@ import { createFleet } from './render/fleet';
 import { blend } from './render/pose';
 import { createTownTraffic } from '../patrol/town/traffic';
 import { parkedCars } from '../patrol/town/parked';
-import { standing } from '../police/standing';
+import { PARKED_REACH, standing } from '../police/standing';
 import { roadY } from '../world/road';
 import { patrolRoad } from '../world/roadProfile';
 import { createTrafficSound } from './sound';
@@ -22,8 +22,7 @@ import { headroom, roomBehind } from './sim/headroom';
 import type { Vehicle } from './sim/state';
 import { isPolice } from '../car/catalog';
 
-/** Parked cars are drawn this far from the driver, and picked again after it moves this far. */
-const PARKED_REACH = 320;
+/** Parked cars are picked again after the driver moves this far. */
 const PARKED_REFRESH = 40;
 
 export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events }) => {

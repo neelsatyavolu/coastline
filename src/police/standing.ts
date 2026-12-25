@@ -11,8 +11,8 @@ import { glowMaterial } from './glow';
 import { prepareTemplate } from './render';
 
 const MODEL = 'models/cars/police_cruiser.glb';
-/** Drawn within this distance, m. */
-const REACH = 260;
+/** Parked cars, these among them, are drawn within this distance of the driver, m. */
+export const PARKED_REACH = 320;
 
 export interface Place { readonly x: number; readonly z: number; readonly heading: number }
 
@@ -92,7 +92,7 @@ export function createStanding(loader: Loader, renderer: THREE.WebGLRenderer | u
   return {
     group,
     update(x, z, originS) {
-      const near = places.length > 0 && Math.hypot(middle.x - x, middle.z - z) < REACH;
+      const near = places.length > 0 && Math.hypot(middle.x - x, middle.z - z) < PARKED_REACH;
       group.visible = near;
       group.position.z = originS;
       if (asked || !places.length) return;
