@@ -27,6 +27,7 @@ import { createPanel } from './panel';
 import { clickedCar } from './pick';
 import { parkedCars } from './town/parked';
 import { createPursuit, OPENING, PATROL_START, rolling, suspectFor } from './pursuit';
+import { hourOf } from './evening';
 import { createRepairs } from './repairs';
 import { asTraffic, createRadar, fleeingVehicle, lightUp, park, vehicleName } from './roadside';
 import { condition, POINTS, strength, WRITE_OFF } from './shift';
@@ -274,6 +275,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
         keeping = true;
         return backOnRoad(spec, car, pursuit && !pursuit.outcome ? pursuit.suspect : undefined);
       },
+      get hour() { return mode === 'shift' && shift ? hourOf(shift) : null; },
       get onShift() { return mode === 'shift' && !!shift && !shift.over; },
       call(kind) {
         if (!patrolRoad || !pursuit || pursuit.waiting || pursuit.outcome) return;

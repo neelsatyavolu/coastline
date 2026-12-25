@@ -55,7 +55,8 @@ function todo({ pursuit, gap, shift, roadside, repair, health }: ChaseView, stil
   const { outcome, lost, held, disabled, surrendered, contained, elapsed, waiting } = pursuit;
   if (outcome && shift) return shift.over ? 'Shift over' : 'Next call coming in';
   if (outcome) return roadside ? 'R or X to go back to the curb' : 'R or X for another chase';
-  if (repair && health < 0.97 && (waiting || gap > FOLLOW)) return 'Stop here for repairs';
+  // In a chase, stopping lets them get away: only a car near its end is worth it.
+  if (repair && (waiting ? health < 0.97 : gap > FOLLOW && health < 0.5)) return 'Stop here for repairs';
   if (shift && stranded > STRANDED) return 'Stuck? R puts you back on the road';
   if (waiting) return 'Get there before they leave';
   if (lost) return `Losing them: ${Math.ceil(LOSE - lost)} s`;

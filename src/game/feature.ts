@@ -22,6 +22,7 @@ import type { TrafficLevel, Vehicle } from '../traffic/sim/state';
 import type { MapMarker } from '../ui/minimap';
 import type { Lod } from '../world/chunkTypes';
 import type { Sky } from '../world/sky';
+import type { ConditionsId } from '../world/conditions/presets';
 import type { EventBus, GameEvent } from './events';
 
 export interface FeatureContext {
@@ -106,6 +107,8 @@ export interface PatrolControl {
   recover(spec: CarSpec, car: CarState): CarState;
   /** A shift is on: R puts the cruiser back on the road rather than starting over. */
   readonly onShift: boolean;
+  /** The time of day the shift has come to, when it set out at golden hour. */
+  readonly hour: ConditionsId | null;
   /** Calls for spikes or a roadblock. */
   call(kind: GearKind): void;
   /** How fast time runs: below 1 during the hit that ends a chase. */

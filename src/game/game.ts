@@ -31,6 +31,7 @@ import type { Menu } from '../ui/menu';
 import { createMinimap } from '../ui/minimap';
 import { createTouch } from '../ui/touch';
 import { applyConditions } from '../world/conditions/apply';
+import { createTurn } from '../world/conditions/turn';
 import { narrow } from '../world/lanes';
 import { roadHeading, toRoadCoords } from '../world/road';
 import { cutHeight, onBridge, terrainHeight } from '../world/terrain';
@@ -73,6 +74,7 @@ export function createGame(
   const town = patrol && patrolRoad;
   const patrolFeature = stage.features.find((feature) => feature.patrolReport);
   const patrolControl = patrolFeature?.patrol;
+  const sky = createTurn((id) => applyConditions(stage, id), initial.conditions);
   let beat: PatrolMode = 'chase';
   const patrolSpawn = () => patrolControl!.begin(beat, stage.entry.spec);
   const startS = patrol ? PATROL_START : 60;
@@ -369,6 +371,7 @@ export function createGame(
     const running = phase === 'driving' || phase === 'title';
     const step = running ? dt * (patrolControl?.rate ?? 1) : 0;
     time += step;
+    if (running) sky.step(dt, (preferences.conditions === 'golden' && patrolControl?.hour) || preferences.conditions);
 
     if (phase === 'driving' && auto && (controls.steer || controls.throttle || controls.brake || controls.handbrake)) {
       auto = false;
@@ -699,7 +702,7 @@ export function createGame(
       },
       change(next) {
         const quality = next.quality !== preferences.quality;
-        if (next.conditions !== preferences.conditions) applyConditions(stage, next.conditions);
+        if (next.conditions !== preferences.conditions) sky.now(next.conditions);
         muted = staysMuted(muted, preferences.volume, next.volume);
         preferences = next;
         damage.setEnabled(shared !== undefined || next.damage === 'on');
