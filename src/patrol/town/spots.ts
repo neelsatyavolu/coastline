@@ -22,6 +22,26 @@ export function onRoad(road: Road, s: number, dir: number, offset: number): Omit
   return { x: p.x - tz * offset, z: p.z + tx * offset, heading: headingOf(tx, tz), street: road.name };
 }
 
+/** What having to turn round first is worth when choosing which way to face, m. */
+const ABOUT_TURN = 160;
+
+/** In the outside lane at a point on a road, facing the quicker way to `target`, or the way the car mostly faced. */
+export function backTo(road: Road, s: number, car: CarState, target?: CarState): Omit<Spot, 'site'> {
+  const p = sampleAt(road.path, s);
+  const faced = Math.sin(car.heading) * p.tx - Math.cos(car.heading) * p.tz >= 0 ? 1 : -1;
+  const side = (dir: number) => onRoad(road, s, dir, PROFILES[road.cls].lanes.at(-1)!);
+  if (!target) return side(faced);
+  const worth = (spot: Omit<Spot, 'site'>) => {
+    const route = routeTo(spot, target);
+    if (!route) return Infinity;
+    const [x0, z0, x1, z1] = route.points as [number, number, number, number];
+    const against = Math.sin(spot.heading) * (x1 - x0) - Math.cos(spot.heading) * (z1 - z0) < 0;
+    return route.length + (against ? ABOUT_TURN : 0);
+  };
+  const same = side(faced), other = side(-faced);
+  return worth(other) < worth(same) ? other : same;
+}
+
 /** A car at `spot` already doing `speed`, in the right gear. */
 export function carAt(spec: CarSpec, spot: Pick<Spot, 'x' | 'z' | 'heading'>, speed = 0): CarState {
   const car = spawn(0);

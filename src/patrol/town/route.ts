@@ -42,12 +42,26 @@ function way(road: Road, s: number, heading: number): number {
   return Math.sin(heading) * p.tx - Math.cos(heading) * p.tz >= 0 ? 1 : -1;
 }
 
+/** Further from the middle of a road than this, a car has to drive to it first, m. */
+const OFF_ROAD = 25;
+
 /** Shortest way by road, or null when either end is far from any street. A heading at either end
  * says which way that car faces, and so which side of a divided road it is on. */
 export function routeTo(from: End, to: End): Route | null {
-  const t = town();
   const here = nearestRoad(from.x, from.z, REACH), there = nearestRoad(to.x, to.z, REACH);
   if (!here || !there) return null;
+  const route = alongRoads(from, to, here, there);
+  if (!route || here.distance < OFF_ROAD) return route;
+  return {
+    points: [from.x, from.z, ...route.points], length: route.length + here.distance,
+    turn: route.turn && { ...route.turn, distance: route.turn.distance + here.distance },
+  };
+}
+
+type Hit = NonNullable<ReturnType<typeof nearestRoad>>;
+
+function alongRoads(from: End, to: End, here: Hit, there: Hit): Route | null {
+  const t = town();
   const start = t.roads[here.road]!, goal = t.roads[there.road]!;
   const penalty = (road: Road) => (road.cls === 'highway' ? 1e5 : TURN_ROUND);
   const facing = from.heading === undefined ? 0 : way(start, here.s, from.heading);

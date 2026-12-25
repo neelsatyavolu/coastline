@@ -8,7 +8,7 @@ import { createGear, FIRST } from '../src/patrol/gear';
 import { nearestRoad, surface } from '../src/patrol/town/ground';
 import { town } from '../src/patrol/town/layout';
 import { routeTo } from '../src/patrol/town/route';
-import { carAt, onRoad, openings } from '../src/patrol/town/spots';
+import { backTo, carAt, onRoad, openings } from '../src/patrol/town/spots';
 import { createTownTraffic } from '../src/patrol/town/traffic';
 
 const { spec } = PATROL;
@@ -52,6 +52,30 @@ describe('town', () => {
     expect(deep).toBeDefined();
     const { road, s, dir } = openings()[0]!;
     expect(routeTo(deep, onRoad(road, s, dir, 2))!.length).toBeGreaterThan(100);
+  });
+
+  it('counts the drive to the road when starting in a field', () => {
+    const t = town();
+    const { road, s, dir } = openings()[0]!;
+    const goal = onRoad(road, s, dir, 2);
+    for (const m of t.meadows) {
+      const way = routeTo(m, goal);
+      if (way) expect(way.length).toBeGreaterThan(Math.hypot(goal.x - m.x, goal.z - m.z) - 25);
+    }
+  });
+
+  it('puts a cruiser back on the side of a divided road that is nearest the suspect by road', () => {
+    const roads = town().roads.filter((road) => road.cls === 'highway' && road.path.length > 500);
+    expect(roads.length).toBeGreaterThan(3);
+    for (const road of roads) {
+      for (const lead of [-40, 40]) {
+        const suspect = { ...carAt(spec, onRoad(road, 300 + lead, 1, 6)), vf: 20 };
+        const car = carAt(spec, onRoad(road, 300, 1, 6));
+        const chosen = routeTo(backTo(road, 300, car, suspect), suspect)!.length;
+        const sides = [1, -1].map((dir) => routeTo(onRoad(road, 300, dir, 6), suspect)!.length);
+        expect(chosen).toBeLessThan(Math.min(...sides) + 1);
+      }
+    }
   });
 
   it('breaks up the open blocks without touching streets, homes or landmarks', () => {

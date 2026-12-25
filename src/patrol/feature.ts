@@ -34,9 +34,9 @@ import { createSiren } from './siren';
 import { createStripModel } from './stripModel';
 import { nearestRoad } from './town/ground';
 import { PROFILES, town } from './town/layout';
-import { mapGuide, routeTo } from './town/route';
+import { mapGuide } from './town/route';
 import { sampleAt } from './town/path';
-import { callSpot, carAt, onRoad, openings, type Spot } from './town/spots';
+import { backTo, callSpot, carAt, onRoad, openings, type Spot } from './town/spots';
 
 export type PatrolMode = 'chase' | 'shift' | 'roadside';
 
@@ -71,12 +71,7 @@ function backOnRoad(spec: CarSpec, car: CarState, target?: CarState): CarState {
   const hit = nearestRoad(car.x, car.z, 400);
   if (!hit) return carAt(spec, { x: 1.9, z: -PATROL_START, heading: 0 });
   const road = town().roads[hit.road]!;
-  const p = sampleAt(road.path, hit.s);
-  const [x0, z0, x1, z1] = (target && routeTo({ x: car.x, z: car.z }, target)?.points) ?? [];
-  const [dx, dz] = x1 === undefined || z1 === undefined || Math.hypot(x1 - x0!, z1 - z0!) < 0.5
-    ? [Math.sin(car.heading), -Math.cos(car.heading)] : [x1 - x0!, z1 - z0!];
-  const dir = dx * p.tx + dz * p.tz >= 0 ? 1 : -1;
-  return carAt(spec, onRoad(road, hit.s, dir, PROFILES[road.cls].lanes.at(-1)!));
+  return carAt(spec, backTo(road, hit.s, car, target));
 }
 
 export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, features, entry, events: bus }) => {
