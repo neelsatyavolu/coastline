@@ -135,7 +135,7 @@ export class SegmentIndex {
   }
 
   /** Nearest segment within roughly `reach` metres, or null. */
-  nearest(x: number, z: number, reach = 40, skip = -1) {
+  nearest(x: number, z: number, reach = 40, skip = -1, only?: (road: number) => boolean) {
     const r = Math.ceil(reach / this.cell);
     const ci = Math.floor(x / this.cell), cj = Math.floor(z / this.cell);
     let best: { road: number; index: number; s: number; distance: number; side: number } | null = null;
@@ -145,7 +145,7 @@ export class SegmentIndex {
         if (!list) continue;
         for (let n = 0; n < list.length; n += 2) {
           const road = list[n]!;
-          if (road === skip) continue;
+          if (road === skip || (only && !only(road))) continue;
           const hit = projectSegment(this.paths[road]!, list[n + 1]!, x, z);
           if (!best || hit.distance < best.distance) best = { road, index: list[n + 1]!, ...hit };
         }

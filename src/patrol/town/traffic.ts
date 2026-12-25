@@ -61,6 +61,8 @@ interface Car {
   plan: Plan | null;
   v: number; cruise: number;
   shift: number; shiftV: number;
+  /** The lane it is still moving out of, or -1. */
+  leaving: number;
   /** Seconds left of pulling over. */
   hold: number;
   headOn: boolean;
@@ -180,7 +182,7 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
     const base = createVehicle(nextId++, 1, 0, rolls, [], kind);
     const cruise = PROFILES[road.cls].speed * (0.86 + 0.24 * random());
     const car: Car = { vehicle: { ...base, cruise, lane: Math.min(lane, 2) as 0 | 1 | 2 }, road: road.id, dir, lane, s, turn: null,
-      plan: null, v: cruise * 0.92, cruise, shift: 0, shiftV: 0, hold: 0, headOn: false, stuck: 0, honked: 0, x: 0, z: 0, heading: 0, lean: 0 };
+      plan: null, v: cruise * 0.92, cruise, shift: 0, shiftV: 0, leaving: -1, hold: 0, headOn: false, stuck: 0, honked: 0, x: 0, z: 0, heading: 0, lean: 0 };
     car.plan = plan(road, dir, lane);
     pose(car, 0);
     return car;
@@ -213,6 +215,8 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
     const near = first ? 90 : 300;
     cars = cars.filter((c) => (c.x - cop.x) ** 2 + (c.z - cop.z) ** 2 < (REACH + 90) ** 2);
     wrecks = wrecks.filter((w) => (w.u - cop.x) ** 2 + (-w.s - cop.z) ** 2 < (REACH + 200) ** 2);
+    const standing = new Set(wrecks.map((w) => w.id));
+    for (const id of knocks.keys()) if (!standing.has(id)) knocks.delete(id);
     const occupied = new Map<string, number[]>();
     for (const c of cars) if (!c.turn) {
       const key = `${c.road}:${c.dir}:${c.lane}`;
@@ -276,6 +280,12 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
       if (c.turn) continue;
       const key = `${c.road}:${c.dir}:${c.lane}`;
       (lanes.get(key) ?? lanes.set(key, []).get(key)!).push(c);
+      // Until it is out of its old lane, whoever is behind it there still has to follow it.
+      if (Math.abs(c.shift) < 1.2) c.leaving = -1;
+      if (c.leaving >= 0) {
+        const old = `${c.road}:${c.dir}:${c.leaving}`;
+        (lanes.get(old) ?? lanes.set(old, []).get(old)!).push(c);
+      }
       const road = t.roads[c.road]!;
       const node = endNode(road, c.dir);
       const toStop = road.path.length - t.nodes[node]!.radius - c.s;
@@ -469,6 +479,7 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
         const next = t.roads[turn.road]!;
         const setback = turn.road === car.road ? 14 : t.nodes[turn.node]!.radius;
         car.s = setback + car.s - turn.path.length;
+        car.leaving = -1;
         car.road = turn.road; car.dir = turn.dir; car.lane = turn.lane;
         car.turn = null;
         car.plan = plan(next, car.dir, car.lane);
@@ -512,11 +523,11 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
     obstacles.some((o) => (o.police || o.player) && Math.hypot(o.vx, o.vz) > 4 && Math.hypot(o.x - x, o.z - z) < CHASE_NEAR);
 
   /** Whether a wreck stands in a lane just ahead of a car. */
-  function wreckIn(car: Car, offset: number): boolean {
+  function wreckIn(car: Car, offset: number, within = SEES_WRECK): boolean {
     const p = lanePoint(t.roads[car.road]!, car.dir, car.s, offset);
     return wrecks.some((w) => {
       const dx = w.u - p.x, dz = -w.s - p.z, ahead = dx * p.tx + dz * p.tz;
-      return ahead > -8 && ahead < SEES_WRECK && Math.abs(dz * p.tx - dx * p.tz) < 1.9;
+      return ahead > -8 && ahead < within && Math.abs(dz * p.tx - dx * p.tz) < 1.9;
     });
   }
 
@@ -531,8 +542,9 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
     if (open === undefined) return;
     const lane = car.lane + Math.sign(open - car.lane);
     const into = lanes.get(key(lane)) ?? lanes.set(key(lane), []).get(key(lane))!;
+    if (wreckIn(car, prof.lanes[lane]!, BESIDE.ahead)) return;
     if (into.some((o) => o.s - car.s < BESIDE.ahead && car.s - o.s < BESIDE.behind + Math.max(0, o.v - car.v) * 2)) return;
-    from.splice(from.indexOf(car), 1);
+    car.leaving = car.lane;
     car.shift += prof.lanes[car.lane]! - prof.lanes[lane]!;
     car.lane = lane;
     const at = into.findIndex((o) => o.s > car.s);
@@ -557,7 +569,7 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
     if (cars.some((c) => !c.turn && c.road === road.id && c.dir === dir && c.lane === lane && c.s >= s && c.s - s < 9)) return null;
     const cruise = w.cruise || prof.speed;
     return { vehicle: { ...w, stun: 0, v: 0, vu: 0, yawRate: 0 }, road: road.id, dir, lane, s, turn: null, plan: plan(road, dir, lane),
-      v: 0, cruise, shift: side - prof.lanes[lane]!, shiftV: 0, hold: 0, headOn: false, stuck: 0, honked: 0, x: w.u, z: -w.s, heading: w.yaw, lean };
+      v: 0, cruise, shift: side - prof.lanes[lane]!, shiftV: 0, leaving: -1, hold: 0, headOn: false, stuck: 0, honked: 0, x: w.u, z: -w.s, heading: w.yaw, lean };
   }
 
   function moveWrecks(cop: CarState, spec: CarSpec, others: readonly Vehicle[], dt: number): void {

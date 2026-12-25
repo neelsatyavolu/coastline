@@ -115,7 +115,9 @@ export function createChaseReadout(panel: Panel) {
       next -= dt;
       // It fades rather than stops, so the advice holds while they shuffle back and forth.
       still = waiting ? 0 : speedOf(suspect) < 2 ? Math.min(3, still + dt) : Math.max(0, still - dt);
-      stranded = gap > 35 && speedOf(car) < 2 && Math.max(car.throttle, car.brake) > 0.3 ? stranded + dt : 0;
+      // The same for a cruiser that is wedged: rocking to and fro does not clear it, driving off does.
+      const wedged = gap > 35 && speedOf(car) < 2 && Math.max(car.throttle, car.brake) > 0.3;
+      stranded = gap <= 35 || speedOf(car) > 6 ? 0 : wedged ? Math.min(STRANDED + 4, stranded + dt) : Math.max(0, stranded - dt);
       if (patrolRoad && next <= 0) {
         next = ROUTE_EVERY;
         route = !outcome && (waiting || gap > FOLLOW * 0.7) ? routeTo(car, suspect) : null;

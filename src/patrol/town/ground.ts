@@ -104,6 +104,12 @@ export function nearestRoad(x: number, z: number, reach = 30) {
   return index().roads.nearest(x, z, reach);
 }
 
+/** The nearest road a car can drive onto from the grass: the highways are walled off. */
+export function nearestStreet(x: number, z: number, reach: number) {
+  const { roads, town: t } = index();
+  return roads.nearest(x, z, reach, -1, (road) => t.roads[road]!.cls !== 'highway');
+}
+
 /** 0 on paving (roads, sidewalks, junctions, parking lots), up to 1 on grass. */
 export function surface(x: number, z: number): number {
   const { town: t } = index();

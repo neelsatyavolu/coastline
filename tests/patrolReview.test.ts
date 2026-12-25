@@ -5,7 +5,7 @@ vi.mock('../src/world/roadProfile', () => ({ patrolRoad: true, patrolWorld: 'tow
 import { PATROL } from '../src/car/catalog/patrol';
 import { STEP } from '../src/game/simulation';
 import { createGear, FIRST } from '../src/patrol/gear';
-import { nearestRoad, surface } from '../src/patrol/town/ground';
+import { nearestRoad, nearestStreet, surface } from '../src/patrol/town/ground';
 import { town } from '../src/patrol/town/layout';
 import { routeTo } from '../src/patrol/town/route';
 import { backTo, carAt, onRoad, openings } from '../src/patrol/town/spots';
@@ -61,6 +61,18 @@ describe('town', () => {
     for (const m of t.meadows) {
       const way = routeTo(m, goal);
       if (way) expect(way.length).toBeGreaterThan(Math.hypot(goal.x - m.x, goal.z - m.z) - 25);
+    }
+  });
+
+  it('leads out of a field onto a street, not through a highway wall', () => {
+    const t = town();
+    const { road, s, dir } = openings()[0]!;
+    const goal = onRoad(road, s, dir, 2);
+    const beside = t.meadows.filter((m) => t.roads[nearestRoad(m.x, m.z, 480)?.road ?? 0]!.cls === 'highway' && nearestStreet(m.x, m.z, 480));
+    expect(beside.length).toBeGreaterThan(20);
+    for (const m of beside) {
+      const [, , x, z] = routeTo(m, goal)!.points;
+      expect(nearestStreet(x!, z!, 3)).not.toBeNull();
     }
   });
 

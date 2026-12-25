@@ -1,6 +1,6 @@
 /** The way to a point in the town along its streets, for the map and the turn sign. */
 import { wrapAngle } from '../../core/math';
-import { nearestRoad } from './ground';
+import { nearestRoad, nearestStreet } from './ground';
 import { town, type Road } from './layout';
 import { headingOf, sampleAt } from './path';
 
@@ -48,7 +48,8 @@ const OFF_ROAD = 25;
 /** Shortest way by road, or null when either end is far from any street. A heading at either end
  * says which way that car faces, and so which side of a divided road it is on. */
 export function routeTo(from: End, to: End): Route | null {
-  const here = nearestRoad(from.x, from.z, REACH), there = nearestRoad(to.x, to.z, REACH);
+  const closest = nearestRoad(from.x, from.z, REACH), there = nearestRoad(to.x, to.z, REACH);
+  const here = closest && closest.distance > OFF_ROAD ? nearestStreet(from.x, from.z, REACH) ?? closest : closest;
   if (!here || !there) return null;
   const route = alongRoads(from, to, here, there);
   if (!route || here.distance < OFF_ROAD) return route;
