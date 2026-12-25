@@ -128,6 +128,7 @@ export function createCircuitApp(
       createCarModel(loader, entry, id === PLAYER ? mine : paints[id]!)));
     for (const model of models) model.dispose();
     models = next;
+    models.forEach((model, i) => { if (field[i]?.id !== PLAYER) model.prepareFar(); });
     for (const model of models) scene.add(model.root);
     await renderer.compileAsync(scene, camera);
   };
@@ -307,6 +308,7 @@ export function createCircuitApp(
           gear: gearName(e.car), revs: e.car.drivetrain.rpm / entry.spec.redlineRpm,
         },
       });
+      if (!mine) model.seenBy(camera);
     });
   }
 

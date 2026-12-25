@@ -4,6 +4,7 @@
  * 100,000 triangles would be drawn a second time for nothing.
  */
 import * as THREE from 'three';
+import { cellKey } from './cells';
 
 /** Corners closer together than this become one, m. */
 const CELL = 0.02;
@@ -24,11 +25,14 @@ export class ShadowShell extends THREE.Mesh {
 const isSolid = (material: THREE.Material | THREE.Material[]): material is THREE.Material =>
   !Array.isArray(material) && material.visible && !material.alphaTest && !material.alphaToCoverage;
 
+/** One number for three corners; no car has 200,000 cells. */
+const numbered = (a: number, b: number, c: number): number => (a * 200_000 + b) * 200_000 + c;
+
 /** The meshes' triangles in their parent's frame, with corners in the same cell joined and what that flattens left out. */
 export function shellOf(meshes: readonly THREE.Mesh[]): THREE.BufferGeometry {
   const places: number[] = [], index: number[] = [];
-  const known = new Map<string, number>();
-  const seen = new Set<string>();
+  const known = new Map<number, number>();
+  const seen = new Set<number>();
   const point = new THREE.Vector3();
   for (const mesh of meshes) {
     mesh.updateMatrix();
@@ -36,7 +40,7 @@ export function shellOf(meshes: readonly THREE.Mesh[]): THREE.BufferGeometry {
     const position = source.getAttribute('position');
     const corners = Array.from({ length: position.count }, (_, i) => {
       point.fromBufferAttribute(position, i).applyMatrix4(mesh.matrix);
-      const key = `${Math.round(point.x / CELL)},${Math.round(point.y / CELL)},${Math.round(point.z / CELL)}`;
+      const key = cellKey(point, CELL);
       const at = known.get(key) ?? places.length / 3;
       if (!known.has(key)) {
         known.set(key, at);
@@ -51,7 +55,7 @@ export function shellOf(meshes: readonly THREE.Mesh[]): THREE.BufferGeometry {
       const [b, c] = flipped ? [third, second] : [second, third];
       if (a === b || b === c || c === a) continue;
       // The same triangle however it is turned, but not its other face.
-      const key = a < b && a < c ? `${a},${b},${c}` : b < c ? `${b},${c},${a}` : `${c},${a},${b}`;
+      const key = a < b && a < c ? numbered(a, b, c) : b < c ? numbered(b, c, a) : numbered(c, a, b);
       if (seen.has(key)) continue;
       seen.add(key);
       index.push(a, b, c);

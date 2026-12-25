@@ -10,8 +10,9 @@ import { cabinFill, refine, ruleFor, texturesOf, type Refined } from './carMater
 import { bodyAhead, type CarEntry, type CarLook } from './catalog/types';
 import { createContactShadow } from './contactShadow';
 import { createDashScreen, type DashReadout } from './dashScreen';
+import { createFarShape, isFar, type FarShape } from './farShape';
 import { trimShadows } from './shadowCasters';
-import { shellShadows } from './shadowShell';
+import { shellShadows, ShadowShell } from './shadowShell';
 import { mergeParts } from './mergeParts';
 import { mirrorColours, mirrorTint } from './mirrorGlass';
 import { WHEELS } from './modelContract';
@@ -32,6 +33,10 @@ export interface CarModel {
   /** World positions of the rear contact patches. */
   readonly rearContacts: readonly [THREE.Vector3, THREE.Vector3];
   update(car: CarState, originS: number, dt: number, extras: CarExtras): void;
+  /** Makes the lighter version that `seenBy` shows. For cars other than the driver's, before they are shown. */
+  prepareFar(): void;
+  /** Draws the car lighter when it is too far from this camera for its detail to show. */
+  seenBy(camera: THREE.PerspectiveCamera): void;
   /** Repaints the body (sRGB hex); the model is not loaded again. */
   setPaint(colour: number): void;
   /** Frees the GPU resources and takes the model out of the scene. */
@@ -201,6 +206,9 @@ export async function createCarModel(
   const heave: Spring = { position: 0, velocity: 0 };
   const rearContacts: [THREE.Vector3, THREE.Vector3] = [new THREE.Vector3(), new THREE.Vector3()];
   let time = 0;
+  let farShape: FarShape | null = null;
+  const eye = new THREE.Vector3();
+  let far = false;
 
   return {
     root,
@@ -284,11 +292,19 @@ export async function createCarModel(
       rearContacts[0].set(-halfTrack, 0.03, spec.toRear).applyMatrix4(root.matrixWorld);
       rearContacts[1].set(halfTrack, 0.03, spec.toRear).applyMatrix4(root.matrixWorld);
     },
+    prepareFar() {
+      farShape ??= createFarShape(root, (mesh) => !(mesh instanceof ShadowShell) && mesh !== shadow);
+    },
+    seenBy(camera) {
+      far = isFar(eye.setFromMatrixPosition(camera.matrixWorld).distanceTo(root.position), camera.fov, far);
+      farShape?.show(far);
+    },
     setPaint(colour) {
       for (const material of paints) material.color.set(colour);
     },
     dispose() {
       root.removeFromParent();
+      farShape?.dispose();
       const textures = new Set<THREE.Texture>([dash.texture]);
       for (const material of [...owned, ...sources, shadow.material as THREE.Material]) {
         for (const texture of texturesOf(material)) textures.add(texture);

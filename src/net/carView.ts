@@ -89,6 +89,7 @@ export async function createFriendCar(
   const { loader, renderer, camera, scene, sun, entry, name, colour } = options;
   const paint = (entry.look.paints[options.paint] ?? entry.look.paints[0])?.colour;
   const model = await createCarModel(loader, entry, paint);
+  model.prepareFar();
   // The damage shaders patch the model's materials, so its wear is made first.
   const wear = createWear(model, entry);
   // Compiled before it is shown, so a friend arriving does not stall the frame.
@@ -110,6 +111,7 @@ export async function createFriendCar(
       const state = stateOf(pose);
       if (frame++ % 8 === 0) sunlit = sunVisibility(pose.x, model.root.position.y + 0.8, pose.z, sun);
       const speed = speedOf(state);
+      if (viewer instanceof THREE.PerspectiveCamera) model.seenBy(viewer);
       model.update(state, originS, dt, {
         sunVisibility: sunlit, offroad: 0,
         readout: {

@@ -111,6 +111,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
     let body = bodies.get(id);
     if (!body) {
       body = createCarModel(loader, suspect.entry).then(async (model) => {
+        model.prepareFar();
         const made = { ...suspect, model, wear: createWear(model, suspect.entry) };
         await warmBody(made);
         loaded.set(id, made);
@@ -501,6 +502,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
         readout: { speed: speedIn(units, speed), unit: units === 'mph' ? 'mph' : 'km/h',
           gear: String(suspect.drivetrain.gear), revs: suspect.drivetrain.rpm / pursuit.target.redlineRpm },
       });
+      model.seenBy(frame.camera);
       if (!source) wear.update({ car: suspect, damage: pursuit.damage, dt, originS, cockpit: false, renderHeight });
       if (origin !== originS) effects.shift(originS - origin);
       origin = originS;
