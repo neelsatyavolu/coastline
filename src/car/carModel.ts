@@ -11,6 +11,7 @@ import { bodyAhead, type CarEntry, type CarLook } from './catalog/types';
 import { createContactShadow } from './contactShadow';
 import { createDashScreen, type DashReadout } from './dashScreen';
 import { trimShadows } from './shadowCasters';
+import { shellShadows } from './shadowShell';
 import { mergeParts } from './mergeParts';
 import { mirrorColours, mirrorTint } from './mirrorGlass';
 import { WHEELS } from './modelContract';
@@ -135,6 +136,7 @@ export async function createCarModel(
     owned.add(object.material as THREE.Material);
   });
   trimShadows(scene);
+  shellShadows(scene);
   // Lamps glow and paint is changed later, and damage leaves the cabin whole.
   for (const material of mergeParts(scene, (mesh, material) => {
     const { role } = ruleFor(look, material.name);

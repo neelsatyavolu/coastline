@@ -11,6 +11,7 @@ import { JESKO } from '../car/catalog/jesko';
 import { LT765 } from '../car/catalog/765lt';
 import type { CarEntry } from '../car/catalog/types';
 import { trimShadows } from '../car/shadowCasters';
+import { shellShadows } from '../car/shadowShell';
 import type { Loader } from '../core/assets';
 import { clamp } from '../core/math';
 import { surfaceHeight } from '../world/terrain';
@@ -231,6 +232,7 @@ export function createPoliceRender(loader: Loader, renderer?: THREE.WebGLRendere
         // Drawn only once warmed, or the first to show would stall the frame. A kind
         // that fails to load is never sent: the tier below comes instead.
         load(kind).then(async (template) => {
+          shellShadows(template.scene);
           await warm(scene, template);
           templates.set(kind, template);
         }).catch((error: unknown) => console.error(`The police ${kind} could not be loaded.`, error));

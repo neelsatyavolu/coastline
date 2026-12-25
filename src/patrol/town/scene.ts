@@ -100,6 +100,9 @@ export const createTownScene: FeatureFactory = async ({ renderer, loader, sky, e
   plantTrees(t, instanced, { renderer, atlas, bark, sun: sky.sunDirection, time });
   const signals = plantSignals(t, group, instanced, paint, breakables);
   rings.seal();
+  // All but the lamps' lights, which move to be near the driver, stays where it was put.
+  group.updateMatrixWorld(true);
+  group.traverse((object) => { object.matrixAutoUpdate = object instanceof THREE.Light; });
 
   const debris = createDebris();
   group.add(debris.mesh);

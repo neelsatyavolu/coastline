@@ -68,6 +68,8 @@ export async function createStage(
   Object.assign(materials.road, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -6 });
 
   const scene = new THREE.Scene();
+  // It never moves, and saying so saves working out every object's place again each frame.
+  scene.matrixAutoUpdate = false;
   // Only present so that materials compile with haze; the colour is unused.
   scene.fog = new THREE.FogExp2(0x000000, 0.001);
   scene.environment = sky.environment;
