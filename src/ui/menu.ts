@@ -205,7 +205,8 @@ export function createMenu(initial: Preferences, choice: GarageChoice, on: MenuE
       element('loading').hidden = true;
       element('ready').hidden = false;
       const first = matchMedia('(pointer: coarse)').matches && !isPolice(choice.car) ? 'watch' : 'drive';
-      element(first).focus();
+      // On a small screen the patrol's title stays in view.
+      element(first).focus({ preventScroll: isPolice(choice.car) });
     },
     fail(message) {
       element('loading').hidden = true;

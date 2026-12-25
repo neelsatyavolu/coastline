@@ -49,7 +49,7 @@ export interface ChaseView {
 }
 
 /** The one thing to do now. */
-function todo({ pursuit, suspect, gap, shift, roadside, repair, health }: ChaseView): string {
+function todo({ pursuit, gap, shift, roadside, repair, health }: ChaseView, still: number): string {
   const { outcome, lost, held, disabled, surrendered, contained, elapsed, waiting } = pursuit;
   if (outcome && shift) return shift.over ? 'Shift over' : 'Next call coming in';
   if (outcome) return roadside ? 'R or X to go back to the curb' : 'R or X for another chase';
@@ -60,7 +60,7 @@ function todo({ pursuit, suspect, gap, shift, roadside, repair, health }: ChaseV
   if (surrendered) return 'Giving up. Stop alongside';
   if (disabled) return 'Disabled. Stop alongside';
   if (contained) return 'Boxed in. Stop alongside';
-  if (speedOf(suspect) < 2) return 'Block them in, front and back';
+  if (still > 1.2) return 'Block them in, front and back';
   if (shift && elapsed < TIP) return shift.call.tip;
   return gap > FOLLOW ? 'Catch up. Follow the line on the map' : gap > 35 ? 'Close in' : 'Tap a rear corner to spin them';
 }
@@ -68,6 +68,8 @@ function todo({ pursuit, suspect, gap, shift, roadside, repair, health }: ChaseV
 export function createChaseReadout(panel: Panel) {
   let route: Route | null = null;
   let next = 0;
+  /** Seconds the suspect has been at a standstill. */
+  let still = 0;
 
   const sign = (view: ChaseView): TurnSign | null => {
     const { pursuit, gap, units } = view;
@@ -98,6 +100,7 @@ export function createChaseReadout(panel: Panel) {
       const { pursuit, car, suspect, gap, units, dt, name, backup, shift, where, health, siren } = view;
       const { outcome, waiting } = pursuit;
       next -= dt;
+      still = !waiting && speedOf(suspect) < 2 ? still + dt : 0;
       if (patrolRoad && next <= 0) {
         next = ROUTE_EVERY;
         route = !outcome && (waiting || gap > FOLLOW * 0.7) ? routeTo(car, suspect) : null;
@@ -111,7 +114,7 @@ export function createChaseReadout(panel: Panel) {
       if (outcome) {
         const closed = shift?.closed;
         panel.show({
-          call, title: outcome === 'caught' ? 'Suspect stopped' : 'Suspect got away', todo: todo(view),
+          call, title: outcome === 'caught' ? 'Suspect stopped' : 'Suspect got away', todo: todo(view, still),
           figure: closed ? `+${closed.points}` : undefined,
           detail: `Pursuit time ${lapTime(pursuit.elapsed)}`,
           note: closed?.lines.map((l) => `${l.label} ${l.points < 0 ? '−' : ''}${Math.abs(l.points)}`).join(', '),
@@ -122,14 +125,14 @@ export function createChaseReadout(panel: Panel) {
       const cruiser = { id: 'cruiser', value: health, text: `${Math.round(health * 100)}%`, warn: health < 0.5 } as const;
       if (waiting) {
         panel.show({
-          call, title: name, todo: todo(view), turn: sign(view),
+          call, title: name, todo: todo(view, still), turn: sign(view),
           detail: `${where ? whereabouts(where).replace(/^./, (c) => c.toUpperCase()) : ''}  ·  ${distance(units, route?.length ?? gap)}`,
           gauges: battered ? [cruiser] : [],
         });
         return;
       }
       panel.show({
-        call, title: name, todo: todo(view), losing: pursuit.lost > 0, turn: sign(view),
+        call, title: name, todo: todo(view, still), losing: pursuit.lost > 0, turn: sign(view),
         figure: fast(units, speedOf(suspect)),
         hold: pursuit.held ? pursuit.held / HOLD : undefined,
         gauges: [

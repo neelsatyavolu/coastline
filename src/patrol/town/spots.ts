@@ -33,7 +33,7 @@ export function carAt(spec: CarSpec, spot: Pick<Spot, 'x' | 'z' | 'heading'>, sp
 }
 
 const NEAR = 280;
-const FAR = 900;
+const FAR = 680;
 
 /** Pulled over by the kerb outside a landmark of one of these kinds a short drive away, facing
  * away from the cruiser; failing that, on some main road. */

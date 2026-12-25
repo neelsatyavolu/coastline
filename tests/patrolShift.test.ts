@@ -138,11 +138,22 @@ describe('a call in progress', () => {
     expect(pursuit.waiting).toBe(false);
   });
 
+  it('is caught after a standoff even with a gap left to back into', () => {
+    // Its engine has died, though the car is barely marked.
+    const dead = { ...hatch.spec, torque: hatch.spec.torque.map(([rpm]) => [rpm, 0] as const) };
+    const pursuit = createPursuit(quiet(), start(0), 1, dead, hatch.cruise);
+    let t = 0;
+    for (; t < 12 && !pursuit.outcome; t += STEP) pursuit.step(parkedBehind(pursuit.suspect, 6), PATROL.spec, STEP, false);
+    expect(pursuit.surrendered).toBe(false);
+    expect(pursuit.outcome).toBe('caught');
+    expect(t).toBeGreaterThan(HOLD + 2);
+  });
+
   it('gives up once stopped with the cruiser beside it, if it is the sort to', () => {
     for (const yields of [true, false]) {
       const pursuit = createPursuit(quiet(), start(0), 1, hatch.spec, 0.01, { yields });
       const cop = parkedBehind(pursuit.suspect, 6);
-      for (let t = 0; t < HOLD + 2; t += STEP) pursuit.step(cop, PATROL.spec, STEP, false);
+      for (let t = 0; t < HOLD + 1.5; t += STEP) pursuit.step(cop, PATROL.spec, STEP, false);
       expect(pursuit.surrendered).toBe(yields);
       expect(pursuit.outcome).toBe(yields ? 'caught' : null);
     }

@@ -97,7 +97,9 @@ describe('the standard mapping', () => {
     expect(driver.poll(pad({ down: [9] }))).toEqual(['menu']);
     // B starts a race beside a rival, as Enter does.
     expect(driver.poll(pad({ down: [1] }))).toEqual(['race']);
-    expect(driver.poll(pad({ down: [8, 12] }))).toEqual([]);
+    // Up and down on the D-pad call for help on patrol.
+    expect(driver.poll(pad({ down: [8, 12] }))).toEqual(['roadblock']);
+    expect(driver.poll(pad({ down: [13] }))).toEqual(['spikes']);
   });
 
   it('pulls all the way to full and lets go to nothing', () => {

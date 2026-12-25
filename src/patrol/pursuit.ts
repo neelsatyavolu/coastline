@@ -45,6 +45,8 @@ export const BOLT = 120;
 export const PATIENCE = 90;
 /** Seconds stopped nose to nose with the cruiser before a suspect who yields gives up. */
 const YIELD = 0.8;
+/** Seconds at a standstill right by the cruiser after which any suspect has nowhere left to go. */
+const STALEMATE = 3;
 /** After the cruiser touches it, a suspect sliding this far (rad) within this long (s) was PITted. */
 const PIT_SLIDE = 0.6;
 const PIT_WINDOW = 1.6;
@@ -63,6 +65,7 @@ export function createPursuit(traffic: Traffic, start: CarState, seed = 1, targe
   let waiting = !!situation.waiting;
   let waited = 0;
   let cornered = 0;
+  let still = 0;
   let surrendered = false;
   let tapped = 0;
   let pits = 0;
@@ -204,7 +207,8 @@ export function createPursuit(traffic: Traffic, start: CarState, seed = 1, targe
           surrendered = cornered > YIELD;
         }
         const stopped = speedOf(cop) < 1.5 && speedOf(suspect) < 1.5;
-        held = gap <= 7 && stopped && (driver.contained || wreckage >= 1 || surrendered) ? held + dt : 0;
+        still = gap <= 7 && stopped ? still + dt : 0;
+        held = gap <= 7 && stopped && (driver.contained || down || still > STALEMATE) ? held + dt : 0;
         lost = gap > ESCAPE_GAP ? lost + dt : 0;
         if (held >= HOLD - 1e-6) outcome = 'caught';
         if (lost >= LOSE - 1e-6) outcome = 'escaped';

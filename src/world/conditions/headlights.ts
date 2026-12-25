@@ -304,6 +304,8 @@ export function scanTraffic(traffic: THREE.Object3D, lamps: Lamps): void {
     }
     if (!layout) continue;
     for (let i = 0; i < mesh.count; i++) {
+      // A negative brake marks a parked car, its lamps off.
+      if (state.getY(i) < 0) continue;
       mesh.getMatrixAt(i, matrix);
       lamps.vehicle(matrix, layout, { braking: state.getY(i) });
     }

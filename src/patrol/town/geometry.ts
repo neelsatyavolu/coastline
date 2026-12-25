@@ -1,7 +1,7 @@
 /** Static meshes built once from the town layout: road surfaces, sidewalks and highway walls. */
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { KERB, kerbShare, PROFILES, RAMP, type Road, type Town } from './layout';
+import { KERB, kerbShare, PROFILES, RAMP, type Road, type Town, type Wall } from './layout';
 import { sampleAt, type Path } from './path';
 import { phases } from './signals';
 
@@ -170,10 +170,13 @@ export function walkGeometry(town: Town): { walks: THREE.BufferGeometry; corners
 }
 
 /** Sound walls on the highway's verges and the jersey barrier down its median. */
-export function wallGeometry(town: Town): THREE.BufferGeometry {
+/** The walls of one kind. Texture runs along the wall in metres, and up it from 0 at the ground to 1. */
+export function wallGeometry(town: Town, kind: Wall['kind']): THREE.BufferGeometry {
   const position: number[] = [];
+  const uv: number[] = [];
   const index: number[] = [];
   for (const wall of town.walls) {
+    if (wall.kind !== kind) continue;
     const profile = wall.kind === 'sound'
       ? [[-0.15, 0], [-0.15, wall.height], [0.15, wall.height], [0.15, 0]]
       : [[-0.35, 0], [-0.12, 0.3], [-0.1, wall.height], [0.1, wall.height], [0.12, 0.3], [0.35, 0]];
@@ -183,7 +186,10 @@ export function wallGeometry(town: Town): THREE.BufferGeometry {
       const q = sampleAt(p, p.cum[i]!);
       const rx = -q.tz, rz = q.tx;
       const first = position.length / 3;
-      for (const [a, y] of profile) position.push(q.x + rx * a!, y!, q.z + rz * a!);
+      for (const [a, y] of profile) {
+        position.push(q.x + rx * a!, y!, q.z + rz * a!);
+        uv.push(p.cum[i]!, y! / wall.height);
+      }
       if (previous >= 0) {
         for (let k = 0; k < profile.length - 1; k++) {
           index.push(previous + k, previous + k + 1, first + k + 1, previous + k, first + k + 1, first + k);
@@ -194,6 +200,7 @@ export function wallGeometry(town: Town): THREE.BufferGeometry {
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geometry.setIndex(index);
   const flat = geometry.toNonIndexed();
   flat.computeVertexNormals();

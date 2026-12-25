@@ -26,6 +26,7 @@ import { signAtlas } from './signs';
 import { plantLamps } from './streetLights';
 import { streetSigns } from './streetSigns';
 import { plantSignals } from './trafficSignals';
+import { medianMaterial, soundWallMaterial } from './wallPaint';
 
 /** Half the width a car clears, m, and the share of its speed each thing it breaks leaves it. */
 const REACH = 0.95;
@@ -55,8 +56,8 @@ export const createTownScene: FeatureFactory = async ({ renderer, loader, sky, e
   lay(walks, paving);
   lay(corners, paving);
   lay(kerbs, hazed(new THREE.MeshStandardMaterial({ color: 0xa9a69d, roughness: 0.9 })));
-  lay(wallGeometry(t), hazed(new THREE.MeshStandardMaterial({
-    color: 0xb9b4a8, roughness: 0.9, side: THREE.DoubleSide }))).castShadow = true;
+  lay(wallGeometry(t, 'sound'), soundWallMaterial()).castShadow = true;
+  lay(wallGeometry(t, 'jersey'), medianMaterial()).castShadow = true;
 
   const rings = createRings(group);
   const { instanced } = rings;

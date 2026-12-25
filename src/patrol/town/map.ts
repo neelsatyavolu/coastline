@@ -9,7 +9,7 @@ import type { SiteKind } from './sites';
 
 const WIDTH = { highway: 34, arterial: 26, local: 15 } as const;
 const STYLE = {
-  highway: ['#b6a06a', '#5d5233'], arterial: ['#8ca6b0', '#394f5b'], local: ['#6f858d', '#2f414a'],
+  highway: ['#d3dbdc', '#566a75'], arterial: ['#8ca6b0', '#394f5b'], local: ['#6f858d', '#2f414a'],
 } as const;
 
 /** Landmarks worth finding on the map: places that mend the cruiser stand out from the rest. */
@@ -83,8 +83,11 @@ export function drawTownMap(
   if (patrolRoad && route.length > 2) {
     pen.beginPath();
     for (let i = 0; i < route.length; i += 2) pen.lineTo(route[i]!, route[i + 1]!);
+    pen.strokeStyle = '#071318';
+    pen.lineWidth = 7 * unit / scale;
+    pen.stroke();
     pen.strokeStyle = '#ffb22e';
-    pen.lineWidth = 3.4 * unit / scale;
+    pen.lineWidth = 4.4 * unit / scale;
     pen.stroke();
   }
   if (patrolRoad) for (const site of town().sites) {
