@@ -36,6 +36,7 @@ it('makes a suspect it can see take longer to lose', () => {
     pursuit.watched = watched;
     for (let i = 0; i < 60 * 120; i++) {
       pursuit.step({ ...pursuit.suspect, x: pursuit.suspect.x + ESCAPE_GAP + 200, vf: 0 }, SUPRA.spec, 1 / 60, false);
+      if (i === 0) expect(pursuit.slipping).toBeCloseTo(watched ? LOSE * 3 : LOSE, 0);
       if (pursuit.outcome) return i / 60;
     }
     return Infinity;

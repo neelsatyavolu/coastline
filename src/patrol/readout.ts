@@ -6,7 +6,7 @@ import { speedIn } from '../ui/hud';
 import { patrolRoad } from '../world/roadProfile';
 import { whereabouts } from './calls';
 import type { Panel, TurnSign } from './panel';
-import { ESCAPE_GAP, HOLD, LOSE, type createPursuit } from './pursuit';
+import { ESCAPE_GAP, HOLD, type createPursuit } from './pursuit';
 import { vehicleName } from './roadside';
 import type { ShiftRun } from './shiftRun';
 import { mapGuide, routeTo, type Route } from './town/route';
@@ -59,7 +59,7 @@ function todo({ pursuit, gap, shift, roadside, repair, health }: ChaseView, stil
   if (repair && (waiting ? health < 0.97 : gap > FOLLOW && health < 0.5)) return 'Stop here for repairs';
   if (shift && stranded > STRANDED) return 'Stuck? R puts you back on the road';
   if (waiting) return 'Get there before they leave';
-  if (lost) return `Losing them: ${Math.ceil(LOSE - lost)} s`;
+  if (lost) return `Losing them: ${Math.ceil(pursuit.slipping)} s`;
   if (held) return `Hold still: ${(HOLD - held).toFixed(1)} s`;
   if (surrendered) return 'Giving up. Stop alongside';
   if (disabled) return 'Disabled. Stop alongside';

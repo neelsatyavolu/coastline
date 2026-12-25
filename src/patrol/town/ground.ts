@@ -13,8 +13,8 @@ export const TOWN_HEIGHT = 30;
 /** Clearance reported when nothing solid is near. */
 const OPEN = 14;
 const CELL = 24;
-/** The furthest a parking lot stands from the sidewalk. */
-const WAY_IN = 25;
+/** A little more than the furthest a parking lot stands from the sidewalk. */
+const WAY_IN = 2;
 
 type Shape =
   | { kind: 'rect'; x: number; z: number; hw: number; hd: number; yaw: number; tall?: boolean }

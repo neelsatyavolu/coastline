@@ -121,6 +121,8 @@ export function createPursuit(traffic: Traffic, start: CarState, seed = 1, targe
     get elapsed() { return elapsed; },
     get held() { return held; },
     get lost() { return lost; },
+    /** Seconds until they are gone for good, at this distance. */
+    get slipping() { return (LOSE - lost) / (watched ? WATCHED : 1); },
     get outcome() { return outcome; },
     /** The helicopter can see the suspect. */
     set watched(on: boolean) { watched = on; },
