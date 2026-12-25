@@ -45,7 +45,7 @@ export function createShiftRun(seed: number, level = 0): ShiftRun {
       if (!closed) tally = { ...tally, [what]: tally[what] + 1 };
     },
     close(outcome, end) {
-      closed = settle(calls[index]!.name, calls[index]!.worth, outcome, { ...tally, ...end });
+      closed = settle(calls[index]!.name, calls[index]!.worth, outcome, { ...tally, ...end, streak: results.length - 1 - results.map((r) => r.outcome).lastIndexOf('escaped') });
       results = [...results, closed];
       rest = BREATHER;
       return closed;

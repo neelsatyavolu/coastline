@@ -18,9 +18,11 @@ export interface Tally {
   readonly surrendered: boolean;
   /** Tyres spiked, or stopped at a roadblock. */
   readonly gear: boolean;
+  /** Arrests in a row just before this one. */
+  readonly streak: number;
 }
 
-export const NO_TALLY: Tally = { seconds: 0, pits: 0, nearMisses: 0, crashes: 0, property: 0, scares: 0, cruisers: 0, surrendered: false, gear: false };
+export const NO_TALLY: Tally = { seconds: 0, pits: 0, nearMisses: 0, crashes: 0, property: 0, scares: 0, cruisers: 0, surrendered: false, gear: false, streak: 0 };
 
 export interface Line { readonly label: string; readonly points: number }
 export interface Result { readonly name: string; readonly outcome: Outcome; readonly lines: readonly Line[]; readonly points: number }
@@ -29,6 +31,8 @@ export const POINTS = {
   pit: 150, nearMiss: 15, surrender: 150, gear: 100, clean: 150, crash: -75, property: -10, scare: -40, cruiser: -150,
   /** For an instant arrest, falling to nothing over `slow` seconds. */
   quick: 400, slow: 150,
+  /** For each arrest in a row before this one. */
+  streak: 50,
 } as const;
 const MOST = { pits: 2, nearMisses: 10, property: 15, scares: 5 } as const;
 
@@ -43,6 +47,7 @@ export function settle(name: string, worth: number, outcome: Outcome, t: Tally):
     [outcome === 'caught' && t.surrendered && POINTS.surrender, 'Gave up'],
     [outcome === 'caught' && t.gear && POINTS.gear, 'Spikes or roadblock'],
     [outcome === 'caught' && !t.crashes && !t.property && !t.scares && POINTS.clean, 'Clean driving'],
+    [outcome === 'caught' && t.streak * POINTS.streak, `${t.streak + 1} in a row`],
     [near * POINTS.nearMiss, plural(near, 'Near miss', 'near misses')],
     [t.crashes * POINTS.crash, plural(t.crashes, 'Driver hit', 'drivers hit')],
     [Math.min(MOST.property, t.property) * POINTS.property, 'Property damage'],
@@ -53,7 +58,7 @@ export function settle(name: string, worth: number, outcome: Outcome, t: Tally):
 }
 
 /** Points above its arrests that a near-perfect shift earns on each call. */
-const STYLE = 650;
+const STYLE = 750;
 const GRADES = [[0.97, 'A+'], [0.84, 'A'], [0.68, 'B'], [0.5, 'C'], [0.25, 'D']] as const;
 export type Grade = (typeof GRADES)[number][1] | 'F';
 

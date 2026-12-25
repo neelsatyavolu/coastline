@@ -117,7 +117,7 @@ describe('the figures', () => {
       { label: 'Power', value: '630', unit: 'hp' },
       { label: 'Weight', value: '3,042', unit: 'lb' },
       { label: 'Top speed', value: '180', unit: 'mph' },
-      { label: '0–100 km/h', value: '3.4', unit: 's' },
+      { label: '0–62 mph', value: '3.4', unit: 's' },
     ]);
     expect(readouts(figures, 'kmh')).toEqual([
       { label: 'Power', value: '470', unit: 'kW' },

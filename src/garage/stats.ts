@@ -44,14 +44,14 @@ export interface Readout {
 
 const whole = (value: number): string => Math.round(value).toLocaleString('en-US');
 
-/** Imperial with mph, metric with km/h. The sprint is always to 100 km/h. */
+/** Imperial with mph, metric with km/h. The sprint is always to 100 km/h, which is 62 mph. */
 export function readouts(figures: Figures, units: 'mph' | 'kmh'): readonly Readout[] {
   const mph = units === 'mph';
   return [
     { label: 'Power', value: whole(mph ? figures.kw * 1.341 : figures.kw), unit: mph ? 'hp' : 'kW' },
     { label: 'Weight', value: whole(mph ? figures.mass * 2.20462 : figures.mass), unit: mph ? 'lb' : 'kg' },
     { label: 'Top speed', value: whole(figures.topSpeed * (mph ? 2.23694 : 3.6)), unit: mph ? 'mph' : 'km/h' },
-    { label: '0–100 km/h', value: figures.zeroTo100.toFixed(1), unit: 's' },
+    { label: mph ? '0–62 mph' : '0–100 km/h', value: figures.zeroTo100.toFixed(1), unit: 's' },
   ];
 }
 

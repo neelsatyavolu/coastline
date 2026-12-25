@@ -10,6 +10,7 @@ import { OFFENDERS, roster, whereabouts } from '../src/patrol/calls';
 import { COOLDOWN, FIRST } from '../src/patrol/gear';
 import { BOLT, createPursuit, ESCAPE_GAP, HEAD_START, HOLD, LOSE, PATIENCE } from '../src/patrol/pursuit';
 import { rankAt, seasoned } from '../src/patrol/career';
+import { createShiftRun } from '../src/patrol/shiftRun';
 import { condition, grade, NO_TALLY, POINTS, settle, strength } from '../src/patrol/shift';
 import { clearanceAt, nearestRoad, TOWN_GROUND } from '../src/patrol/town/ground';
 import { PROFILES, town } from '../src/patrol/town/layout';
@@ -52,6 +53,17 @@ describe('shift rules', () => {
     expect(clean.points).toBe(500 + POINTS.quick + POINTS.pit + POINTS.clean);
     const messy = settle('Van', 500, 'caught', { ...NO_TALLY, seconds: 0, pits: 1, crashes: 3, property: 2 });
     expect(messy.points).toBe(clean.points - POINTS.clean + 3 * POINTS.crash + 2 * POINTS.property);
+  });
+
+  it('pays more for each arrest in a row, and starts again when one gets away', () => {
+    const run = createShiftRun(3);
+    const end = { seconds: 200, pits: 0, surrendered: false, gear: false };
+    const row = (['caught', 'caught', 'escaped', 'caught', 'caught'] as const).map((outcome) => {
+      const { lines } = run.close(outcome, end);
+      run.due(100, true);
+      return lines.find((l) => l.label.endsWith('in a row'))?.points ?? 0;
+    });
+    expect(row).toEqual([0, POINTS.streak, 0, 0, POINTS.streak]);
   });
 
   it('charges for a written-off cruiser', () => {
