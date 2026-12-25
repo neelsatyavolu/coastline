@@ -212,7 +212,8 @@ export function createGame(
     spec = entry.spec;
     rig.setCar(entry);
     // The new car starts at rest in its lane where the old one was.
-    simulation.reset(patrolControl && phase !== 'title' ? patrolControl.recover(spec, simulation.view) : undefined);
+    const back = patrolControl && phase !== 'title' ? patrolControl.recover(spec, simulation.view) : undefined;
+    simulation.reset(back, !!back);
     rig.snap();
     for (const feature of stage.features) feature.carChanged?.(entry);
     audio?.setCar(entry.spec.id as CarId);
@@ -310,7 +311,7 @@ export function createGame(
       setView(Number(action.slice(4)) - 1);
     } else if (action === 'reset') {
       if (patrolControl?.onShift) {
-        simulation.reset(patrolControl.recover(spec, simulation.view));
+        simulation.reset(patrolControl.recover(spec, simulation.view), true);
         rig.snap();
         hud.announce('Back on the road');
         return;
@@ -470,7 +471,7 @@ export function createGame(
     for (const feature of stage.features) {
       const back = feature.relocate?.();
       if (back === null || back === undefined) continue;
-      simulation.reset(back);
+      simulation.reset(back, true);
       rig.snap();
     }
 

@@ -27,7 +27,7 @@ describe('things a car goes through', () => {
     const group = new THREE.Group();
     const fallen = createFallen(group, new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
     const mesh = group.children[0] as THREE.InstancedMesh;
-    for (const [vx, vz] of [[20, 0], [0, -30], [-9, 9]] as const) {
+    for (const [vx, vz] of [[20, 0], [0, -30], [-9, 9], [0, 0.02]] as const) {
       fallen.clear();
       fallen.fell(5, 5, 1, vx, vz);
       for (let t = 0; t < 8; t += 1 / 60) fallen.update(1 / 60);

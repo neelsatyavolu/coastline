@@ -114,6 +114,16 @@ function landing({ x, z, s, beat }: Walker, car: Mover, right: number) {
   return other.room > near.room ? other.to : near.to;
 }
 
+/** A car as the people in its way see it: pointing the way it is going, backwards or sideways too, and as wide as it is that way on. */
+export function travelling(car: Mover, vf: number, vr: number): Mover {
+  if (Math.hypot(vf, vr) < 1) return car;
+  const slip = Math.atan2(vr, vf), along = Math.abs(Math.cos(slip)), across = Math.abs(Math.sin(slip));
+  return {
+    ...car, heading: car.heading + slip,
+    halfLength: along * car.halfLength + across * car.halfWidth, halfWidth: across * car.halfLength + along * car.halfWidth,
+  };
+}
+
 const covers = (car: Mover, x: number, z: number): boolean => {
   const { ahead, right } = inFrame(car, x, z);
   return Math.abs(ahead) < car.halfLength + SPOT && Math.abs(right) < car.halfWidth + SPOT;

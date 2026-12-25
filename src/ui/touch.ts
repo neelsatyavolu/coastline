@@ -69,6 +69,8 @@ export function createTouch(root: HTMLElement, act: (action: Action) => void): T
   }
   for (const name of PEDALS) {
     pedals[name].addEventListener('pointerdown', (event) => {
+      // A second finger on a pedal already down changes nothing.
+      if (down.has(name)) return;
       pedals[name].setPointerCapture(event.pointerId);
       down.set(name, event.pointerId);
       pedals[name].classList.add('held');

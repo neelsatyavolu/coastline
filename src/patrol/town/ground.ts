@@ -59,7 +59,8 @@ function index(): Index {
   });
   for (const box of t.sites.flatMap((site) => site.solids)) {
     const r = Math.hypot(box.hw, box.hd);
-    add({ kind: 'rect', ...box }, box.x - r, box.z - r, box.x + r, box.z + r);
+    // Pumps, posts and swings are low or thin enough for a camera to pass.
+    add({ kind: 'rect', ...box, tall: Math.min(box.hw, box.hd) >= 2 }, box.x - r, box.z - r, box.x + r, box.z + r);
   }
   for (const car of parkedCars()) {
     const r = Math.hypot(car.hw, car.hd);

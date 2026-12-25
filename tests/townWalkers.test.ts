@@ -6,7 +6,7 @@ import type { Mover } from '../src/police/people';
 import { clearanceAt } from '../src/patrol/town/ground';
 import { PROFILES, town } from '../src/patrol/town/layout';
 import { sampleAt } from '../src/patrol/town/path';
-import { beats, setOut, stepWalker, type Beat, type Walker } from '../src/patrol/town/walkers';
+import { beats, setOut, stepWalker, travelling, type Beat, type Walker } from '../src/patrol/town/walkers';
 
 const DT = 1 / 60;
 const all = beats(town());
@@ -25,6 +25,16 @@ describe('people on the sidewalks', () => {
       return b.out < kerb + 0.5 || b.out > walk - 0.3 || clearanceAt(b.x, b.z) < 0;
     };
     expect(all.filter(off).length / all.length).toBeLessThan(0.02);
+  });
+
+  it('sees a car coming backwards or sideways', () => {
+    const w = setOut(straight);
+    const away = { ...car(w, 9, 14), heading: car(w, 9, 14).heading + Math.PI };
+    expect(stepWalker(w, [away], DT).walker.mode).toBe('walk');
+    expect(stepWalker(w, [travelling(away, -14, 0)], DT).walker.mode).not.toBe('walk');
+    const slide = travelling({ ...away, heading: away.heading + Math.PI / 2 }, 0, 14);
+    expect(stepWalker(w, [slide], DT).walker.mode).not.toBe('walk');
+    expect([slide.halfLength, slide.halfWidth].map((v) => +v.toFixed(2))).toEqual([1, 2.5]);
   });
 
   it('walks up and down its own stretch', () => {

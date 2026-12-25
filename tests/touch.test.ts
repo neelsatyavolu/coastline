@@ -51,6 +51,16 @@ describe('driving by touch', () => {
     expect(touch.read()).toBeNull();
   });
 
+  it('keeps a pedal down when a second finger comes and goes', () => {
+    const { touch, gas } = setUp();
+    gas.send('pointerdown', 1);
+    gas.send('pointerdown', 2);
+    gas.send('pointerup', 2);
+    expect(touch.read()?.throttle).toBe(1);
+    gas.send('pointerup', 1);
+    expect(touch.read()).toBeNull();
+  });
+
   it('lets go when a menu opens, and presses the buttons as actions', () => {
     const { touch, act, spikes, brake } = setUp();
     brake.send('pointerdown', 4);

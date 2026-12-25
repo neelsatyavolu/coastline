@@ -13,6 +13,7 @@ import { speedOf } from '../../car/physics';
 import { SUSPECT_ID } from '../calls';
 import { createBreakables } from './breakables';
 import { createCrowd } from './crowd';
+import { travelling } from './walkers';
 import { createDebris } from './debris';
 import { plantFurniture } from './furniture';
 import { roadGeometry, walkGeometry, wallGeometry } from './geometry';
@@ -106,13 +107,14 @@ export const createTownScene: FeatureFactory = async ({ renderer, loader, sky, e
   /** The player's car, as the physics last reported it. */
   let own: CarSpec | null = null;
   /** Knocks down whatever a car's nose, middle and tail are over; says how many, and the share of its speed that leaves. */
-  const plough = (x: number, z: number, heading: number, vf: number, half: number) => {
+  const plough = (x: number, z: number, heading: number, vf: number, half: number, vr = 0) => {
     const sin = Math.sin(heading), cos = Math.cos(heading);
+    const vx = sin * vf + cos * vr, vz = sin * vr - cos * vf;
     let count = 0, keep = 1;
     for (const along of [half - 0.8, 0, 0.8 - half]) {
       for (const thing of breakables.smash(x + sin * along, z - cos * along, REACH)) {
-        debris.burst(thing, sin * vf, -cos * vf);
-        thing.broken?.(sin * vf, -cos * vf);
+        debris.burst(thing, vx, vz);
+        thing.broken?.(vx, vz);
         keep *= thing.keep ?? SCRUB;
         count++;
       }
@@ -125,9 +127,9 @@ export const createTownScene: FeatureFactory = async ({ renderer, loader, sky, e
   return {
     group,
     openView,
-    reset(car) {
+    reset(_car, keep) {
       // Not while putting a stuck cruiser back beside what it has just gone through.
-      if (car.vf <= 0) return;
+      if (keep) return;
       breakables.restore();
       debris.clear();
       lamps.clear();
@@ -137,20 +139,20 @@ export const createTownScene: FeatureFactory = async ({ renderer, loader, sky, e
     collide(car, _dt, spec) {
       own = spec;
       if (speedOf(car) < 1) return null;
-      const { count, keep } = plough(car.x, car.z, car.heading, car.vf, spec.halfLength);
+      const { count, keep } = plough(car.x, car.z, car.heading, car.vf, spec.halfLength, car.vr);
       if (!count) return null;
       for (let i = 0; i < count; i++) events.emit({ type: 'property' });
-      return { car: { ...car, vf: car.vf * keep }, impact: 0 };
+      return { car: { ...car, vf: car.vf * keep, vr: car.vr * keep }, impact: 0 };
     },
     update({ car, time: elapsed, dt, vehicles }) {
       // The suspect, backup and anyone shoved off the road go through things too.
       const loose = vehicles().filter((v) => (v.id < 0 || v.id >= SUSPECT_ID || v.stun > 0) && Math.abs(v.v) > 2);
       for (const v of loose) plough(v.u, -v.s, v.yaw + (v.dir < 0 ? Math.PI : 0), v.v, halfLength(v));
       const ahead = own ? bodyAhead(own) : 0;
-      const player = {
+      const player = travelling({
         x: car.x + Math.sin(car.heading) * ahead, z: car.z - Math.cos(car.heading) * ahead, heading: car.heading, speed: speedOf(car),
         halfLength: own?.halfLength ?? 2.5, halfWidth: own?.halfWidth ?? 1, player: true,
-      };
+      }, car.vf, car.vr);
       const forced = crowd.update(car.x, car.z, [player, ...loose.map(moverOf)], dt, Math.min(1, lens.uNight.value));
       for (let i = 0; i < forced; i++) events.emit({ type: 'crash', target: 'person', speed: player.speed });
       debris.update(dt);

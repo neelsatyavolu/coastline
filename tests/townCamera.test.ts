@@ -29,6 +29,12 @@ describe('the chase camera and walls', () => {
     }
   });
 
+  it('stops short of the landmarks too, but not of a pump or a post', () => {
+    const wide = t.sites.flatMap((s) => s.solids).filter((b) => Math.min(b.hw, b.hd) >= 2);
+    expect(wide.length).toBeGreaterThan(10);
+    for (const box of wide) expect(openView(box.x + Math.sin(box.yaw) * (box.hd + 2), box.z + Math.cos(box.yaw) * (box.hd + 2), box.x, box.z)).toBeLessThan(1);
+  });
+
   it('has the whole view on an open street', () => {
     const road = t.roads.find((r) => r.cls === 'arterial' && r.path.length > 300)!;
     const a = sampleAt(road.path, 150), b = sampleAt(road.path, 143);

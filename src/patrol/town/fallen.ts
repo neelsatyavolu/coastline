@@ -36,10 +36,12 @@ export function createFallen(group: THREE.Group, shape: THREE.BufferGeometry, ma
   return {
     fell(x, z, yaw, vx, vz) {
       if (posts.length === MOST) posts.shift();
-      const speed = Math.hypot(vx, vz) || 1;
+      const speed = Math.hypot(vx, vz);
+      if (speed < 0.1) [vx, vz] = [0, 0.1];
+      const way = Math.hypot(vx, vz);
       posts.push({
         x, z, vx: vx * 0.3, vz: vz * 0.3, angle: 0.04, spin: Math.min(2.2, 0.5 + speed * 0.05),
-        turn: new THREE.Quaternion().setFromAxisAngle(up, yaw), axis: new THREE.Vector3(vz / speed, 0, -vx / speed),
+        turn: new THREE.Quaternion().setFromAxisAngle(up, yaw), axis: new THREE.Vector3(vz / way, 0, -vx / way),
       });
       moving = true;
     },

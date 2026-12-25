@@ -42,7 +42,8 @@ export interface Simulation {
   /** `style` is how the car drives while it drives itself. */
   advance(dt: number, controls: Controls, settings: Settings, auto: boolean, style?: DriveStyle): Events;
   /** Return to the lane at rest, or start with a supplied rolling state. */
-  reset(s?: number | CarState): void;
+  /** `keep` when a car is only being put back on the road: the world stays as it has been left. */
+  reset(s?: number | CarState, keep?: boolean): void;
   /** The player has taken the wheel: what the car had begun is not theirs. */
   takeOver(): void;
 }
@@ -200,7 +201,7 @@ export function createSimulation(
       view = interpolate(previous, current, carry / STEP);
       return { shifts, impact, barrierSide, recovered, bumps };
     },
-    reset(start: number | CarState = -current.z) {
+    reset(start: number | CarState = -current.z, keep = false) {
       current = previous = view = idling(typeof start === 'number' ? spawn(start) : start);
       telemetry = AT_REST;
       carry = 0;
@@ -208,7 +209,7 @@ export function createSimulation(
       barriers.clear();
       drift.reset();
       bends.reset(-current.z);
-      for (const feature of features) feature.reset?.(current);
+      for (const feature of features) feature.reset?.(current, keep);
     },
     takeOver() {
       drift.reset();

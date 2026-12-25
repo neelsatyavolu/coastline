@@ -28,9 +28,9 @@ export type Headroom = (x: number, z: number) => number;
 /** The share of the way from one world point to another before a wall. */
 export type OpenView = (x0: number, z0: number, x1: number, z1: number) => number;
 
-/** The closest a wall can push the chase camera in, as a share of its distance, and how much higher it goes there, m. */
-const CLOSEST = 0.42;
-const CLOSE_LIFT = 1.5;
+/** The closest a wall can push the chase camera in, as a share of its distance, and how much it rises as it comes in, m. */
+const CLOSEST = 0.12;
+const CLOSE_LIFT = 2.6;
 
 export interface CameraRig {
   readonly camera: THREE.PerspectiveCamera;
@@ -131,7 +131,7 @@ export function createCameraRig(aspect: number): CameraRig {
     if (room < 0.999) {
       eye.x = car3.x + (eye.x - car3.x) * room;
       eye.z = car3.z + (eye.z - car3.z) * room;
-      eye.y += (1 - room) / (1 - CLOSEST) * CLOSE_LIFT;
+      eye.y += (1 - room) * CLOSE_LIFT;
     }
     aboveGround(eye, originS, 0.45);
     overTraffic(eye, originS, car3.y, dt);

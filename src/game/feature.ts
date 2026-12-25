@@ -147,7 +147,8 @@ export interface Feature {
    */
   autopilotLane?(car: CarState): { readonly now: number; readonly ahead: number } | null;
   /** The player's car has just been put back on the road, here. */
-  reset?(car: CarState): void;
+  /** `keep` when a car is only being put back on the road, with the world as it has been left. */
+  reset?(car: CarState, keep?: boolean): void;
   /**
    * The garage has put a different car on the road (paused or on the title
    * screen), just after `reset`. Police, damage and scoring hook in here.
