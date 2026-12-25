@@ -15,6 +15,8 @@ interface FoliageOptions {
   readonly bark?: THREE.Texture;
   /** Distances over which a near tree dissolves into its impostor. */
   readonly near?: THREE.IUniform<THREE.Vector2>;
+  /** Distances from the camera over which leaves appear, so a crown never hides the car behind it. */
+  readonly clear?: readonly [number, number];
   /** Scales `fade` while running. */
   readonly reach?: THREE.IUniform<number>;
 }
@@ -76,7 +78,7 @@ const flowerTest = `step(${FLOWER_CELLS.first - 0.5}, cell) * step(cell, ${FLOWE
  * Alpha-cut, wind-blown, backlit foliage. Per instance, `info` holds the atlas
  * cell, a tint and the baked sun visibility.
  */
-export function foliageMaterial({ atlas, sun, time, fade, bark, near, reach }: FoliageOptions): THREE.MeshLambertMaterial {
+export function foliageMaterial({ atlas, sun, time, fade, bark, near, reach, clear }: FoliageOptions): THREE.MeshLambertMaterial {
   const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, alphaTest: 0.42 });
   material.alphaToCoverage = true;
   const tree = bark !== undefined;
@@ -140,6 +142,7 @@ export function foliageMaterial({ atlas, sun, time, fade, bark, near, reach }: F
         ${TRANSLUCENCY_GLSL}`)
       .replace('#include <map_fragment>', `
         ${tree ? 'if (dissolve() < vLeafData.w) discard;' : ''}
+        ${clear ? `if (vBark.x > 0.5 && dissolve() >= smoothstep(${clear[0].toFixed(1)}, ${clear[1].toFixed(1)}, distance(vWorldPoint, cameraPosition))) discard;` : ''}
         vec4 leaf;
         if (vBark.x > 0.5) {
           leaf = texture(uAtlas, vLeaf);
@@ -165,7 +168,7 @@ export function foliageMaterial({ atlas, sun, time, fade, bark, near, reach }: F
         reflectedLight.indirectDiffuse += throughLeaves(diffuseColor.rgb, vWorldPoint, uSunWorld,
           vLeafData.y, vBark.x * ${tree ? '1.2' : 'mix(1.0, 0.25, vLeafData.w)'});`);
   };
-  material.customProgramCacheKey = () => `foliage-${fade}-${tree ? 'tree' : 'card'}`;
+  material.customProgramCacheKey = () => `foliage-${fade}-${tree ? 'tree' : 'card'}${clear ? `-clear${clear.join('-')}` : ''}`;
   return material;
 }
 

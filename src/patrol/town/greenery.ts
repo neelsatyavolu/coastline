@@ -13,6 +13,8 @@ import type { Instanced, Put } from './rings';
 
 /** Distances over which a full tree dissolves into its card. */
 const NEAR = new THREE.Vector2(85, 115);
+/** Leaves nearer the camera than the first are not drawn; it follows about 6 m behind the car. */
+const CLEAR = [6, 10] as const;
 const BUSHES = [0x5a7a3a, 0x6b8a44, 0x76913f, 0x557347];
 
 /** Street and yard trees are mostly broadleaf; the woods mix in pines and gums. */
@@ -35,7 +37,7 @@ export function plantTrees(t: Town, instanced: Instanced, { renderer, atlas, bar
   const shapes = Object.fromEntries(TREE_KINDS.map((kind, k) => [kind,
     Array.from({ length: IMPOSTOR_VARIANTS }, (_, v) => treeGeometry(kind, 827 + k * 31 + v * 7))])) as Record<TreeKind, THREE.BufferGeometry[]>;
   const map = bakeImpostors(renderer, atlas, bark, shapes);
-  const leaves = foliageMaterial({ atlas, bark, sun, time, fade: 0, near });
+  const leaves = foliageMaterial({ atlas, bark, sun, time, fade: 0, near, clear: CLEAR });
   const depth = foliageDepthMaterial(atlas);
   const full = new Map<string, Put>();
   const cards = instanced(impostorGeometry(), impostorMaterial(map, sun, near), { extras: { info: 4 } });
