@@ -28,19 +28,35 @@ const headingAt = (road: Road, s: number, dir: number): number => {
   return headingOf(p.tx * dir, p.tz * dir);
 };
 
-/** Shortest way by road, or null when either end is far from any street. */
-export function routeTo(x: number, z: number, tx: number, tz: number): Route | null {
+/** What turning round in the street is worth in metres. The divided roads cannot be turned round on at all. */
+const TURN_ROUND = 160;
+
+interface End { readonly x: number; readonly z: number; readonly heading?: number }
+
+/** 1 or -1 for the way a heading runs along a road. */
+function way(road: Road, s: number, heading: number): number {
+  const p = sampleAt(road.path, s);
+  return Math.sin(heading) * p.tx - Math.cos(heading) * p.tz >= 0 ? 1 : -1;
+}
+
+/** Shortest way by road, or null when either end is far from any street. A heading at either end
+ * says which way that car faces, and so which side of a divided road it is on. */
+export function routeTo(from: End, to: End): Route | null {
   const t = town();
-  const here = nearestRoad(x, z, 120), there = nearestRoad(tx, tz, 120);
+  const here = nearestRoad(from.x, from.z, 120), there = nearestRoad(to.x, to.z, 120);
   if (!here || !there) return null;
   const start = t.roads[here.road]!, goal = t.roads[there.road]!;
-  if (start === goal) return { points: stretch(start, here.s, there.s), length: Math.abs(there.s - here.s), turn: null };
+  const penalty = (road: Road) => (road.cls === 'highway' ? 1e5 : TURN_ROUND);
+  const facing = from.heading === undefined ? 0 : way(start, here.s, from.heading);
+  const theirs = to.heading === undefined || goal.cls !== 'highway' ? 0 : way(goal, there.s, to.heading);
+  const direct = Math.sign(there.s - here.s) || 1;
+  if (start === goal && (start.cls !== 'highway' || !facing || facing === direct || Math.abs(there.s - here.s) < 60)) return { points: stretch(start, here.s, there.s), length: Math.abs(there.s - here.s), turn: null };
 
   const cost = t.nodes.map(() => Infinity);
   const via: (Road | null)[] = t.nodes.map(() => null);
   const open = new Set<number>([start.from, start.to]);
-  cost[start.from] = here.s;
-  cost[start.to] = Math.min(cost[start.to]!, start.path.length - here.s);
+  cost[start.from] = here.s + (facing === 1 ? penalty(start) : 0);
+  cost[start.to] = Math.min(cost[start.to]!, start.path.length - here.s + (facing === -1 ? penalty(start) : 0));
   while (open.size) {
     let at = -1;
     for (const n of open) if (at < 0 || cost[n]! < cost[at]!) at = n;
@@ -55,7 +71,8 @@ export function routeTo(x: number, z: number, tx: number, tz: number): Route | n
       open.add(far);
     }
   }
-  const viaFrom = cost[goal.from]! + there.s, viaTo = cost[goal.to]! + goal.path.length - there.s;
+  const viaFrom = cost[goal.from]! + there.s + (theirs === -1 ? penalty(goal) : 0);
+  const viaTo = cost[goal.to]! + goal.path.length - there.s + (theirs === 1 ? penalty(goal) : 0);
   if (!Number.isFinite(Math.min(viaFrom, viaTo))) return null;
   let node = viaFrom <= viaTo ? goal.from : goal.to;
   const legs: { road: Road; from: number; to: number }[] = [
@@ -78,7 +95,10 @@ export function routeTo(x: number, z: number, tx: number, tz: number): Route | n
       - headingAt(a.road, a.to, Math.sign(a.to - a.from) || 1));
     if (Math.abs(angle) > 0.45) turn = { side: angle > 0 ? 'right' : 'left', distance: gone, street: b.road.name };
   }
-  return { points: legs.flatMap((leg) => stretch(leg.road, leg.from, leg.to)), length: Math.min(viaFrom, viaTo), turn };
+  return {
+    points: legs.flatMap((leg) => stretch(leg.road, leg.from, leg.to)),
+    length: legs.reduce((sum, leg) => sum + Math.abs(leg.to - leg.from), 0), turn,
+  };
 }
 
 /** What the maps draw over the streets; set by the patrol as it works the way out. */

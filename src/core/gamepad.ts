@@ -16,11 +16,12 @@ const PEDAL_FLOOR = 0.98;
 
 const BUTTON = {
   handbrake: 0, race: 1, reset: 2, camera: 3, shiftDown: 4, shiftUp: 5, brake: 6, throttle: 7, menu: 9,
-  dpadLeft: 14, dpadRight: 15,
+  dpadUp: 12, dpadDown: 13, dpadLeft: 14, dpadRight: 15,
 } as const;
 const PRESSES: ReadonlyArray<readonly [number, Action]> = [
   [BUTTON.camera, 'camera'], [BUTTON.reset, 'reset'], [BUTTON.race, 'race'], [BUTTON.menu, 'menu'],
   [BUTTON.dpadLeft, 'targetPrev'], [BUTTON.dpadRight, 'targetNext'],
+  [BUTTON.dpadUp, 'roadblock'], [BUTTON.dpadDown, 'spikes'],
 ];
 
 /** The parts of a browser `Gamepad` that are read. */

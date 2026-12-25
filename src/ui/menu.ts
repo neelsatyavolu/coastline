@@ -4,6 +4,8 @@ import { browserPad } from '../core/gamepad';
 import { parsePreferences, type Preferences } from '../core/settings';
 import { loadProgress } from '../game/progress';
 import { patrolRoad } from '../world/roadProfile';
+import type { PatrolMode } from '../patrol/feature';
+import { bestShift } from '../patrol/shiftSheet';
 import type { GarageChoice } from '../garage/choice';
 import { applyIntent, createPadMenu } from '../garage/padMenu';
 import { createGarageScreen } from '../garage/screen';
@@ -28,7 +30,7 @@ export interface Menu {
 }
 
 export interface MenuEvents {
-  start(watch: boolean, roadside?: boolean): void;
+  start(watch: boolean, beat?: PatrolMode): void;
   resume(): void;
   pause(): void;
   change(next: Preferences): void;
@@ -85,6 +87,9 @@ export function createMenu(initial: Preferences, choice: GarageChoice, on: MenuE
   const refresh = (): void => {
     const progress = loadProgress();
     garage.setPoints(progress.points);
+    const best = patrol ? bestShift() : 0;
+    element('shift-record').hidden = !best;
+    element('shift-record').textContent = `Best shift: ${best.toLocaleString('en-US')} points`;
     for (const id of ['start-records', 'pause-records']) drawRecords(element(id), progress, preferences.units);
   };
 
@@ -131,8 +136,9 @@ export function createMenu(initial: Preferences, choice: GarageChoice, on: MenuE
     if (!busy) action();
   };
 
-  element('drive').addEventListener('click', go(() => on.start(false)));
-  element('roadside').addEventListener('click', go(() => on.start(false, true)));
+  element('drive').addEventListener('click', go(() => on.start(false, patrol ? 'shift' : 'chase')));
+  element('chase').addEventListener('click', go(() => on.start(false, 'chase')));
+  element('roadside').addEventListener('click', go(() => on.start(false, 'roadside')));
   element('watch').addEventListener('click', go(() => on.start(true)));
   element('resume').addEventListener('click', () => on.resume());
   element('garage-done').addEventListener('click', () => on.resume());

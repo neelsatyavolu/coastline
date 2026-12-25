@@ -92,6 +92,8 @@ export interface Town {
   readonly sites: readonly Site[];
 }
 
+/** Least room between a tree and the edge of any road, m. */
+const EDGE_ROOM = 2.4;
 const SEED = 20261213;
 const SPACING = 870;
 const SIZE = 7;
@@ -575,7 +577,16 @@ export function buildTown(seed = SEED): Town {
       }
     }
   }
-  return withSites({ roads, nodes, lots, pads, trees, lamps, walls });
+  // At a corner, a tree beside one road can stand against the edge of the other, where cars pass at speed.
+  const kerbsides = new SegmentIndex(roads.map((r) => r.path), 40);
+  roads.forEach((r) => kerbsides.add(r.id));
+  const clear = trees.filter((tree) => {
+    const hit = kerbsides.nearest(tree.x, tree.z, 30);
+    return !hit || !roads.some((r) => (r.from === roads[hit.road]!.from || r.from === roads[hit.road]!.to
+      || r.to === roads[hit.road]!.from || r.to === roads[hit.road]!.to)
+      && project(r.path, tree.x, tree.z).distance < PROFILES[r.cls].walk + EDGE_ROOM);
+  });
+  return withSites({ roads, nodes, lots, pads, trees: clear, lamps, walls });
 }
 
 let built: Town | null = null;

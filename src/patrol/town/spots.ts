@@ -50,15 +50,15 @@ export function callSpot(kinds: readonly SiteKind[], from: { x: number; z: numbe
   const sites = t.sites.filter((site) => kinds.includes(site.kind)).flatMap((site) => {
     const hit = nearestRoad(site.x, site.z, 80);
     const road = hit && t.roads[hit.road]!;
-    return hit && road && road.path.length > 110 && reach(site.x, site.z) > NEAR && reach(site.x, site.z) < FAR
+    return hit && road && road.cls !== 'highway' && road.path.length > 110 && reach(site.x, site.z) > NEAR && reach(site.x, site.z) < FAR
       ? [place(road, hit.s, site.kind)] : [];
   });
   if (sites.length) return sites[Math.floor(random() * sites.length)]!;
   const roads = t.roads.filter((road) => {
     const p = sampleAt(road.path, road.path.length / 2);
-    return road.cls !== 'local' && road.path.length > 160 && reach(p.x, p.z) > NEAR && reach(p.x, p.z) < FAR;
+    return road.cls === 'arterial' && road.path.length > 160 && reach(p.x, p.z) > NEAR && reach(p.x, p.z) < FAR;
   });
-  const pool = roads.length ? roads : t.roads.filter((road) => road.path.length > 160);
+  const pool = roads.length ? roads : t.roads.filter((road) => road.cls === 'arterial' && road.path.length > 160);
   const road = pool[Math.floor(random() * pool.length)]!;
   return place(road, road.path.length * (0.35 + random() * 0.3), null);
 }

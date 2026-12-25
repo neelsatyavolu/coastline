@@ -19,10 +19,37 @@
         <button id="menu-button" type="button">Menu <kbd>Esc</kbd></button>
       </div>
       <section id="pursuit" hidden>
-        <strong id="pursuit-title" role="status"></strong>
+        <p id="pursuit-call" hidden></p>
+        <p class="pursuit-head"><strong id="pursuit-title" role="status"></strong> <span id="pursuit-figure"></span></p>
         <p id="pursuit-detail"></p>
-        <p id="pursuit-backup"></p>
         <p id="pursuit-status"></p>
+        <dl class="gauges">
+          <div id="gauge-gap" class="gauge" hidden><dt>Gap</dt><dd><i></i></dd><dd id="gauge-gap-text"></dd></div>
+          <div id="gauge-suspect" class="gauge" hidden><dt>Suspect’s car</dt><dd><i></i></dd><dd id="gauge-suspect-text"></dd></div>
+          <div id="gauge-cruiser" class="gauge" hidden><dt>Your car</dt><dd><i></i></dd><dd id="gauge-cruiser-text"></dd></div>
+        </dl>
+        <p id="pursuit-gear" hidden>
+          <span id="gear-spikes"><kbd>B</kbd> Spikes <b id="gear-spikes-wait"></b></span>
+          <span id="gear-roadblock"><kbd>G</kbd> Roadblock <b id="gear-roadblock-wait"></b></span>
+        </p>
+        <p id="pursuit-backup"></p>
+      </section>
+      <ul id="feed" aria-hidden="true"></ul>
+      <div id="turn" hidden>
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M33 44V25c0-5-3-8-8-8H16M24 7 13 17l11 10" /></svg>
+        <p><strong id="turn-title"></strong><span id="turn-detail"></span></p>
+      </div>
+      <div id="bearing" hidden aria-hidden="true"><svg viewBox="0 0 32 48"><path d="M26 4 6 24l20 20" /></svg></div>
+      <p id="radio" role="status"></p>
+      <section id="shift-over" aria-labelledby="shift-title" hidden>
+        <div class="shift-head">
+          <strong id="shift-grade"></strong>
+          <div><h2 id="shift-title">Shift over</h2><p id="shift-points"></p></div>
+        </div>
+        <p id="shift-best"></p>
+        <ol id="shift-calls"></ol>
+        <button id="shift-again" class="sign" type="button">Start another shift</button>
+        <p class="shift-keys">or press <kbd>R</kbd>, <kbd>X</kbd> on a gamepad</p>
       </section>
       <div class="postmile" aria-label="Distance driven">
         <span id="distance-unit">mi</span>
@@ -112,7 +139,11 @@
           </div>
           <div class="go">
             <button id="drive" class="sign" type="button">Drive</button>
-            <button id="roadside" class="patrol-only plain" type="button">Roadside patrol</button>
+            <div class="go-more patrol-only">
+              <button id="chase" class="town-only plain" type="button">One quick chase</button>
+              <button id="roadside" class="plain" type="button">Roadside patrol</button>
+            </div>
+            <p id="shift-record" class="patrol-only town-only" hidden></p>
             <div class="go-more alone-only">
               <button id="watch" class="plain" type="button">Watch it drive itself</button>
               <button id="friends" class="plain" type="button">Play with friends</button>
@@ -120,7 +151,7 @@
               <button id="race" class="plain" type="button">Race the AI</button>
             </div>
           </div>
-          <p class="patrol-only">Click a car or use <kbd>Z</kbd> / <kbd>X</kbd> to select it. <kbd>Enter</kbd> lights it up, then cycles sirens. Hold <kbd>J</kbd> for the air horn. <kbd>R</kbd> restarts. <a href="./">Leave patrol</a></p>
+          <p class="patrol-only"><a href="./">Leave patrol</a></p>
           <p class="touch-note">Driving needs a keyboard or a gamepad. <span class="free-drive">On this device you can watch.</span></p>
           <p class="short-keys"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or the arrows drive, <kbd>Space</kbd> drifts, <kbd>C</kbd> changes camera, <kbd>Esc</kbd> pulls over.</p>
           <details class="help">
@@ -132,6 +163,12 @@
               <div><dt><kbd>Space</kbd></dt><dd>Handbrake drift</dd></div>
               <div><dt><kbd>C</kbd> or <kbd>1</kbd>–<kbd>7</kbd></dt><dd>Change camera</dd></div>
               <div class="free-drive"><dt><kbd>R</kbd></dt><dd>Back on road, repair</dd></div>
+              <div class="patrol-only town-only"><dt><kbd>B</kbd></dt><dd>Spikes ahead of the suspect</dd></div>
+              <div class="patrol-only town-only"><dt><kbd>G</kbd></dt><dd>Roadblock ahead of the suspect</dd></div>
+              <div class="patrol-only"><dt><kbd>Enter</kbd></dt><dd>Change the siren, or light up a driver on roadside patrol</dd></div>
+              <div class="patrol-only"><dt><kbd>J</kbd></dt><dd>Air horn</dd></div>
+              <div class="patrol-only"><dt><kbd>Z</kbd> <kbd>X</kbd></dt><dd>Choose a car on roadside patrol</dd></div>
+              <div class="patrol-only"><dt><kbd>R</kbd></dt><dd>New chase<span class="town-only">; on a shift, back on the road</span></dd></div>
               <div><dt><kbd>O</kbd></dt><dd>Photo mode</dd></div>
               <div><dt><kbd>Esc</kbd></dt><dd>Pull over: settings, radio and the garage</dd></div>
               <div class="alone-only"><dt><kbd>Enter</kbd></dt><dd>Race a rival you stop beside</dd></div>
@@ -141,9 +178,9 @@
             </dl>
             <p class="help-note free-drive"><strong>Sharp bends.</strong> A yellow plate at the top left names the bend, its safe speed and how far off it is. It turns red when you can no longer brake in time.</p>
             <p class="help-note free-drive"><strong>Road strip.</strong> The strip above the distance marker shows the next 600 m: you are the yellow arrow, other traffic white, oncoming grey.</p>
-            <p class="help-note patrol-only town-only"><strong>City map.</strong> Follow the amber dot. The blue arrow shows your heading and the blue dot marks backup. If you miss a turn, look for another route around the block.</p>
+            <p class="help-note patrol-only town-only"><strong>City map.</strong> The amber dot is the suspect, the blue dots are other units, and the amber line is the way there. Stop at a green or blue square, a gas station or the police station, to have the cruiser repaired.</p>
             <p class="help-note alone-only"><strong>Police.</strong> To bust you they have to shut you in front, behind and on both sides, with a barrier or a stopped vehicle counting as a side, and hold you there. Ram or reverse out. A front corner tapped into a car’s rear quarter above 40 km/h spins it.</p>
-            <p class="help-note"><strong>Gamepad.</strong> Left stick and triggers drive, A handbrake, bumpers shift, Y camera, X reset, B <span class="free-drive">races a rival you stop beside</span><span class="patrol-only">lights up a driver or cycles sirens, D-pad left/right selects a car, left stick click sounds the air horn</span>, Start pulls over. In menus the d-pad or stick moves, A chooses, B goes back.</p>
+            <p class="help-note"><strong>Gamepad.</strong> Left stick and triggers drive, A handbrake, bumpers shift, Y camera, X reset, B <span class="free-drive">races a rival you stop beside</span><span class="patrol-only">lights up a driver or cycles sirens, D-pad left/right selects a car, D-pad down lays spikes, D-pad up calls a roadblock, left stick click sounds the air horn</span>, Start pulls over. In menus the d-pad or stick moves, A chooses, B goes back.</p>
           </details>
           <details class="help records" id="start-records"><summary>Points and records</summary></details>
         </div>
@@ -162,7 +199,7 @@
           </div>
           <p><span class="invite-note" role="status">Send this link to up to three friends.</span> <a href="./">Leave the drive</a></p>
         </div>
-        <p class="patrol-only">Click a car or use <kbd>Z</kbd> / <kbd>X</kbd> to select it. <kbd>Enter</kbd> lights it up, then cycles sirens. Hold <kbd>J</kbd> for the air horn. <kbd>R</kbd> restarts. <a href="./">Leave patrol</a></p>
+        <p class="patrol-only"><span class="town-only"><kbd>B</kbd> lays spikes and <kbd>G</kbd> calls a roadblock ahead of the suspect. </span><kbd>Enter</kbd> changes the siren, and <kbd>J</kbd> sounds the air horn. <kbd>R</kbd> starts a new chase<span class="town-only">, or puts you back on the road during a shift</span>. On roadside patrol, click a car or use <kbd>Z</kbd> and <kbd>X</kbd> to choose it, then <kbd>Enter</kbd> to light it up. <a href="./">Leave patrol</a></p>
         <button id="open-garage" class="garage-link" type="button">
           <span class="garage-link-title">Garage</span>
           <span id="garage-summary" class="garage-link-summary"></span>
@@ -220,7 +257,7 @@
           <div class="room-only"><dt><kbd>T</kbd></dt><dd>Jump to a friend</dd></div>
         </dl>
         <p class="pad-note free-drive">A yellow plate at the top left warns of a sharp bend and turns red when it is too late to brake. The strip at the bottom left is the road ahead.</p>
-        <p class="pad-note patrol-only town-only">The city map turns with you. Follow the amber dot to find the suspect. The blue dot marks backup.</p>
+        <p class="pad-note patrol-only town-only">On the map, the amber dot is the suspect and the amber line is the way there. Stop at a green or blue square for repairs.</p>
         <p class="pad-note">Gamepad: left stick and triggers drive, A handbrake, bumpers shift, Y camera, X reset, B <span class="free-drive">race</span><span class="patrol-only">siren</span>, Start menu. In menus the d-pad moves, A chooses, B goes back.</p>
         <p class="credits">
           Cars, all from Sketchfab and optimised for the web:

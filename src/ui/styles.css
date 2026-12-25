@@ -200,15 +200,96 @@ body.in-patrol #drive { display: block; }
 body.patrol-cockpit .cluster { display: none; }
 body.in-patrol h1 { font-size: clamp(52px, 7vw, 84px); }
 #pursuit {
-  position: absolute; right: var(--edge); top: calc(var(--edge) + 76px);
-  background: rgb(7 19 24 / 78%); padding: 8px 16px; border-radius: 6px;
-  border: 2px solid var(--fog); text-align: right; font-variant-numeric: tabular-nums;
+  position: absolute; right: var(--edge); top: calc(var(--edge) + 56px); width: min(340px, calc(100vw - 2 * var(--edge)));
+  background: rgb(7 19 24 / 78%); padding: 12px 16px; border-radius: 6px;
+  border: 2px solid var(--fog); font-variant-numeric: tabular-nums;
 }
-#pursuit-title { font-size: 22px; font-weight: 600; }
+#pursuit > * + * { margin-top: 4px; }
+#pursuit-call { font-size: 15px; font-weight: 500; color: var(--haze); }
+.pursuit-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+#pursuit-title { font-size: 24px; font-weight: 600; line-height: 1.15; }
+#pursuit-figure { font-size: 20px; font-weight: 600; white-space: nowrap; }
+#pursuit-detail { font-size: 16px; font-weight: 500; }
+#pursuit-status { font-size: 19px; font-weight: 600; line-height: 1.25; color: var(--line); }
 #pursuit-backup { font-size: 15px; color: var(--haze); }
-#pursuit-status { font-size: 15px; color: var(--line); }
+.gauges { display: grid; gap: 4px; }
+.gauges:not(:has(.gauge:not([hidden]))) { display: none; }
+#pursuit > .gauges { margin-top: 8px; }
+.gauge { display: grid; grid-template-columns: 84px 1fr 92px; align-items: center; gap: 8px; font-size: 15px; font-weight: 500; }
+.gauge dt { color: var(--haze); }
+.gauge dd:last-child { text-align: right; }
+.gauge i { display: block; height: 8px; border-radius: 2px; background: linear-gradient(90deg, var(--fill, var(--fog)) calc(var(--value, 1) * 100%), rgb(241 244 240 / 20%) 0); }
+#gauge-gap { --fill: var(--line); }
+.gauge.warn { --fill: var(--redline) !important; }
+#pursuit > #pursuit-gear { display: flex; gap: 8px 20px; flex-wrap: wrap; margin-top: 8px; font-size: 15px; font-weight: 500; }
+#pursuit-gear span { color: var(--haze); }
+#pursuit-gear b { font-weight: 500; }
+#pursuit-gear .ready { color: var(--fog); }
+#pursuit-gear .ready b { color: var(--line); }
 #pursuit.losing { border-color: var(--redline); }
-#pursuit.losing #pursuit-title { color: var(--redline); }
+#pursuit.losing #pursuit-status { color: var(--redline); }
+#pursuit.holding { border-color: var(--line); background: linear-gradient(90deg, rgb(255 178 46 / 26%) calc(var(--hold) * 100%), transparent 0), rgb(7 19 24 / 78%); }
+
+/* The suspect's next turn, or ours on the way to a call, as a guide sign. */
+#turn {
+  position: absolute; left: 50%; top: var(--edge); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 12px; padding: 8px 20px 8px 12px;
+  background: var(--sign); border: 2px solid var(--fog); border-radius: 6px; box-shadow: 0 0 0 3px var(--sign);
+}
+#turn[data-side='right'] { flex-direction: row-reverse; padding: 8px 12px 8px 20px; }
+#turn svg { width: 52px; height: 52px; }
+#turn[data-side='right'] svg { transform: scaleX(-1); }
+#turn path, #bearing path { fill: none; stroke: currentColor; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+#turn strong { display: block; font-size: 24px; font-weight: 600; line-height: 1.1; }
+#turn span { font-size: 18px; font-variant-numeric: tabular-nums; }
+body.mirrored #turn { top: calc(var(--edge) + var(--mirror) / 4 + 14px); }
+
+/* Which way a suspect out of view is. */
+#bearing {
+  position: absolute; top: 46%; padding: 12px 10px; color: var(--line);
+  background: rgb(7 19 24 / 70%); border-radius: 6px;
+}
+#bearing svg { display: block; width: 26px; height: 40px; }
+#bearing[data-side='left'] { left: var(--edge); }
+#bearing[data-side='right'] { right: var(--edge); }
+#bearing[data-side='right'] svg { transform: scaleX(-1); }
+#bearing.behind { color: var(--redline); }
+
+#feed {
+  position: absolute; left: 50%; top: 24%; transform: translateX(-50%); list-style: none; text-align: center;
+  font-size: 24px; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; color: var(--line);
+  text-shadow: 0 1px 6px rgb(7 19 24 / 90%), 0 0 2px var(--sea);
+}
+#feed li { animation: earned 2.6s ease-out both; }
+#feed .loss { color: var(--redline); }
+@keyframes earned { 0% { opacity: 0; translate: 0 10px; } 8%, 70% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
+
+#radio {
+  position: absolute; left: 50%; bottom: var(--edge); transform: translateX(-50%); width: max-content; max-width: min(46ch, 40vw);
+  padding: 8px 16px; border-radius: 6px; background: rgb(7 19 24 / 78%); border-left: 4px solid var(--line);
+  font-size: 18px; font-weight: 500; line-height: 1.3; opacity: 0; transition: opacity 0.25s;
+}
+#radio.shown { opacity: 1; }
+
+#shift-over {
+  position: absolute; left: var(--edge); top: 50%; transform: translateY(-50%); width: min(440px, calc(100vw - 2 * var(--edge)));
+  max-height: calc(100vh - 2 * var(--edge)); overflow-y: auto;
+  padding: 24px; background: rgb(7 19 24 / 92%); border: 2px solid var(--fog); border-radius: 6px;
+}
+#shift-over > * + * { margin-top: 16px; }
+.shift-head { display: flex; align-items: center; gap: 20px; }
+#shift-grade { font-size: 96px; font-weight: 600; line-height: 0.85; color: var(--line); }
+#shift-title { font-size: 34px; }
+#shift-points { font-size: 22px; font-weight: 500; }
+#shift-calls { list-style: none; display: grid; gap: 8px; font-variant-numeric: tabular-nums; }
+#shift-calls li { border-top: 1px solid rgb(241 244 240 / 22%); padding-top: 8px; }
+#shift-calls p { display: flex; justify-content: space-between; gap: 16px; line-height: 1.3; }
+#shift-calls .lines { display: block; font-size: 15px; color: var(--haze); }
+#shift-calls .lost span { color: var(--redline); }
+.shift-keys { font-size: 15px; color: var(--haze); }
+#shift-over #shift-again { margin: 20px 4px 0; }
+body:has(#shift-over:not([hidden])) :is(.minimap, .postmile, #radio) { visibility: hidden; }
+#shift-record { font-size: 16px; color: var(--haze); }
 
 /* A drive shared with friends: the sky is the link creator's, and there is no traffic. */
 body:not(.in-room) .room-only { display: none !important; }
@@ -341,7 +422,7 @@ body.in-race .postmile { display: none; }
 .popup-total { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* Watching the director's cut: only the way out stays on screen. */
-#hud.quiet :is(.postmile, .cluster, .bend-callout, .minimap, .challenges) { visibility: hidden; }
+#hud.quiet :is(#pursuit, #turn, #bearing, #feed, #radio, .postmile, .cluster, .bend-callout, .minimap, .challenges) { visibility: hidden; }
 
 /* A hit darkens and reddens the edges for a moment. */
 #jolt {
@@ -376,6 +457,13 @@ body.in-race .postmile { display: none; }
   .records-figures { grid-template-columns: 1fr; }
   .car-name { font-size: 30px; }
   body.mirrored #pursuit { top: calc(var(--edge) + var(--mirror) / 4 + 62px); }
+  #pursuit { width: min(290px, 62vw); padding: 8px 12px; }
+  #pursuit-title { font-size: 20px; }
+  #pursuit-status { font-size: 16px; }
+  .gauge { grid-template-columns: 72px 1fr 76px; font-size: 14px; }
+  #turn { top: auto; bottom: 44%; }
+  #radio { bottom: calc(var(--edge) + 250px); max-width: calc(100vw - 2 * var(--edge)); font-size: 16px; }
+  #feed { top: 48%; font-size: 20px; }
   /* The car shows in the clear band above the column; scroll for the rest. */
   #start .column, #pause-garage { margin: auto 0 0; padding-top: max(32px, 36vh); padding-bottom: 32px; }
   .keys div { grid-template-columns: 140px 1fr; }

@@ -16,8 +16,8 @@ import { createCarSwap } from '../garage/carSwap';
 import { rememberPatrolCar, withChoice, type GarageChoice } from '../garage/choice';
 import { createTurntable } from '../garage/turntable';
 import { TOWN_GROUND } from '../patrol/town/ground';
-import { park } from '../patrol/roadside';
-import { OPENING, PATROL_START, rolling } from '../patrol/pursuit';
+import type { PatrolMode } from '../patrol/feature';
+import { PATROL_START } from '../patrol/pursuit';
 import { patrolRoad } from '../world/roadProfile';
 import { createPhotoSession } from '../photo/session';
 import { createRadio } from '../radio/radio';
@@ -47,7 +47,7 @@ type Phase = 'title' | 'driving' | 'paused' | 'photo';
 
 export interface Game {
   readonly menu: {
-    start(watch: boolean, roadside?: boolean): void; resume(): void; pause(): void; change(next: Preferences): void;
+    start(watch: boolean, beat?: PatrolMode): void; resume(): void; pause(): void; change(next: Preferences): void;
     /** The garage picked a car or paint. */
     choose(next: GarageChoice): void;
     ui(cue: 'hover' | 'click'): void;
@@ -70,8 +70,9 @@ export function createGame(
   // Patrol in the town, not on the coast highway: its own ground, no floating origin, a grid map.
   const town = patrol && patrolRoad;
   const patrolFeature = stage.features.find((feature) => feature.patrolReport);
-  let roadside = false;
-  const patrolSpawn = () => roadside ? park() : rolling(stage.entry.spec, PATROL_START, OPENING.cruiser);
+  const patrolControl = patrolFeature?.patrol;
+  let beat: PatrolMode = 'chase';
+  const patrolSpawn = () => patrolControl!.begin(beat, stage.entry.spec);
   const startS = patrol ? PATROL_START : 60;
   const simulation = createSimulation(startS, stage.features, stage.events);
   let spec = stage.entry.spec;
@@ -161,7 +162,7 @@ export function createGame(
   const input = createInput(renderer.domElement, {
     action: (a) => act(a),
     pick(x, y) {
-      if (!roadside || phase !== 'driving') return;
+      if (beat !== 'roadside' || phase !== 'driving') return;
       const ray = new THREE.Raycaster();
       ray.setFromCamera(new THREE.Vector2(2 * x / innerWidth - 1, 1 - 2 * y / innerHeight), rig.camera);
       return patrolFeature?.pickTarget?.(ray.ray);
@@ -201,7 +202,7 @@ export function createGame(
     spec = entry.spec;
     rig.setCar(entry);
     // The new car starts at rest in its lane where the old one was.
-    simulation.reset();
+    simulation.reset(patrolControl && phase !== 'title' ? patrolControl.recover(spec, simulation.view) : undefined);
     rig.snap();
     for (const feature of stage.features) feature.carChanged?.(entry);
     audio?.setCar(entry.spec.id as CarId);
@@ -297,12 +298,18 @@ export function createGame(
     } else if (action.startsWith('view')) {
       setView(Number(action.slice(4)) - 1);
     } else if (action === 'reset') {
+      if (patrolControl?.onShift) {
+        simulation.reset(patrolControl.recover(spec, simulation.view));
+        rig.snap();
+        hud.announce('Back on the road');
+        return;
+      }
       if (patrol) {
         simulation.reset(patrolSpawn());
         damage.reset();
         setOff = simulation.distance;
         rig.snap();
-        hud.announce(roadside ? 'On patrol' : 'New pursuit');
+        hud.announce(beat === 'roadside' ? 'On patrol' : beat === 'shift' ? 'New shift' : 'New pursuit');
         return;
       }
       simulation.reset();
@@ -329,6 +336,8 @@ export function createGame(
       hud.visible = !hud.visible;
     } else if (action === 'targetPrev' || action === 'targetNext') {
       patrolFeature?.cycleTarget?.(action === 'targetPrev' ? -1 : 1);
+    } else if (action === 'spikes' || action === 'roadblock') {
+      patrolControl?.call(action);
     } else if (action === 'race') {
       for (const feature of stage.features) feature.interact?.();
     } else if (action === 'warp') {
@@ -346,7 +355,7 @@ export function createGame(
     // Read first: the gamepad's Start button may pause or resume during this call.
     const controls = input.read();
     const running = phase === 'driving' || phase === 'title';
-    const step = running ? dt : 0;
+    const step = running ? dt * (patrolControl?.rate ?? 1) : 0;
     time += step;
 
     if (phase === 'driving' && auto && (controls.steer || controls.throttle || controls.brake || controls.handbrake)) {
@@ -623,12 +632,14 @@ export function createGame(
     });
   }
 
+  if (patrolControl) patrolControl.restart = () => act('reset');
+
   return {
     menu: {
-      start(watch, parked = false) {
+      start(watch, next = 'chase') {
         if (phase !== 'title' || swap.busy) return;
         phase = 'driving';
-        roadside = patrol && parked;
+        beat = next;
         if (patrol) watch = false;
         auto = watch;
         // Patrol starts at speed. Watching carries on from where the tour is.
@@ -640,7 +651,7 @@ export function createGame(
         input.driving = true;
         hud.visible = true;
         menu.hideStart();
-        setView(roadside ? 2 : watch ? 6 : 0);
+        setView(patrol && beat === 'roadside' ? 2 : watch ? 6 : 0);
         let startedCar = spec.id as CarId;
         startAudio(preferences.volume, {
           initialCar: () => {

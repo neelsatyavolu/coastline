@@ -83,7 +83,7 @@ describe('where calls come in', () => {
   it('finds a way by road and names the first turn', () => {
     const a = openings()[0]!, b = openings().at(-1)!;
     const from = onRoad(a.road, a.s, a.dir, 2), to = onRoad(b.road, b.s, b.dir, 2);
-    const route = routeTo(from.x, from.z, to.x, to.z)!;
+    const route = routeTo(from, to)!;
     expect(route.length).toBeGreaterThan(Math.hypot(from.x - to.x, from.z - to.z) * 0.95);
     expect(Math.hypot(route.points[0]! - from.x, route.points[1]! - from.z)).toBeLessThan(6);
     expect(Math.hypot(route.points.at(-2)! - to.x, route.points.at(-1)! - to.z)).toBeLessThan(6);
@@ -91,6 +91,26 @@ describe('where calls come in', () => {
       expect(Math.hypot(route.points[i]! - route.points[i - 2]!, route.points[i + 1]! - route.points[i - 1]!)).toBeLessThan(45);
     }
     expect(route.turn && town().roads.some((r) => r.name === route.turn!.street)).toBe(true);
+  });
+});
+
+describe('routes on divided roads', () => {
+  it('never sends a car back through the barrier it is driving beside', () => {
+    const road = town().roads.find((r) => r.cls === 'highway' && r.path.length > 500)!;
+    const here = onRoad(road, 300, 1, 5), behind = onRoad(road, 60, -1, 5);
+    const route = routeTo(here, behind)!;
+    // On to the next junction and round, not 240 m backwards.
+    expect(route.length).toBeGreaterThan(400);
+    const first = [route.points[4]! - here.x, route.points[5]! - here.z] as const;
+    expect(first[0] * Math.sin(here.heading) - first[1] * Math.cos(here.heading)).toBeGreaterThan(0);
+  });
+
+  it('keeps calls off the divided roads, where a missed suspect is out of reach', () => {
+    const random = randomStream(8);
+    for (let i = 0; i < 60; i++) {
+      const spot = callSpot(OFFENDERS[i % 5]!.from, { x: (i % 8) * 500 - 1800, z: (i % 7) * 550 - 1700 }, random);
+      expect(town().roads[nearestRoad(spot.x, spot.z)!.road]!.cls).not.toBe('highway');
+    }
   });
 });
 

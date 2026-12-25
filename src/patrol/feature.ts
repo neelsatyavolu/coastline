@@ -1,29 +1,47 @@
 import * as THREE from 'three';
 import type { PoliceAudioState, SirenMode } from '../audio/types';
 import { createCarModel, type CarModel } from '../car/carModel';
-import type { CarEntry } from '../car/catalog/types';
+import type { CarEntry, CarSpec } from '../car/catalog/types';
 import { createWear, type Wear } from '../car/damage/visuals';
 import { createEffects } from '../car/effects';
-import { speedOf, type CarState } from '../car/physics';
+import { spawn, speedOf, type CarState } from '../car/physics';
 import { createTargetMarker } from '../challenges/rivalModel';
-import { CRASH_SPEED } from '../game/events';
-import type { FeatureFactory } from '../game/feature';
+import { CRASH_SPEED, HARD_HIT } from '../game/events';
+import type { FeatureFactory, FrameContext } from '../game/feature';
 import { interpolate, STEP } from '../game/simulation';
 import { asTraffic as policeTraffic } from '../police/asTraffic';
-import { createUnit } from '../police/driver';
+import { createUnit, type Unit } from '../police/driver';
 import { createPoliceRender } from '../police/render';
-import { lapTime } from '../race/level';
 import { headroom } from '../traffic/sim/headroom';
 import { worldX, type Vehicle } from '../traffic/sim/state';
 import { specOf } from '../traffic/specs';
-import { element, speedIn } from '../ui/hud';
+import { speedIn } from '../ui/hud';
 import { roadHeading, roadY, toRoadCoords } from '../world/road';
-import { createPursuit, HOLD, LOSE, OPENING, rolling, suspectFor } from './pursuit';
+import { patrolRoad } from '../world/roadProfile';
+import { OFFENDERS, SUSPECT_ID, whereabouts } from './calls';
+import { createChaseReadout } from './readout';
+import { createNearMisses } from './nearMiss';
+import { createPanel } from './panel';
 import { clickedCar } from './pick';
-import { asTraffic, createRadar, fleeingVehicle, lightUp, vehicleName } from './roadside';
+import { createPursuit, OPENING, PATROL_START, rolling, suspectFor } from './pursuit';
+import { createRepairs } from './repairs';
+import { asTraffic, createRadar, fleeingVehicle, lightUp, park, vehicleName } from './roadside';
+import { condition, strength } from './shift';
+import { createShiftRun, type ShiftRun } from './shiftRun';
+import { createShiftSheet } from './shiftSheet';
 import { createSiren } from './siren';
+import { createStripModel } from './stripModel';
+import { nearestRoad } from './town/ground';
+import { PROFILES, town } from './town/layout';
+import { mapGuide } from './town/route';
+import { sampleAt } from './town/path';
+import { callSpot, carAt, onRoad, openings, type Spot } from './town/spots';
+
+export type PatrolMode = 'chase' | 'shift' | 'roadside';
 
 const BACKUP_ID = -2;
+/** The hit that ends a chase plays at this rate for this many seconds of real time. */
+const SLOW = { rate: 0.28, seconds: 1.1 } as const;
 
 function sirenAt(id: number, car: CarState, siren: SirenMode): PoliceAudioState['units'][number] {
   const sin = Math.sin(car.heading);
@@ -34,39 +52,70 @@ function sirenAt(id: number, car: CarState, siren: SirenMode): PoliceAudioState[
   };
 }
 
-export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, features, entry }) => {
+const pick = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)]!;
+const seed = () => Math.floor(Math.random() * 0x100000000);
+
+/** The place `lead` metres up the street from a car, in its lane. */
+function upTheStreet(car: CarState, lead: number): Omit<Spot, 'site'> {
+  const hit = nearestRoad(car.x, car.z, 60)!;
+  const road = town().roads[hit.road]!;
+  const p = sampleAt(road.path, hit.s);
+  const dir = Math.sin(car.heading) * p.tx - Math.cos(car.heading) * p.tz >= 0 ? 1 : -1;
+  return onRoad(road, hit.s + dir * lead, dir, PROFILES[road.cls].lanes[0]!);
+}
+
+/** Stopped in the outside lane of the nearest street, facing the way the car mostly faced. */
+function backOnRoad(spec: CarSpec, car: CarState): CarState {
+  if (!patrolRoad) return spawn(-car.z);
+  const hit = nearestRoad(car.x, car.z, 400);
+  if (!hit) return carAt(spec, { x: 1.9, z: -PATROL_START, heading: 0 });
+  const road = town().roads[hit.road]!;
+  const p = sampleAt(road.path, hit.s);
+  const dir = Math.sin(car.heading) * p.tx - Math.cos(car.heading) * p.tz >= 0 ? 1 : -1;
+  return carAt(spec, onRoad(road, hit.s, dir, PROFILES[road.cls].lanes.at(-1)!));
+}
+
+export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, features, entry, events: bus }) => {
   const fleet = features?.find((f) => f.trafficSim);
   const traffic = fleet?.trafficSim;
   if (!traffic) throw new Error('Highway patrol needs the traffic simulation.');
-  // The opening suspect's car, loaded once per kind of cruiser that needs it.
-  const bodies = new Map<string, Promise<{ entry: CarEntry; name: string; model: CarModel; wear: Wear }>>();
-  const loadBody = (cruiser: string) => {
-    const suspect = suspectFor(cruiser);
-    let body = bodies.get(suspect.entry.spec.id);
+  type Body = { entry: CarEntry; name: string; model: CarModel; wear: Wear };
+  // Suspects' cars, each loaded once when it is first needed.
+  const bodies = new Map<string, Promise<Body>>();
+  const loaded = new Map<string, Body>();
+  const loadBody = (suspect: { entry: CarEntry; name: string }): Promise<Body> => {
+    const id = suspect.entry.spec.id;
+    let body = bodies.get(id);
     if (!body) {
-      body = createCarModel(loader, suspect.entry).then((model) => ({ ...suspect, model, wear: createWear(model, suspect.entry) }));
-      bodies.set(suspect.entry.spec.id, body);
+      body = createCarModel(loader, suspect.entry).then((model) => {
+        const made = { ...suspect, model, wear: createWear(model, suspect.entry) };
+        loaded.set(id, made);
+        return made;
+      });
+      bodies.set(id, body);
     }
     return body;
   };
-  let body = await loadBody(entry?.spec.id ?? 'patrol');
-  let ready = body;
-  let { model, wear } = body;
+  let cruiser = entry?.spec.id ?? 'patrol';
+  let body = await loadBody(suspectFor(cruiser));
   const effects = createEffects();
   const marker = createTargetMarker();
   const group = new THREE.Group();
   const support = createPoliceRender(loader, renderer);
-  const supra = new THREE.Group();
-  supra.add(model.root, wear.group);
-  group.add(supra, effects.group, marker, support.group);
-  let cruiser = entry?.spec.id ?? 'patrol';
+  const suspectCar = new THREE.Group();
+  suspectCar.add(body.model.root, body.wear.group);
+  const strip = createStripModel();
+  group.add(suspectCar, effects.group, marker, support.group, strip.mesh);
   group.visible = false;
   const velocity = new THREE.Vector3();
-  const title = element('pursuit-title');
-  const detail = element('pursuit-detail');
-  const status = element('pursuit-status');
-  const panel = element('pursuit');
-  const backupStatus = element('pursuit-backup');
+  const place = new THREE.Vector3();
+  const panel = createPanel();
+  const readout = createChaseReadout(panel);
+  const nearMisses = createNearMisses();
+  const repairs = createRepairs();
+  const events = { restart: () => {} };
+  const sheet = createShiftSheet(() => events.restart());
+
   let controller = createSiren();
   let pursuit: ReturnType<typeof createPursuit> | undefined;
   let before: CarState;
@@ -78,52 +127,185 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
   let jolt = 0;
   let finished = false;
   let radar = createRadar();
+  /** The traffic car a suspect is drawn as; none for one with a model of its own. */
   let source: Vehicle | undefined;
+  let suspectName = '';
   let wheel = 0;
-  const seed = () => Math.floor(Math.random() * 0x100000000);
-  const name = () => source ? vehicleName(source) : body.name;
+  let mode: PatrolMode = 'chase';
+  let shift: ShiftRun | null = null;
+  let where: Spot | null = null;
+  let fresh = false;
+  let keeping = false;
+  let slow = 0;
+  let down = false;
+  let health = 1;
+  let mended = false;
+
+  const drawAs = (next: Body): void => {
+    if (next === body) return;
+    suspectCar.remove(body.model.root, body.wear.group);
+    body = next;
+    suspectCar.add(body.model.root, body.wear.group);
+  };
+
+  /** Everything about the last chase put away. */
+  const clearChase = (): void => {
+    previousBackup = source = undefined;
+    carry = crash = jolt = wheel = slow = 0;
+    finished = down = false;
+    where = null;
+    traffic.pursued = null;
+    traffic.fleeing = null;
+    nearMisses.reset();
+  };
+
+  /** Starts the call the shift is on: already running ahead of `car`, or pulled over across town. */
+  const startCall = (run: ShiftRun, car: CarState, running: boolean): void => {
+    const { call } = run;
+    clearChase();
+    where = running ? null : callSpot(call.from, car, Math.random);
+    const at = where ?? upTheStreet(car, 55);
+    before = carAt(call.spec, at, running ? OPENING.cruiser : 0);
+    suspectName = call.name;
+    if (call.entry) drawAs(loaded.get(call.entry.spec.id)!);
+    else {
+      source = { ...asTraffic(before, call.kind), id: SUSPECT_ID + run.number, paint: seed() % specOf(call.kind!).paints.length };
+      traffic.pursued = source;
+    }
+    pursuit = createPursuit(traffic, before, seed(), call.spec, call.cruise, { ...call, waiting: !running });
+    traffic.others = shown = [source ?? asTraffic(before)];
+    panel.say(call.report(whereabouts(where ?? { site: null, street: at.street })));
+  };
+
+  /** How long the last hit is still being shown slowed down. */
+  const watchForEnd = (): void => {
+    const now = !!pursuit?.disabled;
+    if (now && !down && !pursuit!.surrendered) slow = SLOW.seconds;
+    if (now && !down && pursuit!.surrendered) panel.say('They’re giving up. Stop alongside and hold.');
+    down = now;
+  };
+
+  const finish = (frame: FrameContext): void => {
+    if (!pursuit?.outcome || finished) return;
+    finished = true;
+    const caught = pursuit.outcome === 'caught';
+    frame.audio?.event({ type: 'race', cue: caught ? 'win' : 'lose' });
+    if (!shift) return;
+    const { elapsed, pits, surrendered, gear } = pursuit;
+    shift.close(pursuit.outcome, { seconds: elapsed, pits, surrendered, gear: gear.helped });
+    if (shift.over) sheet.show(shift.results, shift.worth);
+    else panel.say(caught ? 'Suspect in custody. Stand by for the next one.' : 'We’ve lost them. Stand by for the next one.');
+  };
+
+  /** Points for what happened since the last frame. */
+  const keepScore = ({ happened, car }: FrameContext): void => {
+    if (!shift || shift.closed) return;
+    for (const event of happened) {
+      if (event.type === 'property') { shift.add('property'); panel.score('Property', -10); }
+      if (event.type === 'crash' && event.target === 'traffic' && event.speed >= HARD_HIT.traffic) {
+        shift.add('crashes');
+        panel.score('Driver hit', -75);
+      }
+      if (event.type === 'nearMiss' && pursuit && !pursuit.waiting && speedOf(car) > 0) { shift.add('nearMisses'); panel.score('Near miss', 15); }
+    }
+  };
+
+  const roadsideFrame = (frame: FrameContext): void => {
+    const { dt, car, originS, units, audio } = frame;
+    const scanned = radar.selected;
+    group.visible = true;
+    suspectCar.visible = effects.group.visible = strip.mesh.visible = false;
+    support.update([], originS, frame.time, dt);
+    audio?.police({ units: frame.horn ? [sirenAt(1, car, 'horn')] : [], helicopter: null, volume: frame.sirenVolume });
+    marker.visible = !!scanned && !group.parent?.userData.frozen;
+    panel.point(frame.camera, null);
+    readout.roadside(scanned, radar.manual, car, units);
+    if (!scanned) return;
+    const gap = Math.hypot(worldX(scanned) - car.x, -scanned.s - car.z);
+    marker.scale.setScalar(0.5 + gap * 0.022);
+    marker.position.set(worldX(scanned), roadY(scanned.s) + specOf(scanned.kind).height + 0.6 + marker.scale.x / 2, originS - scanned.s);
+  };
+
+  const unitAt = (id: number, car: CarState): Unit => {
+    const { s, u } = toRoadCoords(car.x, car.z);
+    return { ...createUnit(id, 'cruiser', s, u, car.heading - roadHeading(s), car.vf, 0, 1), steer: car.steerAngle };
+  };
+
+  if (import.meta.env.DEV) {
+    // For playing it from a script: what is being chased, and the way there.
+    Object.assign(window, { coastlinePatrol: { get pursuit() { return pursuit; }, get shift() { return shift; }, guide: mapGuide } });
+  }
 
   return {
     group,
+    patrol: {
+      begin(next, spec) {
+        mode = next;
+        fresh = true;
+        if (mode === 'roadside') return park();
+        if (!patrolRoad) return rolling(spec, PATROL_START, OPENING.cruiser);
+        const { road, s, dir } = pick(openings());
+        return carAt(spec, onRoad(road, s, dir, PROFILES[road.cls].lanes[0]!), OPENING.cruiser);
+      },
+      recover(spec, car) {
+        keeping = true;
+        return backOnRoad(spec, car);
+      },
+      get onShift() { return mode === 'shift' && !!shift && !shift.over; },
+      call(kind) {
+        if (!patrolRoad || !pursuit || pursuit.waiting || pursuit.outcome) return;
+        if (pursuit.call(kind)) panel.say(kind === 'spikes' ? 'Spikes going down ahead of them.' : 'Units setting up a roadblock ahead.');
+        else if (pursuit.gear.wait[kind] <= 0) panel.say('Nowhere to set up there. Try again past the next junction.');
+      },
+      get rate() { return slow > 0 ? SLOW.rate : 1; },
+      set restart(run: () => void) { events.restart = run; },
+    },
     reset(car) {
-      previousBackup = source = undefined;
-      radar = createRadar();
-      carry = crash = jolt = wheel = 0;
-      controller = createSiren();
-      finished = false;
-      traffic.watching = car.vf === 0;
-      traffic.pursued = null;
-      traffic.fleeing = null;
-      // Swapped only between chases, so the car drawn is always the one the chase drives.
-      if (ready !== body) {
-        supra.remove(model.root, wear.group);
-        body = ready;
-        ({ model, wear } = body);
-        supra.add(model.root, wear.group);
+      if (keeping) {
+        keeping = false;
+        nearMisses.reset();
+        return;
       }
-      if (traffic.watching) {
-        pursuit = undefined;
-        shown = [];
-      } else {
-        before = rolling(body.entry.spec, -car.z + OPENING.lead, OPENING.suspect);
+      clearChase();
+      radar = createRadar();
+      controller = createSiren();
+      pursuit = undefined;
+      shown = [];
+      shift = null;
+      suspectName = '';
+      mapGuide.route = [];
+      repairs.reset();
+      panel.clear();
+      sheet.hide();
+      traffic.watching = mode === 'roadside' || !fresh;
+      if (!fresh) mode = 'roadside';
+      fresh = false;
+      if (mode === 'shift') {
+        shift = createShiftRun(seed());
+        for (const { entry: own, name } of OFFENDERS) if (own) loadBody({ entry: own, name }).catch((error) => console.error(`The ${name}'s car could not be loaded.`, error));
+        startCall(shift, car, true);
+      } else if (mode === 'chase') {
+        const suspect = suspectFor(cruiser);
+        // The car for a cruiser only just picked may still be loading; the last one runs instead.
+        drawAs(loaded.get(suspect.entry.spec.id) ?? body);
+        before = patrolRoad ? carAt(body.entry.spec, upTheStreet(car, OPENING.lead), OPENING.suspect)
+          : rolling(body.entry.spec, -car.z + OPENING.lead, OPENING.suspect);
+        suspectName = body.name;
         pursuit = createPursuit(traffic, before, seed(), body.entry.spec);
         shown = [asTraffic(before)];
       }
       traffic.others = shown;
     },
     carChanged(next) {
-      // A car swap leaves the cruiser at rest on patrol, so the next opening chase starts with the new suspect.
-      const asked = cruiser = next.spec.id;
-      loadBody(asked).then((loaded) => {
-        if (cruiser === asked) ready = loaded;
-      }).catch((error) => console.error('The pursuit suspect\'s car could not be loaded.', error));
+      cruiser = next.spec.id;
+      loadBody(suspectFor(cruiser)).catch((error) => console.error('The pursuit suspect\'s car could not be loaded.', error));
     },
-    patrolReport(cruiser) {
+    patrolReport(at) {
       const scanned = radar.selected;
       return traffic.watching ? {
         watching: true, name: scanned && vehicleName(scanned), speed: scanned && Math.hypot(scanned.v, scanned.vu),
       } : pursuit && {
-        watching: false, name: name(), cruiser, car: pursuit.suspect, outcome: pursuit.outcome,
+        watching: false, name: suspectName, cruiser: at, car: pursuit.suspect, outcome: pursuit.outcome,
         disabled: pursuit.disabled, held: pursuit.held, siren: pursuit.outcome ? 'Off' : controller.label,
       };
     },
@@ -149,6 +331,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
       const target = lightUp(source, roll);
       wheel = source.wheel;
       before = target.start;
+      suspectName = vehicleName(source);
       pursuit = createPursuit(traffic, before, roll, target.spec, target.cruise);
       traffic.watching = false;
       traffic.pursued = source;
@@ -159,13 +342,22 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
     mapMarkers() {
       const scanned = radar.selected;
       return scanned ? [{ s: scanned.s, u: scanned.u, kind: 'rival' }]
-        : shown.map(({ s, u, id }) => ({ s, u, kind: id === BACKUP_ID ? 'police' : 'rival' }));
+        : shown.map(({ s, u, id }) => ({ s, u, kind: id < -1 ? 'police' : 'rival' }));
     },
     headroom: (x, z) => headroom(shown, x, z),
     jolt() {
       const hit = jolt;
       jolt = 0;
       return hit;
+    },
+    steer(_car, controls) {
+      const most = strength(health);
+      return controls.throttle > most ? { ...controls, throttle: most } : controls;
+    },
+    mends() {
+      const now = mended;
+      mended = false;
+      return now;
     },
     collide(car, dt, spec) {
       if (traffic.watching) radar.scan(traffic.vehicles, car, dt);
@@ -179,62 +371,42 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
         traffic.pursued = pursuit.outcome === 'escaped' ? null : fleeingVehicle(source, pursuit.suspect, wheel);
       }
       crash = Math.max(crash, pursuit.impact);
-      if (!hit) return null;
-      const impact = hit.closing > CRASH_SPEED ? hit.closing : 0;
+      if (shift && nearMisses.step(spec, car, traffic.vehicles) > 0) bus.emit({ type: 'nearMiss', speed: speedOf(car), gap: 0 });
+      watchForEnd();
+      const parked = pursuit.gear.touch(hit?.car ?? car, spec);
+      if (!hit && !parked) return null;
+      const closing = Math.max(hit?.closing ?? 0, parked?.closing ?? 0);
+      const impact = closing > CRASH_SPEED ? closing : 0;
       jolt = Math.max(jolt, impact);
-      return { car: hit.car, impact };
+      return { car: parked?.car ?? hit!.car, impact };
     },
     update(frame) {
       support.prepare(group.parent, ['cruiser']);
       const { dt, car, carS, originS, units, audio, renderHeight } = frame;
+      health = condition(frame.damage);
       if (!pursuit && !traffic.watching) return;
       document.body.classList.toggle('patrol-cockpit', frame.view === 'cockpit');
-      panel.hidden = false;
-      if (!pursuit) {
-        const scanned = radar.selected;
-        group.visible = true;
-        supra.visible = effects.group.visible = false;
-        support.update([], originS, frame.time, dt);
-        audio?.police({ units: frame.horn ? [sirenAt(1, car, 'horn')] : [], helicopter: null, volume: frame.sirenVolume });
-        marker.visible = !!scanned && !group.parent?.userData.frozen;
-        panel.classList.remove('losing');
-        backupStatus.hidden = false;
-        backupStatus.textContent = 'Click a car or use Z / X or D-pad ← →';
-        title.textContent = radar.manual && scanned ? 'Target locked' : 'Roadside patrol';
-        if (scanned) {
-          const speed = speedIn(units, Math.hypot(scanned.v, scanned.vu));
-          const gap = Math.hypot(worldX(scanned) - car.x, -scanned.s - car.z);
-          const distance = units === 'mph' ? Math.round(gap * 3.281) + ' ft' : Math.round(gap) + ' m';
-          detail.textContent = vehicleName(scanned) + ' · ' + speed + (units === 'mph' ? ' mph' : ' km/h') + ' · ' + distance;
-          status.textContent = 'Enter / B  ·  Light up';
-          marker.scale.setScalar(0.5 + gap * 0.022);
-          marker.position.set(worldX(scanned), roadY(scanned.s) + specOf(scanned.kind).height + 0.6 + marker.scale.x / 2, originS - scanned.s);
-        } else {
-          detail.textContent = radar.manual ? 'No car selected' : 'Watching traffic';
-          status.textContent = radar.manual ? 'Select another car' : 'Wait for a passing driver';
-        }
-        return;
-      }
+      if (!pursuit) { roadsideFrame(frame); return; }
+      slow = Math.max(0, slow - dt / SLOW.rate);
+      keepScore(frame);
+      if (shift?.due(dt, !shift.calls[shift.number]?.entry || loaded.has(shift.calls[shift.number]!.entry!.spec.id))) startCall(shift, car, false);
       carry = Math.max(0, Math.min(STEP, carry + dt));
       const suspect = interpolate(before, pursuit.suspect, carry / STEP);
       const speed = speedOf(suspect);
       const gap = Math.hypot(suspect.x - car.x, suspect.z - car.z);
-      const { outcome, telemetry } = pursuit;
-      group.visible = outcome !== 'escaped';
-      supra.visible = !source;
-      effects.group.visible = true;
-      shown = group.visible ? [source ? fleeingVehicle(source, suspect, wheel) : asTraffic(suspect)] : [];
-      const backup = pursuit.backup;
-      const ally = backup && interpolate(previousBackup ?? backup.car, backup.car, carry / STEP);
-      if (ally && group.visible) {
-        const { s, u } = toRoadCoords(ally.x, ally.z);
-        const unit = {
-          ...createUnit(BACKUP_ID, 'cruiser', s, u, ally.heading - roadHeading(s), ally.vf, 0, 1),
-          steer: ally.steerAngle,
-        };
-        shown.push(policeTraffic(unit));
-        support.update([{ unit, lights: !outcome, braking: ally.brake > 0.1 }], originS, frame.time, dt, carS);
-      } else support.update([], originS, frame.time, dt, carS);
+      const { outcome, telemetry, backup, gear } = pursuit;
+      const { model, wear } = body;
+      group.visible = true;
+      const here = outcome !== 'escaped';
+      suspectCar.visible = here && !source;
+      effects.group.visible = here;
+      shown = here ? [source ? fleeingVehicle(source, suspect, wheel) : asTraffic(suspect)] : [];
+      const ally = here && backup ? interpolate(previousBackup ?? backup.car, backup.car, carry / STEP) : null;
+      const drawn = gear.block.map((unit, i) => ({ unit: unitAt(BACKUP_ID - 1 - i, unit), lights: true, braking: false }));
+      if (ally) drawn.push({ unit: unitAt(BACKUP_ID, ally), lights: !outcome, braking: ally.brake > 0.1 });
+      shown.push(...drawn.map(({ unit }) => policeTraffic(unit)));
+      support.update(drawn, originS, frame.time, dt, carS);
+      strip.update(gear.strip);
       model.update(suspect, originS, dt, {
         sunVisibility: 1, offroad: telemetry?.offroad ?? 0,
         readout: { speed: speedIn(units, speed), unit: units === 'mph' ? 'mph' : 'km/h',
@@ -249,49 +421,37 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
         contacts: model.rearContacts, speed, velocity, car: suspect, spec: pursuit.target, position: model.root.position,
         slip: telemetry?.slip ?? 0, offroad: telemetry?.offroad ?? 0, scrape: telemetry?.scrape ?? 0, impact: crash, renderHeight,
       });
-      marker.visible = !outcome && !group.parent?.userData.frozen;
-      marker.scale.setScalar(0.45 + gap * 0.014);
-      marker.position.copy(model.root.position);
-      marker.position.y += (source ? specOf(source.kind).height + 0.5 : 1.65) + marker.scale.x / 2;
+      place.copy(model.root.position);
+      place.y += source ? specOf(source.kind).height + 0.5 : 1.65;
+      const frozen = !!group.parent?.userData.frozen;
+      marker.visible = here && !outcome && !frozen;
+      marker.scale.setScalar(Math.min(3.2, 0.4 + gap * 0.011));
+      marker.position.copy(place).y += marker.scale.x / 2;
+      panel.point(frame.camera, marker.visible ? place : null);
 
       controller.update(!!frame.horn, car, traffic.vehicles, dt);
       const backupGap = ally ? Math.hypot(ally.x - car.x, ally.z - car.z) : 0;
-      const siren = outcome ? 'off' : controller.tone;
+      const siren = outcome && !frame.horn ? 'off' : controller.tone;
       if (audio) {
-        const units = [sirenAt(1, car, siren)];
-        if (!outcome && controller.layer) units.push(sirenAt(3, car, controller.layer));
-        if (ally && siren !== 'off' && (backup?.ramming || backup?.pinning || backupGap > 35)) units.push(sirenAt(2, ally, 'yelp'));
-        audio.police({ units, helicopter: null, volume: frame.sirenVolume });
+        const sirens = [sirenAt(1, car, siren)];
+        if (!outcome && controller.layer) sirens.push(sirenAt(3, car, controller.layer));
+        if (ally && siren !== 'off' && (backup?.ramming || backup?.pinning || backupGap > 35)) sirens.push(sirenAt(2, ally, 'yelp'));
+        audio.police({ units: sirens, helicopter: null, volume: frame.sirenVolume });
       }
       if (crash > CRASH_SPEED && gap < 100) {
-        const speed = crash * Math.min(1, 14 / gap);
-        audio?.event({ type: 'vehicleCrash', speed, heavy: speed >= 12, glass: speed >= 14 });
+        const loud = crash * Math.min(1, 14 / gap);
+        audio?.event({ type: 'vehicleCrash', speed: loud, heavy: loud >= 12, glass: loud >= 14 });
       }
       crash = 0;
-      if (outcome && !finished) {
-        audio?.event({ type: 'race', cue: outcome === 'caught' ? 'win' : 'lose' });
-        finished = true;
+      finish(frame);
+      if (patrolRoad && repairs.update(car, health, dt)) {
+        mended = true;
+        panel.say('All patched up. Good as new.');
       }
-
-      const distance = (m: number) => units === 'mph' ? Math.round(m * 3.281) + ' ft' : Math.round(m) + ' m';
-      const bearing = Math.atan2(suspect.x - car.x, car.z - suspect.z) - car.heading;
-      const direction = Math.abs(Math.sin(bearing)) > 0.6 ? Math.sin(bearing) > 0 ? 'right' : 'left'
-        : Math.cos(bearing) > 0 ? 'ahead' : 'behind';
-      backupStatus.hidden = !!outcome;
-      backupStatus.textContent = !ally ? 'Backup en route' : backup?.pinning ? 'Backup pinning the suspect' : backup?.ramming ? 'Backup closing in'
-        : 'Backup  ·  ' + distance(backupGap) + ' back';
-      panel.classList.toggle('losing', pursuit.lost > 0);
-      const turn = pursuit.branch === 'right' ? ' · Right →' : pursuit.branch === 'left' ? ' · ← Left' : '';
-      title.textContent = outcome === 'caught' ? 'Suspect stopped' : outcome ? 'Suspect escaped' : name() + turn;
-      detail.textContent = outcome ? 'Pursuit time  ' + lapTime(pursuit.elapsed)
-        : distance(gap) + ' ' + direction + '  ·  ' + speedIn(units, speed) + (units === 'mph' ? ' mph' : ' km/h');
-      status.textContent = outcome ? (source ? 'R / X  ·  Return to patrol' : 'R / X  ·  New pursuit')
-        : pursuit.lost ? 'Losing sight  ·  ' + Math.ceil(LOSE - pursuit.lost) + ' s'
-        : pursuit.held ? 'Hold position  ·  ' + (HOLD - pursuit.held).toFixed(1) + ' s'
-        : pursuit.disabled ? 'Disabled  ·  Stop alongside'
-        : pursuit.contained ? 'Boxed in  ·  Stop alongside'
-        : speed < 2 ? 'Still mobile  ·  Block both ends'
-        : 'Siren  ·  ' + controller.label + '  ·  Enter / B';
+      readout.chase({
+        pursuit, car, suspect, gap, units, dt, name: suspectName, backup: ally ? { gap: backupGap, pinning: !!backup?.pinning, ramming: !!backup?.ramming } : null,
+        shift, where, health, siren: controller.label, roadside: mode === 'roadside', repair: repairs.near,
+      });
     },
   };
 };

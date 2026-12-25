@@ -13,6 +13,18 @@ const { spec } = PATROL;
 const settings = { spec, ground: TOWN_GROUND, assist: 'full', transmission: 'auto' } as const;
 
 describe('patrol town', () => {
+  it('keeps every tree clear of the edge of every road, not only the one it was planted by', () => {
+    const t = town();
+    const near = t.trees.filter((tree) => t.roads.some((r) => {
+      const p = r.path.points;
+      for (let i = 0; i < p.length / 2; i++) {
+        if (Math.hypot(p[2 * i]! - tree.x, p[2 * i + 1]! - tree.z) < PROFILES[r.cls].walk + 1.8) return true;
+      }
+      return false;
+    }));
+    expect(near).toEqual([]);
+  });
+
   it('mixes highways, main roads and streets, with dead ends, in one connected network', () => {
     const t = town();
     const length = (cls: string) => t.roads.filter((r) => r.cls === cls).reduce((sum, r) => sum + r.path.length, 0);

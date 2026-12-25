@@ -4,8 +4,12 @@
  */
 import * as THREE from 'three';
 import type { FeatureFactory } from '../../game/feature';
+import { halfLength } from '../../traffic/sim/state';
 import { hazed } from '../../world/atmosphere';
+import { speedOf } from '../../car/physics';
+import { SUSPECT_ID } from '../calls';
 import { createBreakables } from './breakables';
+import { createDebris } from './debris';
 import { plantFurniture } from './furniture';
 import { roadGeometry, walkGeometry, wallGeometry } from './geometry';
 import { plantTrees, shrubs } from './greenery';
@@ -23,7 +27,11 @@ import { plantLamps } from './streetLights';
 import { streetSigns } from './streetSigns';
 import { plantSignals } from './trafficSignals';
 
-export const createTownScene: FeatureFactory = async ({ renderer, loader, sky }) => {
+/** Half the width a car clears, m, and the share of its speed each thing it breaks leaves it. */
+const REACH = 0.95;
+const SCRUB = 0.985;
+
+export const createTownScene: FeatureFactory = async ({ renderer, loader, sky, events }) => {
   const [road, lawn, stone, atlas, bark] = await Promise.all([
     roadMaterial(loader), grassMaterial(loader), loader.texture('tex/gravel_diff.webp'),
     loader.texture('vegetation/atlas.webp', { colour: true, repeat: false }),
@@ -69,9 +77,40 @@ export const createTownScene: FeatureFactory = async ({ renderer, loader, sky })
   const showLights = plantSignals(t, group, instanced);
   rings.seal();
 
+  const debris = createDebris();
+  group.add(debris.mesh);
+  /** Knocks down whatever light things a car's nose, middle and tail are over, and says how many. */
+  const plough = (x: number, z: number, heading: number, vf: number, half: number): number => {
+    const sin = Math.sin(heading), cos = Math.cos(heading);
+    let count = 0;
+    for (const along of [half - 0.8, 0, 0.8 - half]) {
+      for (const thing of breakables.smash(x + sin * along, z - cos * along, REACH)) {
+        debris.burst(thing, sin * vf, -cos * vf);
+        count++;
+      }
+    }
+    return count;
+  };
+
   return {
     group,
-    update({ car, time: elapsed }) {
+    reset(car) {
+      // Not while putting a stuck cruiser back beside what it has just gone through.
+      if (car.vf <= 0) return;
+      breakables.restore();
+      debris.clear();
+    },
+    collide(car, _dt, spec) {
+      if (speedOf(car) < 1) return null;
+      const broken = plough(car.x, car.z, car.heading, car.vf, spec.halfLength);
+      if (!broken) return null;
+      for (let i = 0; i < broken; i++) events.emit({ type: 'property' });
+      return { car: { ...car, vf: car.vf * SCRUB ** broken }, impact: 0 };
+    },
+    update({ car, time: elapsed, dt, vehicles }) {
+      // The suspect, backup and anyone shoved off the road go through things too.
+      for (const v of vehicles()) if ((v.id < 0 || v.id >= SUSPECT_ID || v.stun > 0) && Math.abs(v.v) > 2) plough(v.u, -v.s, v.yaw + (v.dir < 0 ? Math.PI : 0), v.v, halfLength(v));
+      debris.update(dt);
       time.value = elapsed;
       showLights(car.x, car.z);
       lightLamps(car.x, car.z);

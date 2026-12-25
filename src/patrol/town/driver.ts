@@ -30,6 +30,9 @@ const QUEUE_SHOULDER = 25;
 /** Seconds held at a standstill by traffic before creeping forward anyway, and that speed, m/s. */
 const STALL = 1.2;
 const CREEP = 5;
+/** How far ahead a shoulder or sidewalk is checked for trees and parked cars, s, and the room it takes, m. */
+const VERGE_TIME = 2;
+const VERGE_ROOM = 1.45;
 /** Speed for nosing into a junction with someone in it, m/s. */
 const JUNCTION_CREEP = 6;
 /** Below this speed a car in a junction is treated as stuck there, m/s. */
@@ -147,9 +150,9 @@ function passingLane(car: CarState, cop: CarState, traffic: readonly Vehicle[], 
   // Solid things near the verge: trees and lamp posts on the sidewalk.
   for (let i = 0; i < lanes.length; i++) {
     const l = lanes[i]!;
-    if (l <= prof.kerb) continue;
-    for (let d = 10; d < 60; d += 10) {
-      if (clearanceAt(car.x + sin * d + cos * (l - u), car.z - cos * d + sin * (l - u)) < 1.4) { costs[i]! += 30; break; }
+    if (l <= prof.lanes.at(-1)! + 1) continue;
+    for (let d = 6; d < Math.max(60, speed * VERGE_TIME); d += 4) {
+      if (clearanceAt(car.x + sin * d + cos * (l - u), car.z - cos * d + sin * (l - u)) < VERGE_ROOM) { costs[i]! += 30; break; }
     }
   }
   // A queue at a divided road's junction soon fills every lane, as traffic waits at the line for

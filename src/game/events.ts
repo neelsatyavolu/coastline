@@ -22,6 +22,8 @@ export type GameEvent =
   | { type: 'nearMiss'; speed: number; gap: number }
   | { type: 'drift'; seconds: number; angle: number }
   | { type: 'bendAhead'; grade: 'tight' | 'severe'; direction: -1 | 1; distance: number }
+  /** The player went through a fence, hedge, mailbox or the like in town. */
+  | { type: 'property' }
   | { type: 'wanted'; level: number }
   | { type: 'busted' }
   | { type: 'escaped'; seconds: number; level: number }

@@ -11,6 +11,7 @@ import { parkedCars } from '../patrol/town/parked';
 import { patrolRoad } from '../world/roadProfile';
 import { createTrafficSound } from './sound';
 import { pitTargets } from '../pit/targets';
+import { createContactLog } from '../game/events';
 import { createEncounters } from './sim/encounters';
 import { createOvertaker } from './sim/overtake';
 import { createTraffic, playerOn, type Body } from './sim/traffic';
@@ -29,6 +30,9 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
   const traffic = patrolRoad ? createTownTraffic(Math.floor(Math.random() * 0x100000000)) : createTraffic((s, u) => fleet.hidden(s, u));
   const sound = createTrafficSound();
   const encounters = createEncounters(events);
+  /** The town has its own near misses, but a crash with a driver is told the same way. */
+  const townContacts = createContactLog();
+  let clock = 0;
   /** How hard the self-driving car presses traffic to move over, until the next step. */
   let push = 1;
   const overtaker = createOvertaker();
@@ -121,6 +125,10 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
       const hit = traffic.step(car, dt, spec, push);
       push = 1;
       steps++;
+      clock += dt;
+      if (patrolRoad) for (const { id, closing } of hit?.contacts ?? []) {
+        if (townContacts.touch(id, closing, clock)) events.emit({ type: 'crash', target: 'traffic', speed: closing, id });
+      }
       if (!patrolRoad) encounters.step(spec, hit?.car ?? car, traffic.vehicles, hit?.contacts ?? [], dt);
       if (hit?.pitted !== undefined) events.emit({ type: 'pit', target: 'traffic', id: hit.pitted });
       if (hit && hit.impact > 0) crash = Math.max(crash, hit.impact);

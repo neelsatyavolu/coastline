@@ -55,7 +55,7 @@ async function boot(): Promise<void> {
   let lede = (_car: string): void => {};
   if (patrol) {
     document.body.classList.add('in-patrol');
-    element('start').querySelector('h1')!.textContent = 'Highway patrol';
+    element('start').querySelector('h1')!.textContent = patrolWorld === 'highway' ? 'Highway patrol' : 'Town patrol';
     const highway = patrolWorld === 'highway';
     document.body.classList.toggle('patrol-highway', highway);
     element('loading-text').textContent = highway ? 'Loading the coast' : 'Loading the city';
@@ -65,10 +65,10 @@ async function boot(): Promise<void> {
       const suspect = suspectFor(car).short;
       element('lede').textContent = highway
         ? `Chase a ${suspect} up the coast highway or clock passing cars from the shoulder. It weaves through traffic at speed, so PIT it or let backup ram it. Disable it, then stop within ${range} for four seconds.`
-        : `Chase a ${suspect} through the suburbs or clock passing cars from the curb. Watch for its turns at junctions, and cut across a lawn if you have to. Box it in or disable it, then stop within ${range} for four seconds.`;
+        : `A shift is five calls, each with someone different at the wheel. Box them in or wreck them, then stop within ${range} for four seconds.`;
     };
     lede(choice.car);
-    element('drive').textContent = 'Start pursuit';
+    element('drive').textContent = highway ? 'Start pursuit' : 'Start shift';
     // The patrol world is fixed when the page loads, so changing it reloads.
     const beats = document.querySelectorAll<HTMLInputElement>('input[name="beat"]');
     for (const beat of beats) {
@@ -86,7 +86,7 @@ async function boot(): Promise<void> {
     return;
   }
   const menu = createMenu(preferences, choice, {
-    start: (watch, roadside) => game?.menu.start(watch, roadside),
+    start: (watch, beat) => game?.menu.start(watch, beat),
     resume: () => game?.menu.resume(),
     pause: () => game?.menu.pause(),
     change: (next) => {

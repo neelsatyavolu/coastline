@@ -9,6 +9,9 @@ import { suspectSpec } from './roadside';
 import type { Spot } from './town/spots';
 import type { SiteKind } from './town/sites';
 
+/** Suspects of a shift drawn as traffic cars are numbered from here, clear of the traffic’s and the parked cars’ own. */
+export const SUSPECT_ID = 2_000_000;
+
 export interface Nerve {
   /** Swerves at a cruiser alongside and brakes in front of one behind. */
   readonly rams?: boolean;

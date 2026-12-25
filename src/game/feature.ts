@@ -8,6 +8,8 @@ import type { Audio } from '../audio/audio';
 import type { View } from '../camera/rig';
 import type { CarEntry, CarId, CarSpec } from '../car/catalog/types';
 import type { PatrolReport } from '../car/patrolDash';
+import type { PatrolMode } from '../patrol/feature';
+import type { GearKind } from '../patrol/gear';
 import type { DriveStyle } from '../car/driveStyle';
 import type { CarState, Controls } from '../car/physics';
 import type { PitTarget } from '../car/pit';
@@ -96,11 +98,28 @@ export interface CollisionResult {
   readonly impact: number;
 }
 
+/** What the game asks of the patrol. */
+export interface PatrolControl {
+  /** Where the cruiser starts; the feature's next `reset` sets the chase going from there. */
+  begin(mode: PatrolMode, spec: CarSpec): CarState;
+  /** Back on the nearest street, with whatever chase is on carrying on. */
+  recover(spec: CarSpec, car: CarState): CarState;
+  /** A shift is on: R puts the cruiser back on the road rather than starting over. */
+  readonly onShift: boolean;
+  /** Calls for spikes or a roadblock. */
+  call(kind: GearKind): void;
+  /** How fast time runs: below 1 during the hit that ends a chase. */
+  readonly rate: number;
+  /** What the button at the end of a shift does. */
+  set restart(run: () => void);
+}
+
 export interface Feature {
   /** Live traffic at the current physics step, for the fleeing driver. */
   readonly trafficSim?: Traffic;
   /** Live report for the cruiser's in-car terminal. */
   patrolReport?(cruiser: CarState): PatrolReport | undefined;
+  readonly patrol?: PatrolControl;
   cycleTarget?(direction: -1 | 1): void;
   pickTarget?(ray: THREE.Ray): (() => void) | undefined;
   /** Added to the scene once. The feature positions its children itself. */
