@@ -8,6 +8,7 @@ import { createFleet } from './render/fleet';
 import { blend } from './render/pose';
 import { createTownTraffic } from '../patrol/town/traffic';
 import { parkedCars } from '../patrol/town/parked';
+import { standing } from '../police/standing';
 import { roadY } from '../world/road';
 import { patrolRoad } from '../world/roadProfile';
 import { createTrafficSound } from './sound';
@@ -54,13 +55,14 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
 
   // Cars parked on the town's driveways, picked out round the driver as it moves.
   let parked: Vehicle[] = [];
-  let parkedX = Infinity, parkedZ = Infinity;
+  let parkedX = Infinity, parkedZ = Infinity, parkedCruisers = !standing.drawn;
   const parkedNear = (x: number, z: number): readonly Vehicle[] => {
     if (!patrolRoad) return parked;
-    if (Math.hypot(x - parkedX, z - parkedZ) > PARKED_REFRESH) {
+    if (Math.hypot(x - parkedX, z - parkedZ) > PARKED_REFRESH || parkedCruisers === standing.drawn) {
+      parkedCruisers = !standing.drawn;
       parkedX = x;
       parkedZ = z;
-      parked = parkedCars().filter((p) => !p.police && Math.hypot(p.x - x, p.z - z) < PARKED_REACH).map((p) => p.vehicle);
+      parked = parkedCars().filter((p) => (!p.police || parkedCruisers) && Math.hypot(p.x - x, p.z - z) < PARKED_REACH).map((p) => p.vehicle);
     }
     return parked;
   };

@@ -48,6 +48,9 @@ export function bake(model: THREE.Object3D): { geometry: THREE.BufferGeometry; m
   return [...shapes].map(([material, list]) => ({ material, geometry: mergeGeometries(list) }));
 }
 
+/** Until the cruisers at the station are drawn here, the traffic draws plain ones in their places. */
+export const standing = { drawn: false };
+
 export function createStanding(loader: Loader, renderer: THREE.WebGLRenderer | undefined, places: readonly Place[]): Standing {
   const group = new THREE.Group();
   group.name = 'standing cruisers';
@@ -83,6 +86,7 @@ export function createStanding(loader: Loader, renderer: THREE.WebGLRenderer | u
       await warmUp(renderer, cars, scene).catch((error: unknown) => console.warn('The standing cruisers compile on first sight instead.', error));
     }
     group.add(cars);
+    standing.drawn = true;
   };
 
   return {

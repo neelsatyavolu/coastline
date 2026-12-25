@@ -33,3 +33,11 @@ it('brightens again when the hour is wanted no longer, and does nothing when not
   expect(lens.uExposure.value).toBe(1);
   expect(apply).not.toHaveBeenCalled();
 });
+
+it('drops the darkness at once for a photograph', () => {
+  const turn = createTurn(vi.fn(), 'golden');
+  for (let i = 0; i < 20; i++) turn.step(1 / 60, 'dusk');
+  expect(lens.uExposure.value).toBeLessThan(0.7);
+  turn.settle();
+  expect(lens.uExposure.value).toBe(1);
+});

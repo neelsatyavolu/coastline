@@ -25,6 +25,13 @@ export function createTurn(apply: (id: ConditionsId) => void, first: ConditionsI
   return {
     /** Straight to another hour or weather. */
     now,
+    get id() { return id; },
+    /** Drops the darkness at once, whichever hour it is, for a picture that stands still. */
+    settle(): void {
+      if (level === 1) return;
+      level = 1;
+      lens.uExposure.value = exposure;
+    },
     /** Call every frame of play; goes to `wanted` through the dark. */
     step(dt: number, wanted: ConditionsId): void {
       if (wanted === id && level === 1) return;

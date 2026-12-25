@@ -5,6 +5,7 @@
 import type { Ground } from '../../car/physics';
 import { smoothstep } from '../../core/math';
 import { KERB, kerbShare, PROFILES, SegmentIndex, town, type Town } from './layout';
+import { ENTRANCE, entrancesOf } from './entrances';
 import { parkedCars } from './parked';
 import { projectSegment, rectDistance } from './path';
 
@@ -12,6 +13,8 @@ export const TOWN_HEIGHT = 30;
 /** Clearance reported when nothing solid is near. */
 const OPEN = 14;
 const CELL = 24;
+/** The furthest a parking lot stands from the sidewalk. */
+const WAY_IN = 25;
 
 type Shape =
   | { kind: 'rect'; x: number; z: number; hw: number; hd: number; yaw: number; tall?: boolean }
@@ -165,6 +168,10 @@ export function surface(x: number, z: number): number {
     for (const pad of t.pads) {
       if (Math.abs(pad.x - x) > 120 || Math.abs(pad.z - z) > 120) continue;
       if (rectDistance(x, z, pad.x, pad.z, pad.hw, pad.hd, pad.yaw).distance < 0) return 0;
+      // The ways in run on from the front of the lot to the sidewalk.
+      const c = Math.cos(pad.yaw), s = Math.sin(pad.yaw), dx = x - pad.x, dz = z - pad.z;
+      const along = c * dx - s * dz, out = s * dx + c * dz;
+      if (out > 0 && out < pad.hd + WAY_IN && entrancesOf(pad).some((e) => Math.abs(e - along) < ENTRANCE / 2)) return 0;
     }
     if (forecourt()) return 0;
     return 0.25 + 0.5 * smoothstep(walk, walk + 2, hit.distance);

@@ -76,7 +76,11 @@ export function createGame(
   const patrolControl = patrolFeature?.patrol;
   const sky = createTurn((id) => applyConditions(stage, id), initial.conditions);
   let beat: PatrolMode = 'chase';
-  const patrolSpawn = () => patrolControl!.begin(beat, stage.entry.spec);
+  const patrolSpawn = () => {
+    // Back from a shift's night without driving off through the change.
+    if (sky.id !== preferences.conditions) sky.now(preferences.conditions);
+    return patrolControl!.begin(beat, stage.entry.spec);
+  };
   const startS = patrol ? PATROL_START : 60;
   const simulation = createSimulation(startS, stage.features, stage.events);
   let spec = stage.entry.spec;
@@ -279,6 +283,7 @@ export function createGame(
     phase = 'photo';
     input.driving = false;
     stage.scene.userData.frozen = true;
+    sky.settle();
     photo.enter(rig.camera, rig.view === 'cockpit');
     resize();
   }

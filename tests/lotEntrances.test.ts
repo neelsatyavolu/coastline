@@ -4,6 +4,7 @@ vi.mock('../src/world/roadProfile', () => ({ patrolRoad: true, patrolWorld: 'tow
 
 import { BAY, ENTRANCE, entrancesOf, plantEntrances } from '../src/patrol/town/entrances';
 import { town, type Pad } from '../src/patrol/town/layout';
+import { surface } from '../src/patrol/town/ground';
 import { parkedCars } from '../src/patrol/town/parked';
 import { rectDistance } from '../src/patrol/town/path';
 import type { Put } from '../src/patrol/town/rings';
@@ -24,6 +25,7 @@ describe('parking lot entrances', () => {
     const laid = vi.fn(() => 0);
     const mouths = plantEntrances(t, laid as unknown as Put, laid as unknown as Put);
     expect(laid).toHaveBeenCalledTimes(t.pads.flatMap((p) => entrancesOf(p)).length * 2);
+    for (const [x, z] of mouths) expect(surface(x, z)).toBe(0);
     for (const [x, z] of mouths) for (const c of parkedCars()) expect(Math.hypot(c.x - x, c.z - z)).toBeGreaterThan(2);
   });
 
