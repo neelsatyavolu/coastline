@@ -124,6 +124,18 @@ describe('routes on divided roads', () => {
     expect(first[0] * Math.sin(here.heading) - first[1] * Math.cos(here.heading)).toBeGreaterThan(0);
   });
 
+  it('sends calls a short drive away, even from a divided road', () => {
+    const random = randomStream(5);
+    const beltway = town().roads.filter((road) => road.cls === 'highway' && road.path.length > 80);
+    const drives = Array.from({ length: 200 }, (_, i) => {
+      const road = beltway[i % beltway.length]!;
+      const here = onRoad(road, random() * road.path.length, i % 3 ? 1 : -1, 6);
+      return routeTo(here, callSpot(OFFENDERS[i % 5]!.from, here, random))!.length;
+    }).sort((x, y) => x - y);
+    expect(drives[100]).toBeLessThan(1200);
+    expect(drives.filter((metres) => metres > 2500).length).toBeLessThan(10);
+  });
+
   it('keeps calls off the divided roads, where a missed suspect is out of reach', () => {
     const random = randomStream(8);
     for (let i = 0; i < 60; i++) {

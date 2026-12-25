@@ -5,6 +5,7 @@ import { spawn, type CarState } from '../../car/physics';
 import { nearestRoad } from './ground';
 import { PROFILES, town, type Road } from './layout';
 import { headingOf, sampleAt } from './path';
+import { routeTo } from './route';
 import type { SiteKind } from './sites';
 
 export interface Spot {
@@ -32,14 +33,17 @@ export function carAt(spec: CarSpec, spot: Pick<Spot, 'x' | 'z' | 'heading'>, sp
   };
 }
 
+/** Straight-line distances between which a call is looked for first, m. */
 const NEAR = 280;
 const FAR = 680;
+/** The longest drive to a call, if there is a shorter one anywhere, m. */
+const DRIVE = 1200;
 
 /** Pulled over by the kerb outside a landmark of one of these kinds a short drive away, facing
  * away from the cruiser; failing that, on some main road. */
-export function callSpot(kinds: readonly SiteKind[], from: { x: number; z: number }, random: () => number): Spot {
+export function callSpot(kinds: readonly SiteKind[], from: { x: number; z: number; heading?: number }, random: () => number): Spot {
   const t = town();
-  const reach = (x: number, z: number) => Math.hypot(x - from.x, z - from.z);
+  const away = (x: number, z: number) => Math.hypot(x - from.x, z - from.z);
   const place = (road: Road, s: number, site: SiteKind | null): Spot => {
     const p = sampleAt(road.path, s);
     const dir = p.tx * (p.x - from.x) + p.tz * (p.z - from.z) >= 0 ? 1 : -1;
@@ -47,20 +51,22 @@ export function callSpot(kinds: readonly SiteKind[], from: { x: number; z: numbe
     const at = Math.min(Math.max(s, 45), Math.max(45, road.path.length - 45));
     return { ...onRoad(road, at, dir, PROFILES[road.cls].pullOver - 1.3), site };
   };
+  // By road, not as the crow flies: from a divided road the next street can be a long way round.
+  const drive = (spot: Spot) => routeTo(from, spot)?.length ?? Infinity;
+  const any = (spots: readonly Spot[]) => spots[Math.floor(random() * spots.length)];
   const sites = t.sites.filter((site) => kinds.includes(site.kind)).flatMap((site) => {
     const hit = nearestRoad(site.x, site.z, 80);
     const road = hit && t.roads[hit.road]!;
-    return hit && road && road.cls !== 'highway' && road.path.length > 110 && reach(site.x, site.z) > NEAR && reach(site.x, site.z) < FAR
+    return hit && road && road.cls !== 'highway' && road.path.length > 110 && away(site.x, site.z) > NEAR && away(site.x, site.z) < FAR
       ? [place(road, hit.s, site.kind)] : [];
   });
-  if (sites.length) return sites[Math.floor(random() * sites.length)]!;
-  const roads = t.roads.filter((road) => {
-    const p = sampleAt(road.path, road.path.length / 2);
-    return road.cls === 'arterial' && road.path.length > 160 && reach(p.x, p.z) > NEAR && reach(p.x, p.z) < FAR;
-  });
-  const pool = roads.length ? roads : t.roads.filter((road) => road.cls === 'arterial' && road.path.length > 160);
-  const road = pool[Math.floor(random() * pool.length)]!;
-  return place(road, road.path.length * (0.35 + random() * 0.3), null);
+  const outside = any(sites.filter((spot) => drive(spot) < DRIVE));
+  if (outside) return outside;
+  const streets = t.roads.filter((road) => road.cls === 'arterial' && road.path.length > 160)
+    .map((road) => place(road, road.path.length * (0.35 + random() * 0.3), null))
+    .filter((spot) => away(spot.x, spot.z) > NEAR);
+  const close = any(streets.filter((spot) => away(spot.x, spot.z) < FAR && drive(spot) < DRIVE));
+  return close ?? streets.map((spot) => ({ spot, metres: drive(spot) })).reduce((a, b) => (b.metres < a.metres ? b : a)).spot;
 }
 
 /** How far a road bends between two of its points, radians. */

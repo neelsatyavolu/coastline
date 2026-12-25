@@ -15,7 +15,14 @@ const settings = { spec, ground: TOWN_GROUND, assist: 'full', transmission: 'aut
 describe('patrol town', () => {
   it('keeps every tree clear of the edge of every road, not only the one it was planted by', () => {
     const t = town();
-    const near = t.trees.filter((tree) => t.roads.some((r) => {
+    const boxes = t.roads.map(({ path: { points }, cls }) => {
+      const xs = Array.from(points).filter((_, i) => i % 2 === 0), zs = Array.from(points).filter((_, i) => i % 2 === 1);
+      const room = PROFILES[cls].walk + 1.8;
+      return { x0: Math.min(...xs) - room, x1: Math.max(...xs) + room, z0: Math.min(...zs) - room, z1: Math.max(...zs) + room };
+    });
+    const near = t.trees.filter((tree) => t.roads.some((r, id) => {
+      const box = boxes[id]!;
+      if (tree.x < box.x0 || tree.x > box.x1 || tree.z < box.z0 || tree.z > box.z1) return false;
       const p = r.path.points;
       for (let i = 0; i < p.length / 2; i++) {
         if (Math.hypot(p[2 * i]! - tree.x, p[2 * i + 1]! - tree.z) < PROFILES[r.cls].walk + 1.8) return true;
