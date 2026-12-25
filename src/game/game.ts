@@ -583,17 +583,15 @@ export function createGame(
   };
 
   const tick = (now: number): void => {
+    // The gamepad's Start button resumes from here, before the frame's time is worked out.
+    if (phase === 'paused') input.read();
     // On a shared drive the friends keep moving, and must keep hearing where this car is.
     const paused = phase === 'paused' && !shared && !swap.busy;
     const still = paused && !menu.garageView();
     const limit = still ? PAUSED_FPS : phase === 'title' || paused || preferences.frameRate === '60' ? IDLE_FPS : Infinity;
     const elapsed = pacer.due(Math.max(0, (now - last) / 1000), limit);
     last = now;
-    if (elapsed === null) {
-      // The gamepad's Start button resumes from here.
-      if (still) input.read();
-      return;
-    }
+    if (elapsed === null) return;
     step_(Math.min(0.1, elapsed));
     // Full-resolution photo frames say nothing about how fast the drive runs, nor do still ones.
     if (photo.active || still) return;

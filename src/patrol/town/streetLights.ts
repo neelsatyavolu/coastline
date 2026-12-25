@@ -107,7 +107,8 @@ function poolMaterial(real: readonly THREE.Vector3[]): THREE.ShaderMaterial {
       uniform vec3 uWarm;
       float claim(vec2 to) {
         float d = dot(to, to) + 0.004;
-        return 1.0 / (d * d);
+        // Nothing past the edge of its own pool.
+        return (1.0 - smoothstep(0.5, 1.0, length(to))) / (d * d);
       }
       void main() {
         float r = length(vPool);
@@ -116,7 +117,7 @@ function poolMaterial(real: readonly THREE.Vector3[]): THREE.ShaderMaterial {
 vec3 gain = 1.0 + uWarm * ${GAIN.toFixed(1)} * fall * vShare * smoothstep(0.12, 0.8, uNightCity) * exp(-vFar * uHazeDensity);
         // Pools multiply where they overlap, so each point is shared out among the lamps round it.
         float mine = claim(vPool);
-        float share = mine / (mine + claim(vPool - vNearA.xy) + claim(vPool - vNearA.zw) + claim(vPool - vNearB.xy) + claim(vPool - vNearB.zw));
+        float share = mine / (mine + 1e-5 + claim(vPool - vNearA.xy) + claim(vPool - vNearA.zw) + claim(vPool - vNearB.xy) + claim(vPool - vNearB.zw));
         gl_FragColor = vec4(pow(gain, vec3(share)) - 1.0, 1.0);
       }`,
   });

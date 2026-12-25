@@ -1,7 +1,7 @@
 /**
  * Readies objects that are not drawn yet, so their first appearance does not
  * stall a frame: their shaders compile in the background and their textures
- * go to the GPU one per frame.
+ * and shapes go to the GPU one per frame.
  */
 import * as THREE from 'three';
 
@@ -16,6 +16,15 @@ function texturesOf(object: THREE.Object3D): THREE.Texture[] {
     for (const m of Array.isArray(material) ? material : [material]) {
       for (const value of Object.values(m)) if (value instanceof THREE.Texture) found.add(value);
     }
+  });
+  return [...found];
+}
+
+/** The shapes under `object`, each once. */
+function geometriesOf(object: THREE.Object3D): THREE.BufferGeometry[] {
+  const found = new Set<THREE.BufferGeometry>();
+  object.traverse((child) => {
+    if (child instanceof THREE.Mesh) found.add(child.geometry as THREE.BufferGeometry);
   });
   return [...found];
 }
@@ -35,4 +44,19 @@ export async function warmUp(renderer: THREE.WebGLRenderer, object: THREE.Object
     await nextFrame();
     renderer.initTexture(texture);
   }
+  // A shape is only sent when it is drawn, so each is drawn once, into a single pixel nobody sees.
+  const plain = new THREE.MeshBasicMaterial();
+  const stand = new THREE.Mesh(undefined, plain);
+  stand.frustumCulled = false;
+  const booth = new THREE.Scene().add(stand);
+  const eye = new THREE.PerspectiveCamera();
+  for (const geometry of geometriesOf(object)) {
+    await nextFrame();
+    stand.geometry = geometry;
+    const target = renderer.getRenderTarget();
+    renderer.setRenderTarget(linear);
+    renderer.render(booth, eye);
+    renderer.setRenderTarget(target);
+  }
+  plain.dispose();
 }

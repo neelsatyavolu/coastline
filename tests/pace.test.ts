@@ -24,6 +24,15 @@ describe('the frame pacer', () => {
     expect(second(60, 60).drawn).toBe(60);
   });
 
+  it('averages 60 on screens that 60 does not divide', () => {
+    for (const hz of [75, 90, 100, 144, 165]) {
+      const { drawn, covered } = second(hz, 60);
+      expect(drawn).toBeGreaterThanOrEqual(59);
+      expect(drawn).toBeLessThanOrEqual(61);
+      expect(covered).toBeGreaterThan(0.97);
+    }
+  });
+
   it('loses no time: the frames drawn cover the ones left out', () => {
     expect(second(120, 60).covered).toBeCloseTo(1, 5);
   });

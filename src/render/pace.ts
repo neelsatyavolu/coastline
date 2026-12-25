@@ -21,15 +21,25 @@ export interface Pacer {
 }
 
 export function createPacer(): Pacer {
+  /** Seconds since the last frame drawn. */
   let waited = 0;
+  /** Seconds towards the next one: what is left over is kept, so the rate holds on any display. */
+  let credit = 0;
   let last = Infinity;
   let forced = false;
   return {
     due(elapsed, fps) {
-      // Time spent waiting on a still screen is not owed to the drive that follows it.
-      waited = fps > last ? elapsed : waited + elapsed;
+      const gap = 1 / fps;
+      if (fps > last) {
+        // Time spent waiting on a still screen is not owed to the drive that follows it.
+        waited = 0;
+        credit = gap;
+      }
       last = fps;
-      if (!forced && waited < 1 / fps - SLACK) return null;
+      waited += elapsed;
+      credit = Math.min(credit + elapsed, 2 * gap);
+      if (!forced && credit < gap - SLACK) return null;
+      credit = forced ? 0 : credit - gap;
       forced = false;
       const covered = waited;
       waited = 0;

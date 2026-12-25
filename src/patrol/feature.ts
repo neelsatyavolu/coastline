@@ -85,14 +85,19 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
   const loaded = new Map<string, Body>();
   /** Cars that could not be loaded: the shift goes on with whichever body is there. */
   const missing = new Set<string>();
+  /** Makes a car ready for the graphics card before it is needed, so the game does not hitch when it first appears. */
+  const warmBody = async ({ model, wear }: Body): Promise<void> => {
+    if (!(group.parent instanceof THREE.Scene)) return;
+    await warmUp(renderer, model.root, group.parent);
+    await warmUp(renderer, wear.group, group.parent);
+  };
   const loadBody = (suspect: { entry: CarEntry; name: string }): Promise<Body> => {
     const id = suspect.entry.spec.id;
     let body = bodies.get(id);
     if (!body) {
       body = createCarModel(loader, suspect.entry).then(async (model) => {
         const made = { ...suspect, model, wear: createWear(model, suspect.entry) };
-        // Ready for the graphics card before it is needed, so the game does not hitch when it first appears.
-        if (group.parent) await warmUp(renderer, model.root, group.parent as THREE.Scene);
+        await warmBody(made);
         loaded.set(id, made);
         return made;
       });
@@ -102,6 +107,8 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
   };
   let cruiser = entry?.spec.id ?? 'patrol';
   let body = await loadBody(suspectFor(cruiser));
+  /** Loaded before there was a scene to warm it in; a shift may not show it until a later call. */
+  let cold: Body | null = body;
   const effects = createEffects();
   const marker = createTargetMarker();
   const support = createPoliceRender(loader, renderer);
@@ -291,6 +298,8 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
           missing.add(own.spec.id);
           console.error(`The ${name}'s car could not be loaded.`, error);
         });
+        if (cold) warmBody(cold).catch((error) => console.warn('The first suspect\'s car compiles on first sight instead.', error));
+        cold = null;
         startCall(shift, car, true);
       } else if (mode === 'chase') {
         const suspect = suspectFor(cruiser);
