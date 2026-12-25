@@ -96,7 +96,7 @@ export const createTownScene: FeatureFactory = async ({ renderer, loader, sky, e
   plantLandmarks(t, instanced, paint);
   plantFurniture(t, instanced, paint, stone, breakables, mouths);
   plantTrees(t, instanced, { renderer, atlas, bark, sun: sky.sunDirection, time });
-  const showLights = plantSignals(t, group, instanced, breakables);
+  const signals = plantSignals(t, group, instanced, paint, breakables);
   rings.seal();
 
   const debris = createDebris();
@@ -131,6 +131,7 @@ export const createTownScene: FeatureFactory = async ({ renderer, loader, sky, e
       breakables.restore();
       debris.clear();
       lamps.clear();
+      signals.clear();
       crowd.clear();
     },
     collide(car, _dt, spec) {
@@ -154,7 +155,7 @@ export const createTownScene: FeatureFactory = async ({ renderer, loader, sky, e
       for (let i = 0; i < forced; i++) events.emit({ type: 'crash', target: 'person', speed: player.speed });
       debris.update(dt);
       time.value = elapsed;
-      showLights(car.x, car.z);
+      signals.update(car.x, car.z, dt);
       lamps.update(car.x, car.z, dt);
       rings.update(car.x, car.z);
       for (const patch of patches) patch.update(car.x, car.z);

@@ -75,7 +75,7 @@ function poolMaterial(real: readonly THREE.Vector3[]): THREE.ShaderMaterial {
     blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor,
     blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6,
-    uniforms: { uNightCity: lens.uNight, uHazeDensity: atmosphere.uHazeDensity, uReal: { value: real }, uWarm: { value: WARM } },
+    uniforms: { uPools: lens.uPools, uHazeDensity: atmosphere.uHazeDensity, uReal: { value: real }, uWarm: { value: WARM } },
     vertexShader: /* glsl */ `
       varying vec2 vPool;
       varying float vFar;
@@ -99,7 +99,7 @@ function poolMaterial(real: readonly THREE.Vector3[]): THREE.ShaderMaterial {
         gl_Position = projectionMatrix * viewMatrix * world;
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uNightCity;
+      uniform float uPools;
       uniform float uHazeDensity;
       varying vec2 vPool;
       varying float vFar;
@@ -116,7 +116,7 @@ function poolMaterial(real: readonly THREE.Vector3[]): THREE.ShaderMaterial {
         float r = length(vPool);
         // Light from a lamp above a floor, eased to nothing at the edge of the disc.
         float fall = pow(1.0 / (1.0 + r * r * 4.0), 1.5) * (1.0 - smoothstep(0.5, 1.0, r));
-vec3 gain = 1.0 + uWarm * ${GAIN.toFixed(1)} * fall * vShare * smoothstep(0.12, 0.8, uNightCity) * exp(-vFar * uHazeDensity);
+        vec3 gain = 1.0 + uWarm * ${GAIN.toFixed(1)} * fall * vShare * uPools * exp(-vFar * uHazeDensity);
         // Pools multiply where they overlap, so each point is shared out among the lamps round it.
         float mine = claim(vPool);
         float share = mine / (mine + 1e-5 + claim(vPool - vNearA.xy) + claim(vPool - vNearA.zw) + claim(vPool - vNearB.xy) + claim(vPool - vNearB.zw));
@@ -241,7 +241,7 @@ export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, pa
   // The lamps nearest the driver, looked for again only once it has moved a little.
   let near: { x: number; z: number; d: number }[] = [];
   const shine = (cx: number, cz: number): void => {
-    const on = lens.uNight.value > 0.12;
+    const on = lens.uCity.value > 0.12;
     for (const light of lights) light.visible = on;
     if (!on) {
       for (const spot of real) spot.z = 0;
@@ -262,7 +262,7 @@ export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, pa
     lights.forEach((light, k) => {
       const lamp = near[k];
       const share = lamp ? Math.min(1, Math.max(0, (limit - lamp.d) / HANDOVER)) : 0;
-      light.intensity = CANDELA * share * smoothstep(0.12, 0.8, lens.uNight.value);
+      light.intensity = CANDELA * share * smoothstep(0.12, 0.8, lens.uCity.value);
       if (!lamp) return;
       light.position.set(lamp.x, GLASS - 0.3, lamp.z);
       real[k]!.set(lamp.x, lamp.z, share);
@@ -280,7 +280,7 @@ export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, pa
 function sparkMaterial(): THREE.MeshBasicMaterial {
   const material = new THREE.MeshBasicMaterial({ color: 0xffd9a0 });
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.uNightCity = lens.uNight;
+    shader.uniforms.uNightCity = lens.uCity;
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNightCity;')
       .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb *= 3.0 * uNightCity;');
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uNightCity;')

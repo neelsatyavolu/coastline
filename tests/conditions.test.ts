@@ -75,4 +75,14 @@ describe('conditions', () => {
     expect(PRESETS.rain.rain).toBeGreaterThan(0);
     expect(PRESETS.night.rain).toBe(0);
   });
+
+  it("lights a town's streets whenever its lamps are on, by less where the ground is brighter", () => {
+    const stage = fakeStage();
+    const pools = (['fog', 'rain', 'dusk', 'night'] as const).map((id) => { applyConditions(stage, id); return lens.uPools.value; });
+    expect(pools[0]).toBeGreaterThan(0.05);
+    expect(pools).toEqual([...pools].sort((a, b) => a - b));
+    expect(pools.at(-1)).toBe(1);
+    applyConditions(stage, 'golden');
+    expect(lens.uPools.value).toBe(0);
+  });
 });

@@ -188,11 +188,16 @@ export function lawnMaterial(map: THREE.Texture, normalMap: THREE.Texture): THRE
   const grass = new THREE.MeshStandardMaterial({ map, normalMap, roughness: 0.95,
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   grass.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec4 vPlot;')
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec4 vPlot;\nvarying float vEdge;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vPlot = vec4((modelMatrix * instanceMatrix * vec4(position, 1.)).xz, position.x * length(instanceMatrix[0].xyz), 0.0);`);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vPlot;')
+        vec2 plot = position.xz * vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[2].xyz));
+        vPlot = vec4((modelMatrix * instanceMatrix * vec4(position, 1.)).xz, plot.x, plot.y + 0.5 * length(instanceMatrix[2].xyz));
+        vEdge = 0.5 * length(instanceMatrix[0].xyz);`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vPlot;\nvarying float vEdge;')
       .replace('#include <map_fragment>', `
+        // Ragged where it runs out into the open ground, at the sides and the back; the sidewalk keeps a clean edge.
+        float tuft = airNoise(vPlot.xy * 0.9) * 0.9 + airNoise(vPlot.xy * 5.0) * 0.5;
+        if (min(vEdge - abs(vPlot.z), vPlot.w) < tuft) discard;
         vec3 blades = texture(map, vPlot.xy / 2.6).rgb;
         vec3 broad = texture(map, vPlot.xy / 23.).rgb;
         float stripe = vPlot.z / 1.1;

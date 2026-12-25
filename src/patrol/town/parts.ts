@@ -189,7 +189,7 @@ export function partsMaterial(signs?: THREE.Texture): THREE.MeshStandardMaterial
   const material = new THREE.MeshStandardMaterial({ roughness: 0.85, vertexColors: true });
   material.onBeforeCompile = (shader) => {
     bindAtmosphere(shader.uniforms);
-    shader.uniforms.uNightCity = lens.uNight;
+    shader.uniforms.uNightCity = lens.uCity;
     if (signs) shader.uniforms.uSigns = { value: signs };
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>
       attribute vec3 aWall;

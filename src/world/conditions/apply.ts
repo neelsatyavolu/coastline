@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import type { CarLook } from '../../car/catalog/types';
 import { mirrorTint } from '../../car/mirrorGlass';
+import { smoothstep } from '../../core/math';
 import type { Stage } from '../../game/scene';
 import { atmosphere } from '../atmosphere';
 import { tunnelAt } from '../tunnels';
@@ -135,6 +136,8 @@ function restore(stage: Stage, state: State): void {
   lens.uExposure.value = 1;
   lens.uGlare.value = 1;
   lens.uNight.value = 0;
+  lens.uCity.value = 0;
+  lens.uPools.value = 0;
   mirrorTint.setRGB(1, 1, 1);
   skyUniforms.uCondSky.value = 0;
   wetUniforms.uWet.value = 0;
@@ -171,6 +174,9 @@ function dress(stage: Stage, state: State, id: ConditionsId, preset: Preset): vo
   lens.uExposure.value = preset.exposure;
   lens.uGlare.value = preset.glare;
   lens.uNight.value = preset.night;
+  lens.uCity.value = preset.city;
+  // The ground is brighter to begin with than at night, so a lamp adds less to it.
+  lens.uPools.value = smoothstep(0.12, 0.8, preset.city) * PRESETS.night.environment / preset.environment;
   // Door mirrors are painted, not reflective: as much dimmer as the sky, whatever the exposure.
   const sky = state.golden.haze.uHazeNear;
   const dim = (now: number, before: number): number => Math.min(1, now / Math.max(before, 1e-3) / preset.exposure);

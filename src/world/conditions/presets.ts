@@ -55,6 +55,8 @@ export interface Preset {
   readonly glare: number;
   /** Shifts dark tones towards night vision: blue and grey. */
   readonly night: number;
+  /** How far a town's lamps, windows and signs are on. */
+  readonly city: number;
   /** Water standing on the road. */
   readonly wet: number;
   readonly rain: number;
@@ -77,7 +79,7 @@ const DUSK: Preset = {
     near: [0.13, 0.12, 0.19], sun: [0.75, 0.32, 0.14], blue: [0.07, 0.08, 0.15], glow: [0.5, 0.16, 0.04],
     density: 0.0006, start: 60, floor: 0.06, bank: 0.7,
   },
-  exposure: 1.25, glare: 0, night: 0.3, wet: 0, rain: 0, lamps: 1, scatter: 0.12, glitter: 0.3,
+  exposure: 1.25, glare: 0, night: 0.3, city: 0.75, wet: 0, rain: 0, lamps: 1, scatter: 0.12, glitter: 0.3,
 };
 
 const NIGHT: Preset = {
@@ -91,7 +93,7 @@ const NIGHT: Preset = {
     near: [0.02, 0.028, 0.05], sun: [0.05, 0.06, 0.09], blue: [0.012, 0.018, 0.036], glow: [0.04, 0.045, 0.06],
     density: 0.0005, start: 60, floor: 0.06, bank: 0.5,
   },
-  exposure: 1.9, glare: 0, night: 1, wet: 0, rain: 0, lamps: 1, scatter: 0.22, glitter: 0.4,
+  exposure: 1.9, glare: 0, night: 1, city: 1, wet: 0, rain: 0, lamps: 1, scatter: 0.22, glitter: 0.4,
 };
 
 const RAIN: Preset = {
@@ -105,7 +107,7 @@ const RAIN: Preset = {
     near: [0.25, 0.27, 0.3], sun: [0.3, 0.31, 0.33], blue: [0.2, 0.23, 0.27], glow: [0, 0, 0],
     density: 0.0032, start: 25, floor: 0.03, bank: 0.3,
   },
-  exposure: 1.12, glare: 0, night: 0.15, wet: 1, rain: 1, lamps: 1, scatter: 0.7, glitter: 0.03,
+  exposure: 1.12, glare: 0, night: 0.15, city: 0.6, wet: 1, rain: 1, lamps: 1, scatter: 0.7, glitter: 0.03,
 };
 
 const FOG: Preset = {
@@ -119,7 +121,7 @@ const FOG: Preset = {
     near: [0.47, 0.49, 0.52], sun: [0.58, 0.56, 0.53], blue: [0.42, 0.45, 0.49], glow: [0.06, 0.05, 0.03],
     density: 0.017, start: 4, floor: 0, bank: 1.6,
   },
-  exposure: 1.05, glare: 0, night: 0, wet: 0.35, rain: 0, lamps: 1, scatter: 1.2, glitter: 0.04,
+  exposure: 1.05, glare: 0, night: 0, city: 0.4, wet: 0.35, rain: 0, lamps: 1, scatter: 1.2, glitter: 0.04,
 };
 
 export const PRESETS: Readonly<Record<Exclude<ConditionsId, 'golden'>, Preset>> = {
