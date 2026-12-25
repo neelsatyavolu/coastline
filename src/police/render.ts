@@ -63,8 +63,6 @@ export interface Shown {
   /** Light bar running. */
   readonly lights: boolean;
   readonly braking: boolean;
-  /** Left standing with every lamp off. */
-  readonly parked?: boolean;
 }
 
 export interface PoliceRender {
@@ -85,7 +83,7 @@ function glassOf(): THREE.MeshStandardMaterial {
 }
 
 /** Sets up shared materials once per model: glass, lamps, and shadows. */
-function prepareTemplate(scene: THREE.Object3D): Template {
+export function prepareTemplate(scene: THREE.Object3D): Template {
   const glass = new Map<THREE.Material, THREE.Material>();
   scene.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
@@ -242,7 +240,7 @@ export function createPoliceRender(loader: Loader, renderer?: THREE.WebGLRendere
       const dark = darkness();
       let washes = 0;
       let shaded = 0;
-      for (const { unit, lights, braking, parked } of shown) {
+      for (const { unit, lights, braking } of shown) {
         const drawn = take(unit);
         const size = UNIT_SIZE[unit.kind];
         const heading = worldHeading(unit);
@@ -261,8 +259,8 @@ export function createPoliceRender(loader: Loader, renderer?: THREE.WebGLRendere
           const glow = lights ? 9 : 0;
           for (const m of drawn.red) m.emissiveIntensity = glow * beat.red + (lights ? 0.25 : 0);
           for (const m of drawn.blue) m.emissiveIntensity = glow * beat.blue + (lights ? 0.25 : 0);
-          for (const m of drawn.brake) m.emissiveIntensity = parked ? 0 : braking ? 5 : 0.4 + dark * 0.8;
-          for (const m of drawn.head) m.emissiveIntensity = parked ? 0 : 0.3 + dark * 1.6;
+          for (const m of drawn.brake) m.emissiveIntensity = braking ? 5 : 0.4 + dark * 0.8;
+          for (const m of drawn.head) m.emissiveIntensity = 0.3 + dark * 1.6;
           drawn.angle = (drawn.angle - (unit.v * dt) / 0.35) % (Math.PI * 2);
           for (const wheel of drawn.wheels) {
             wheel.spin.rotation.x = drawn.angle;
@@ -276,7 +274,7 @@ export function createPoliceRender(loader: Loader, renderer?: THREE.WebGLRendere
           }
           // The night beam pools are flat quads on the road; one tailing the player floods the
           // chase view white, so close by the light bar alone lights the scene.
-          if (!parked && Math.abs(unit.s - near) > BUNCH) drawVehicleLamps(drawn.root.matrixWorld, drawn.layout, braking ? 1 : 0);
+          if (Math.abs(unit.s - near) > BUNCH) drawVehicleLamps(drawn.root.matrixWorld, drawn.layout, braking ? 1 : 0);
         }
         if (lights && washes < WASH_CAPACITY - 1) {
           // One wash a side of the bar, each flashing with its own colour.

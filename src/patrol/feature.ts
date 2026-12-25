@@ -11,7 +11,8 @@ import type { FeatureFactory, FrameContext } from '../game/feature';
 import { interpolate, STEP } from '../game/simulation';
 import { asTraffic as policeTraffic } from '../police/asTraffic';
 import { createUnit, type Unit } from '../police/driver';
-import { createPoliceRender, type Shown } from '../police/render';
+import { createPoliceRender } from '../police/render';
+import { createStanding } from '../police/standing';
 import { headroom, roomBehind } from '../traffic/sim/headroom';
 import { worldX, type Vehicle } from '../traffic/sim/state';
 import { warmUp } from '../render/warm';
@@ -44,9 +45,6 @@ export type PatrolMode = 'chase' | 'shift' | 'roadside';
 /** The cruiser's own smoke against a suspect's: it blows back over the car and the camera. */
 const OWN_SMOKE = 0.3;
 const BACKUP_ID = -2;
-/** The cruisers standing at the station are numbered down from here, and drawn within this distance, m. */
-const STATION_ID = -20;
-const STATION_REACH = 260;
 /** The hit that ends a chase plays at this rate for this many seconds of real time. */
 const SLOW = { rate: 0.28, seconds: 1.1 } as const;
 
@@ -118,6 +116,9 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
   const effects = createEffects();
   const marker = createTargetMarker();
   const support = createPoliceRender(loader, renderer);
+  /** The cruisers parked at the station. */
+  const station = createStanding(loader, renderer, patrolRoad
+    ? parkedCars().filter((p) => p.police).map(({ x, z, vehicle }) => ({ x, z, heading: vehicle.yaw })) : []);
   const suspectCar = new THREE.Group();
   suspectCar.add(body.model.root, body.wear.group);
   const strip = createStripModel();
@@ -237,7 +238,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
     const scanned = radar.selected;
     group.visible = true;
     suspectCar.visible = effects.group.visible = strip.mesh.visible = false;
-    support.update(standing(car), originS, frame.time, dt);
+    support.update([], originS, frame.time, dt);
     audio?.police({ units: frame.horn ? [sirenAt(1, car, 'horn')] : [], helicopter: null, volume: frame.sirenVolume });
     marker.visible = !!scanned && !group.parent?.userData.frozen;
     panel.point(frame.camera, null);
@@ -252,13 +253,6 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
     const { s, u } = toRoadCoords(car.x, car.z);
     return { ...createUnit(id, 'cruiser', s, u, car.heading - roadHeading(s), car.vf, 0, 1), steer: car.steerAngle };
   };
-
-  /** The cruisers parked at the station, once near enough to see. */
-  const parked: readonly Shown[] = patrolRoad ? parkedCars().filter((p) => p.police).map(({ x, z, vehicle }, i) => ({
-    unit: unitAt(STATION_ID - i, { ...spawn(-z), x, z, heading: vehicle.yaw }), lights: false, braking: false, parked: true,
-  })) : [];
-  const standing = (car: CarState): readonly Shown[] =>
-    parked.filter(({ unit }) => Math.hypot(worldX(unit) - car.x, -unit.s - car.z) < STATION_REACH);
 
   if (import.meta.env.DEV) {
     // For playing it from a script: what is being chased, and the way there.
@@ -421,6 +415,8 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
     },
     update(frame) {
       support.prepare(group.parent, ['cruiser']);
+      if (group.parent && !station.group.parent) group.parent.add(station.group);
+      station.update(frame.car.x, frame.car.z, frame.originS);
       const { dt, car, carS, originS, units, audio, renderHeight } = frame;
       health = condition(frame.damage);
       if (!pursuit && !traffic.watching) return;
@@ -453,7 +449,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
       const drawn = gear.block.map((unit, i) => ({ unit: unitAt(BACKUP_ID - 1 - i, unit), lights: true, braking: false }));
       if (ally) drawn.push({ unit: unitAt(BACKUP_ID, ally), lights: !outcome, braking: ally.brake > 0.1 });
       shown.push(...drawn.map(({ unit }) => policeTraffic(unit)));
-      support.update([...drawn, ...standing(car)], originS, frame.time, dt, carS);
+      support.update(drawn, originS, frame.time, dt, carS);
       strip.update(gear.strip);
       model.update(suspect, originS, dt, {
         sunVisibility: 1, offroad: telemetry?.offroad ?? 0,
