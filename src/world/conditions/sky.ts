@@ -57,7 +57,8 @@ float condHash(vec3 p) {
 vec3 conditionsSky(vec3 direction, vec2 deck, float t) {
   float up = max(direction.y, 0.0);
   vec2 flatDir = normalize(direction.xz + vec2(1e-5));
-  float towards = dot(flatDir, normalize(uSunDisc.xz)) * 0.5 + 0.5;
+  // Rounding can take it just below 0 straight away from the sun, where its powers are not numbers: a line of white dots.
+  float towards = max(dot(flatDir, normalize(uSunDisc.xz)) * 0.5 + 0.5, 0.0);
   vec3 sky = mix(uSkyHorizon, uSkyZenith, pow(smoothstep(0.0, 0.65, up), 0.55));
   sky += uSkyGlow * pow(towards, mix(9.0, 1.4, uGlowSpread)) * exp(-up * mix(10.0, 3.5, uGlowSpread));
 
@@ -146,7 +147,7 @@ export function skyPanorama(look: SkyLook, haze: Rgb, sunDisc: THREE.Vector3, mo
       const x = Math.cos(elevation) * Math.cos(phi);
       const z = Math.cos(elevation) * Math.sin(phi);
       const flat = Math.hypot(x, z) || 1;
-      const towards = ((x * sunDisc.x + z * sunDisc.z) / (flat * sunFlat)) * 0.5 + 0.5;
+      const towards = Math.max(0, ((x * sunDisc.x + z * sunDisc.z) / (flat * sunFlat)) * 0.5 + 0.5);
       let c = mix(look.horizon, look.zenith, Math.pow(smooth(0, 0.65, up), 0.55));
       const glow = Math.pow(towards, 9 + (1.4 - 9) * look.glowSpread) * Math.exp(-up * (10 + (3.5 - 10) * look.glowSpread));
       c = [c[0] + look.glow[0] * glow, c[1] + look.glow[1] * glow, c[2] + look.glow[2] * glow];
