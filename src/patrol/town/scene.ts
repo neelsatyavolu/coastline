@@ -5,10 +5,14 @@
 import * as THREE from 'three';
 import type { FeatureFactory } from '../../game/feature';
 import { halfLength } from '../../traffic/sim/state';
+import { moverOf } from '../../police/peopleFeature';
 import { hazed } from '../../world/atmosphere';
+import { lens } from '../../world/conditions/lens';
+import { bodyAhead, type CarSpec } from '../../car/catalog/types';
 import { speedOf } from '../../car/physics';
 import { SUSPECT_ID } from '../calls';
 import { createBreakables } from './breakables';
+import { createCrowd } from './crowd';
 import { createDebris } from './debris';
 import { plantFurniture } from './furniture';
 import { roadGeometry, walkGeometry, wallGeometry } from './geometry';
@@ -95,6 +99,10 @@ export const createTownScene: FeatureFactory = async ({ renderer, loader, sky, e
 
   const debris = createDebris();
   group.add(debris.mesh);
+  const crowd = createCrowd(t);
+  group.add(crowd.group);
+  /** The player's car, as the physics last reported it. */
+  let own: CarSpec | null = null;
   /** Knocks down whatever light things a car's nose, middle and tail are over, and says how many. */
   const plough = (x: number, z: number, heading: number, vf: number, half: number): number => {
     const sin = Math.sin(heading), cos = Math.cos(heading);
@@ -108,6 +116,8 @@ export const createTownScene: FeatureFactory = async ({ renderer, loader, sky, e
     return count;
   };
 
+  if (import.meta.env.DEV) Object.assign(window, { coastlineCrowd: crowd });
+
   return {
     group,
     reset(car) {
@@ -115,8 +125,10 @@ export const createTownScene: FeatureFactory = async ({ renderer, loader, sky, e
       if (car.vf <= 0) return;
       breakables.restore();
       debris.clear();
+      crowd.clear();
     },
     collide(car, _dt, spec) {
+      own = spec;
       if (speedOf(car) < 1) return null;
       const broken = plough(car.x, car.z, car.heading, car.vf, spec.halfLength);
       if (!broken) return null;
@@ -125,7 +137,15 @@ export const createTownScene: FeatureFactory = async ({ renderer, loader, sky, e
     },
     update({ car, time: elapsed, dt, vehicles }) {
       // The suspect, backup and anyone shoved off the road go through things too.
-      for (const v of vehicles()) if ((v.id < 0 || v.id >= SUSPECT_ID || v.stun > 0) && Math.abs(v.v) > 2) plough(v.u, -v.s, v.yaw + (v.dir < 0 ? Math.PI : 0), v.v, halfLength(v));
+      const loose = vehicles().filter((v) => (v.id < 0 || v.id >= SUSPECT_ID || v.stun > 0) && Math.abs(v.v) > 2);
+      for (const v of loose) plough(v.u, -v.s, v.yaw + (v.dir < 0 ? Math.PI : 0), v.v, halfLength(v));
+      const ahead = own ? bodyAhead(own) : 0;
+      const player = {
+        x: car.x + Math.sin(car.heading) * ahead, z: car.z - Math.cos(car.heading) * ahead, heading: car.heading, speed: speedOf(car),
+        halfLength: own?.halfLength ?? 2.5, halfWidth: own?.halfWidth ?? 1, player: true,
+      };
+      const forced = crowd.update(car.x, car.z, [player, ...loose.map(moverOf)], dt, Math.min(1, lens.uNight.value));
+      for (let i = 0; i < forced; i++) events.emit({ type: 'crash', target: 'person', speed: player.speed });
       debris.update(dt);
       time.value = elapsed;
       showLights(car.x, car.z);

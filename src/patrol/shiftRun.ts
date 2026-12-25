@@ -18,7 +18,7 @@ export interface ShiftRun {
   readonly over: boolean;
   /** The call has ended, and how. */
   readonly closed: Result | null;
-  add(what: 'nearMisses' | 'crashes' | 'property' | 'cruisers'): void;
+  add(what: 'nearMisses' | 'crashes' | 'property' | 'scares' | 'cruisers'): void;
   close(outcome: Outcome, end: Pick<Tally, 'seconds' | 'pits' | 'surrendered' | 'gear'>): Result;
   /** Counts down after a call; true once, when the next one is due. */
   due(dt: number, ready: boolean): boolean;

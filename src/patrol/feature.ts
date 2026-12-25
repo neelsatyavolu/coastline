@@ -212,6 +212,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
     if (!shift || shift.closed) return;
     for (const event of happened) {
       if (event.type === 'property') { shift.add('property'); panel.score('Property', -10); }
+      if (event.type === 'crash' && event.target === 'person') { shift.add('scares'); panel.score('Pedestrian scared', POINTS.scare); }
       if (event.type === 'crash' && event.target === 'traffic' && event.speed >= HARD_HIT.traffic) {
         shift.add('crashes');
         panel.score('Driver hit', -75);

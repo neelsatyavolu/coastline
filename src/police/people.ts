@@ -14,13 +14,13 @@ import { townNear } from '../world/towns';
 
 /** A car reaching someone within this many seconds makes them leap. */
 export const LEAP_WARNING = 1.5;
-const LEAP_TIME = 0.45;
+export const LEAP_TIME = 0.45;
 /** Seconds sat on the verge getting over it. */
-const SHAKEN = 2.2;
+export const SHAKEN = 2.2;
 /** How long after a leap the player's car may still be counted as forcing it. */
-const BLAME_TIME = 2.5;
+export const BLAME_TIME = 2.5;
 /** Radius of the spot someone leapt from, metres. */
-const SPOT = 0.45;
+export const SPOT = 0.45;
 export const CELL = 250;
 
 export type Mode = 'walk' | 'wait' | 'cross' | 'leap' | 'shaken';
@@ -79,24 +79,29 @@ export function peopleInCell(cell: number): Walker[] {
   return out;
 }
 
-/** Where `p` is in the car's frame: metres ahead of its middle and to its right. */
-function relative(car: Mover, s: number, u: number): { ahead: number; right: number } {
-  const dx = lateralX(s, u) - car.x;
-  const dz = -s - car.z;
+const relative = (car: Mover, s: number, u: number) => inFrame(car, lateralX(s, u), -s);
+
+/** Where a point is in the car's frame: metres ahead of its middle and to its right. */
+export function inFrame(car: Mover, x: number, z: number): { ahead: number; right: number } {
+  const dx = x - car.x;
+  const dz = z - car.z;
   const fx = Math.sin(car.heading);
   const fz = -Math.cos(car.heading);
   return { ahead: dx * fx + dz * fz, right: dx * -fz + dz * fx };
 }
 
 /** The car that would reach this spot first within LEAP_WARNING, if any. */
-export function threat(s: number, u: number, cars: readonly Mover[]): { car: Mover; right: number } | null {
+export const threat = (s: number, u: number, cars: readonly Mover[]) => threatAt(lateralX(s, u), -s, cars);
+
+/** The same for a point in the world. */
+export function threatAt(x: number, z: number, cars: readonly Mover[], warning = LEAP_WARNING): { car: Mover; right: number } | null {
   let best: { car: Mover; right: number; when: number } | null = null;
   for (const car of cars) {
-    const { ahead, right } = relative(car, s, u);
+    const { ahead, right } = inFrame(car, x, z);
     if (Math.abs(right) > car.halfWidth + 0.75 || ahead < -car.halfLength - 0.3) continue;
     const reach = ahead - car.halfLength - 0.3;
     const when = reach <= 0 ? 0 : car.speed > 0.5 ? reach / car.speed : Infinity;
-    if (when > LEAP_WARNING) continue;
+    if (when > warning) continue;
     if (!best || when < best.when) best = { car, right, when };
   }
   return best;

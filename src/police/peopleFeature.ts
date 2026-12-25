@@ -37,7 +37,7 @@ function figure(): { torso: THREE.BufferGeometry; rest: THREE.BufferGeometry } {
   return { torso: torso.toNonIndexed(), rest };
 }
 
-const moverOf = (car: Vehicle): Mover => ({
+export const moverOf = (car: Vehicle): Mover => ({
   x: worldX(car), z: -car.s, heading: headingOf(car), speed: Math.abs(car.v), halfLength: halfLength(car), halfWidth: halfWidth(car), player: false,
 });
 
