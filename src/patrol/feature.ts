@@ -26,7 +26,7 @@ import { createNearMisses } from './nearMiss';
 import { createPanel } from './panel';
 import { clickedCar } from './pick';
 import { parkedCars } from './town/parked';
-import { createPursuit, OPENING, PATROL_START, rolling, suspectFor } from './pursuit';
+import { BOLT, createPursuit, OPENING, PATROL_START, rolling, suspectFor } from './pursuit';
 import { createAirUnit } from './airUnit';
 import { hourOf } from './evening';
 import { createRepairs } from './repairs';
@@ -175,6 +175,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
   let health = 1;
   let mended = false;
   let tornBefore = false;
+  let waitingBefore = false;
   let pitsBefore = 0;
 
   const drawAs = (next: Body): void => {
@@ -188,7 +189,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
   const clearChase = (): void => {
     previousBackup = source = undefined;
     carry = crash = jolt = wheel = slow = 0;
-    finished = down = tornBefore = false;
+    finished = down = tornBefore = waitingBefore = false;
     pitsBefore = 0;
     where = null;
     traffic.pursued = null;
@@ -216,8 +217,8 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
     panel.say(call.report(whereabouts(where ?? { site: null, street: at.street })));
   };
 
-  /** Marks the moments worth cheering, as they happen: torn tyres and a clean spin. */
-  const cheer = ({ audio }: FrameContext, gap: number): void => {
+  /** Dispatch on what has just happened: torn tyres, a clean spin, a suspect who has set off early. */
+  const callOut = ({ audio }: FrameContext, gap: number): void => {
     if (!pursuit || pursuit.outcome) return;
     const torn = (pursuit.suspect.flat ?? 0) > 0;
     if (torn && !tornBefore) {
@@ -226,7 +227,8 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
     } else if (pursuit.pits > pitsBefore && !pursuit.disabled) {
       panel.say(pursuit.pits === 1 ? 'Good PIT. They’ve spun. Box them in.' : 'Spun them again. Box them in.');
       audio?.event({ type: 'score', cue: 'nearMiss' });
-    }
+    } else if (waitingBefore && !pursuit.waiting && gap > BOLT) panel.say('They’re on the move. Follow the line on the map.');
+    waitingBefore = pursuit.waiting;
     tornBefore = torn;
     pitsBefore = pursuit.pits;
   };
@@ -535,7 +537,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
         audio?.event({ type: 'vehicleCrash', speed: loud, heavy: loud >= 12, glass: loud >= 14 });
       }
       crash = 0;
-      cheer(frame, gap);
+      callOut(frame, gap);
       finish(frame);
       if (patrolRoad && repairs.update(car, health, dt)) {
         mended = true;

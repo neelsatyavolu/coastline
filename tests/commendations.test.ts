@@ -13,7 +13,7 @@ it('gives a careless shift nothing', () => {
 
 it('marks what was done, each once', () => {
   const messy = { crashes: 1 };
-  const shift = [call({ ...messy, pits: 3, seconds: 18 }), call({ ...messy, pits: 2 }), call(messy), call(messy), call({ ...messy, cruisers: 1 })];
+  const shift = [call({ ...messy, pits: 3, seconds: 11 }), call({ ...messy, pits: 2 }), call(messy), call(messy), call({ ...messy, cruisers: 1 })];
   expect(names(shift, 'B', [])).toEqual(['Full house', 'Fast work', 'Spin doctor']);
   expect(names(shift, 'B', ['patrol-sweep', 'patrol-fast'])).toEqual(['Spin doctor']);
 });

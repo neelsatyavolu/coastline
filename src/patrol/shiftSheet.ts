@@ -38,15 +38,15 @@ export function createShiftSheet(again: () => void) {
     return item;
   };
 
-  const commended = ({ name, description }: Commendation): HTMLElement => {
+  const commended = (earned: readonly Commendation[]): HTMLElement => {
     const item = document.createElement('li');
     item.className = 'commended';
     const title = document.createElement('p');
-    title.append(Object.assign(document.createElement('strong'), { textContent: name }), 'Commendation');
-    const what = document.createElement('p');
-    what.className = 'lines';
-    what.textContent = description;
-    item.append(title, what);
+    title.append(Object.assign(document.createElement('strong'), { textContent: earned.length === 1 ? 'Commendation' : `${earned.length} commendations` }));
+    const names = document.createElement('p');
+    names.className = 'lines';
+    names.textContent = earned.length === 1 ? `${earned[0]!.name}. ${earned[0]!.description}.` : earned.map((c) => c.name).join(', ');
+    item.append(title, names);
     return item;
   };
 
@@ -71,7 +71,7 @@ export function createShiftSheet(again: () => void) {
       element('shift-best').textContent = `${caught} of ${results.length} stopped. ${points > before
         ? before ? `New best, up from ${before.toLocaleString('en-US')}.` : 'Your first finished shift.'
         : `Your best is ${before.toLocaleString('en-US')}.`}`;
-      element('shift-calls').replaceChildren(...earned.map(commended), ...results.map(row));
+      element('shift-calls').replaceChildren(...(earned.length ? [commended(earned)] : []), ...results.map(row));
       sheet.hidden = false;
     },
     hide(): void { sheet.hidden = true; },
