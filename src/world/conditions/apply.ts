@@ -14,7 +14,7 @@ import { atmosphere } from '../atmosphere';
 import { tunnelAt } from '../tunnels';
 import { surfaceGrip } from './grip';
 import {
-  BEAM_CANDELA, createBeams, createLamps, layoutLamps, boxIn, scanTraffic, useLamps, type LampLayout, type Lamps,
+  BEAM_CANDELA, createBeams, createLamps, lampsOf, boxIn, scanTraffic, useLamps, type LampLayout, type Lamps,
 } from './headlights';
 import { lens } from './lens';
 import { PRESETS, gripFor, type ConditionsId, type Preset } from './presets';
@@ -226,7 +226,7 @@ function attachPlayer(stage: Stage, state: State): Player | null {
   if (state.player?.root === car.root) return state.player;
   state.player?.beams.removeFromParent();
   const box = boxIn(car.body, car.body);
-  const layout = layoutLamps(box);
+  const layout = lampsOf(car.body);
   const beams = createBeams(layout);
   const lamps = PRESETS[state.id as Exclude<ConditionsId, 'golden'>]?.lamps ?? 0;
   for (const beam of beams.children) if (beam instanceof THREE.SpotLight) beam.intensity = BEAM_CANDELA * lamps;

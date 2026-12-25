@@ -14,7 +14,7 @@ import type { Loader } from '../core/assets';
 import { clamp } from '../core/math';
 import { surfaceHeight } from '../world/terrain';
 import { lateralX } from '../world/road';
-import { boxIn, drawVehicleLamps, layoutLamps, type LampLayout } from '../world/conditions/headlights';
+import { drawVehicleLamps, lampsOf, type LampLayout } from '../world/conditions/headlights';
 import { lens } from '../world/conditions/lens';
 import { warmUp } from '../render/warm';
 import { glowMaterial } from './glow';
@@ -98,7 +98,7 @@ function prepareTemplate(scene: THREE.Object3D): Template {
       object.renderOrder = 3;
     }
   });
-  const layout = layoutLamps(boxIn(scene, scene));
+  const layout = lampsOf(scene);
   return { scene, layout };
 }
 
@@ -216,7 +216,7 @@ export function createPoliceRender(loader: Loader, renderer?: THREE.WebGLRendere
     const model = MODELS[kind];
     if (typeof model === 'string') return prepareTemplate(await loader.model(model));
     const dressed = dressInterceptor(await loader.model(model.look.model), model);
-    return { scene: dressed, layout: layoutLamps(boxIn(dressed, dressed)) };
+    return { scene: dressed, layout: lampsOf(dressed) };
   };
 
   const render: PoliceRender = {

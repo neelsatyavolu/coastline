@@ -58,6 +58,44 @@ export function boxIn(object: THREE.Object3D, frame: THREE.Object3D): THREE.Box3
   return box;
 }
 
+/** The part of a lamp mesh, out from the middle, that counts as the lamp itself, so a light bar or a high brake lamp is left out. */
+const OUTER = 0.7;
+
+/** Where the outer ends of the meshes named `name` are, in the space of `frame`; one place for a lamp in the middle, none for a model without any. */
+function lampEnds(object: THREE.Object3D, frame: THREE.Object3D, name: string, end: 1 | -1): THREE.Vector3[] | null {
+  const inverse = frame.matrixWorld.clone().invert();
+  const points: THREE.Vector3[] = [];
+  object.traverse((group) => {
+    if (!group.name.startsWith(name)) return;
+    group.traverse((child) => {
+      const at = (child as THREE.Mesh).isMesh ? (child as THREE.Mesh).geometry.getAttribute('position') : null;
+      if (!at) return;
+      const local = inverse.clone().multiply(child.matrixWorld);
+      for (let i = 0; i < at.count; i++) points.push(new THREE.Vector3().fromBufferAttribute(at, i).applyMatrix4(local));
+    });
+  });
+  if (!points.length) return null;
+  const middleOf = (own: readonly THREE.Vector3[]): THREE.Vector3 => {
+    const middle = own.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(own.length);
+    return middle.setZ(end * own.reduce((most, p) => Math.max(most, p.z * end), -Infinity));
+  };
+  const [left, right] = [-1, 1].map((side) => points.reduce((most, p) => Math.max(most, p.x * side), 0)) as [number, number];
+  if (Math.max(left, right) < 0.3) return [middleOf(points)];
+  // A lamp on one side only says nothing about the other.
+  if (Math.min(left, right) < 0.3) return null;
+  return [middleOf(points.filter((p) => p.x < -left * OUTER)), middleOf(points.filter((p) => p.x > right * OUTER))];
+}
+
+/** A model's lamps where its own lamp meshes are, or laid out on its size where it has none. */
+export function lampsOf(object: THREE.Object3D): LampLayout {
+  const layout = layoutLamps(boxIn(object, object));
+  return {
+    ...layout,
+    heads: lampEnds(object, object, 'lamps_head', -1) ?? layout.heads,
+    tails: lampEnds(object, object, 'lamps_brake', 1) ?? layout.tails,
+  };
+}
+
 export interface LampSettings {
   /** 0 off, 1 full. */
   readonly lamps: number;
@@ -262,7 +300,7 @@ export function useLamps(lamps: Lamps | null): void {
 /**
  * For vehicles drawn elsewhere (police): call once a frame per vehicle with the
  * matrix that places its model (nose towards -Z) in the scene and its layout
- * from `layoutLamps(boxIn(model, model))`. Does nothing when lamps are off.
+ * from `lampsOf(model)`. Does nothing when lamps are off.
  */
 export function drawVehicleLamps(matrix: THREE.Matrix4, layout: LampLayout, braking = 0): void {
   current?.vehicle(matrix, layout, { braking });
