@@ -159,6 +159,8 @@ function smoke(): {
         vec3 colour = vPuff.z < 1.5 ? mix(vec3(0.62, 0.58, 0.56), vec3(0.4, 0.27, 0.16), vPuff.z)
           : mix(vec3(0.7, 0.71, 0.72), vec3(0.045, 0.042, 0.04), vPuff.z - 2.0);
         colour *= 0.75 + billow * 0.5 + (0.5 - p.y) * 0.25;
+        // Nothing lights the puffs, so they take their brightness from the air: full by day, little at night.
+        colour *= clamp(dot(uHazeNear, vec3(0.2126, 0.7152, 0.0722)) / 0.4, 0.14, 1.0);
         gl_FragColor = vec4(applyHaze(colour, vWorld), soft * vPuff.y);
       }`,
   });
