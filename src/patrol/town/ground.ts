@@ -108,6 +108,9 @@ export function nearestRoad(x: number, z: number, reach = 30) {
 export function surface(x: number, z: number): number {
   const { town: t } = index();
   const hit = index().roads.nearest(x, z, 30);
+  // A landmark's forecourt can run further back than that.
+  const forecourt = (): boolean => t.sites.some((site) => site.paved && Math.abs(site.x - x) < 60 && Math.abs(site.z - z) < 60
+    && rectDistance(x, z, site.x, site.z, site.hw, site.hd, site.yaw).distance < 0);
   if (hit) {
     const road = t.roads[hit.road]!;
     const walk = PROFILES[road.cls].walk;
@@ -119,13 +122,10 @@ export function surface(x: number, z: number): number {
       if (Math.abs(pad.x - x) > 120 || Math.abs(pad.z - z) > 120) continue;
       if (rectDistance(x, z, pad.x, pad.z, pad.hw, pad.hd, pad.yaw).distance < 0) return 0;
     }
-    for (const site of t.sites) {
-      if (!site.paved || Math.abs(site.x - x) > 60 || Math.abs(site.z - z) > 60) continue;
-      if (rectDistance(x, z, site.x, site.z, site.hw, site.hd, site.yaw).distance < 0) return 0;
-    }
+    if (forecourt()) return 0;
     return 0.25 + 0.5 * smoothstep(walk, walk + 2, hit.distance);
   }
-  return 0.75;
+  return forecourt() ? 0 : 0.75;
 }
 
 /** How far the ground a car rides on stands above the road: the sidewalks, and the slope off their far edge. */

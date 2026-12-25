@@ -11,7 +11,7 @@ export const bestShift = (): number => loadProgress().best[BEST] ?? 0;
 export const rank = (): Rank => rankAt(loadProgress().best[CAREER] ?? 0);
 
 /** What is left to the next rank, in words. */
-export const toNext = ({ next }: Rank): string => (next ? `${next.points.toLocaleString('en-US')} points to ${next.name}` : 'Top rank');
+export const toNext = ({ next }: Rank): string => (next ? `${next.points.toLocaleString('en-US')} points to ${next.name}` : 'the top rank');
 
 export function createShiftSheet(again: () => void) {
   const sheet = element('shift-over');

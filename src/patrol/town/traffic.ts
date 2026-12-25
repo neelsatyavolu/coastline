@@ -98,6 +98,9 @@ function skid(car: Vehicle, dt: number): Vehicle {
     vu: approach(car.vu, 0, 6 * dt), yawRate: approach(car.yawRate, 0, 2 * dt), stun: Math.max(0.5, car.stun) };
 }
 
+/** Traffic this close to a cruiser put back on the road makes way for it, m. */
+const ROOM_TO_LAND = 14;
+
 export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'light'): Traffic {
   const t = town();
   const random = randomStream(seed);
@@ -547,7 +550,14 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
       parked = still;
       visible = list.slice();
     },
-    clearAround: reset,
+    clearAround(car) {
+      // A cruiser put back on the road at a standstill finds the same traffic there, less what it would land on.
+      if (fixed || !filled || car.vf > 0) return reset();
+      const apart = (v: Vehicle) => Math.hypot(v.u - car.x, -v.s - car.z) > ROOM_TO_LAND;
+      cars = cars.filter((c) => apart(c.vehicle));
+      wrecks = wrecks.filter(apart);
+      visible = visible.filter(apart);
+    },
     limit: () => null,
     step(cop, dt, spec) {
       if (fixed) {

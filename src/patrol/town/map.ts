@@ -133,6 +133,9 @@ export function drawTownMap(
   if (patrolRoad) drawNames(pen, width, height, x, z, heading, scale, unit);
 }
 
+/** The main roads' names and the point halfway along each. */
+let middles: readonly { name: string; x: number; z: number }[] | null = null;
+
 /** Names of the main roads on show, upright, each beside its own road. */
 function drawNames(
   pen: CanvasRenderingContext2D, width: number, height: number, x: number, z: number, heading: number, scale: number, unit: number,
@@ -147,10 +150,8 @@ function drawNames(
   pen.strokeStyle = '#071318';
   pen.fillStyle = '#f1f4f0';
   const placed: { name: string; px: number; py: number }[] = [];
-  const roads = town().roads.filter((r) => r.cls !== 'local').map((road) => {
-    const p = sampleAt(road.path, road.path.length / 2);
-    return { name: road.name, dx: p.x - x, dz: p.z - z };
-  }).sort((a, b) => Math.hypot(a.dx, a.dz) - Math.hypot(b.dx, b.dz));
+  middles ??= town().roads.filter((r) => r.cls !== 'local').map(({ name, path }) => ({ name, ...sampleAt(path, path.length / 2) }));
+  const roads = middles.map((p) => ({ name: p.name, dx: p.x - x, dz: p.z - z })).sort((a, b) => Math.hypot(a.dx, a.dz) - Math.hypot(b.dx, b.dz));
   for (const { name, dx, dz } of roads) {
     if (placed.length >= NAMES) break;
     const px = width / 2 + (dx * cos + dz * sin) * scale, py = height / 2 + (dz * cos - dx * sin) * scale;

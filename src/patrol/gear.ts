@@ -19,7 +19,7 @@ export const FIRST = 8;
 const LEAD: Readonly<Record<GearKind, readonly [number, number]>> = { spikes: [4.5, 110], roadblock: [6, 160] };
 /** Seconds the suspect's tyres stay torn. */
 export const TORN = 25;
-/** Left behind by this much, a roadblock is called off, m. */
+/** With both cars this far from it, a roadblock is called off, m. */
 const FAR = 500;
 /** Seconds a strip lies unused before it is pulled in. */
 const STRIP_LIFE = 25;
@@ -101,7 +101,8 @@ export function createGear(): Gear {
         strip = burst || strip.age > STRIP_LIFE ? null : { ...strip, age: strip.age + dt };
       }
       block = block.map((unit) => stepCar(unit, HELD, settings, dt).car);
-      if (block.length && Math.hypot(block[0]!.x - cop.x, block[0]!.z - cop.z) > FAR) block = [];
+      const [first] = block;
+      if (first && [cop, suspect].every((c) => Math.hypot(first.x - c.x, first.z - c.z) > FAR)) block = [];
       const hit = shove(car, spec);
       if (hit && hit.closing > 3) helped = true;
       return hit ? { car: hit.car, impact: hit.closing } : { car, impact: 0 };

@@ -256,6 +256,8 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
       get onShift() { return mode === 'shift' && !!shift && !shift.over; },
       call(kind) {
         if (!patrolRoad || !pursuit || pursuit.waiting || pursuit.outcome) return;
+        // Not before there is a cruiser to draw parked across the road.
+        if (kind === 'roadblock' && !support.has('cruiser')) return;
         if (pursuit.call(kind)) panel.say(kind === 'spikes' ? 'Spikes going down ahead of them.' : 'Units setting up a roadblock ahead.');
         else if (pursuit.gear.wait[kind] <= 0) panel.say('Nowhere to set up there. Try again past the next junction.');
       },
@@ -330,8 +332,10 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
       }
       const scanned = radar.selected;
       if (!scanned) return;
-      source = traffic.take(scanned.id);
-      if (!source) return;
+      const taken = traffic.take(scanned.id);
+      if (!taken) return;
+      // Numbered as a suspect, so it goes through fences like one.
+      source = { ...taken, id: SUSPECT_ID };
       const roll = seed();
       const target = lightUp(source, roll);
       wheel = source.wheel;

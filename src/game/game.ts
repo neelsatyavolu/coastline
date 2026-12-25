@@ -194,7 +194,7 @@ export function createGame(
     wear = carWear;
     stage.scene.add(wear.group);
     // A different car comes without dents, unless a chase is on (no repairs then either).
-    damage.repair();
+    if (!patrolControl?.onShift) damage.repair();
     if (wanted.car === entry.spec.id) model.setPaint(colourOf(entry, wanted.paint));
     // Saved only now it is on the road, so a car that will not load is never remembered.
     chosen = wanted.car === entry.spec.id ? wanted : { car: entry.spec.id, paint: 0 };

@@ -50,7 +50,9 @@ export function routeTo(from: End, to: End): Route | null {
   const facing = from.heading === undefined ? 0 : way(start, here.s, from.heading);
   const theirs = to.heading === undefined || goal.cls !== 'highway' ? 0 : way(goal, there.s, to.heading);
   const direct = Math.sign(there.s - here.s) || 1;
-  if (start === goal && (start.cls !== 'highway' || !facing || facing === direct || Math.abs(there.s - here.s) < 60)) return { points: stretch(start, here.s, there.s), length: Math.abs(there.s - here.s), turn: null };
+  // On a divided road only with both cars on this side of the median, the way ahead of them or close by.
+  const across = !!facing && !!theirs && facing !== theirs;
+  if (start === goal && (start.cls !== 'highway' || (!across && (!facing || facing === direct || Math.abs(there.s - here.s) < 60)))) return { points: stretch(start, here.s, there.s), length: Math.abs(there.s - here.s), turn: null };
 
   const cost = t.nodes.map(() => Infinity);
   const via: (Road | null)[] = t.nodes.map(() => null);

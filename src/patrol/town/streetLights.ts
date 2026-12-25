@@ -146,6 +146,9 @@ export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, pa
     }
   }
 
+  // The lamps nearest the driver, looked for again only once it has moved a little.
+  let near: { x: number; z: number; d: number }[] = [];
+  let fromX = Infinity, fromZ = Infinity;
   return (cx, cz) => {
     const on = lens.uNight.value > 0.12;
     for (const light of lights) light.visible = on;
@@ -153,8 +156,16 @@ export function plantLamps(t: Town, group: THREE.Group, instanced: Instanced, pa
       for (const spot of real) spot.z = 0;
       return;
     }
-    const near = glasses.map((g) => ({ ...g, d: Math.hypot(g.x - cx, g.z - cz) })).filter((g) => g.d < 220)
-      .sort((a, b) => a.d - b.d);
+    if (Math.abs(cx - fromX) + Math.abs(cz - fromZ) > 0.3) {
+      fromX = cx;
+      fromZ = cz;
+      near = [];
+      for (const { x, z } of glasses) {
+        const d = Math.hypot(x - cx, z - cz);
+        if (d < 220) near.push({ x, z, d });
+      }
+      near.sort((a, b) => a.d - b.d);
+    }
     const limit = near[REAL]?.d ?? 220;
     lights.forEach((light, k) => {
       const lamp = near[k];

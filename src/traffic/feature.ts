@@ -31,7 +31,7 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
   const sound = createTrafficSound();
   const encounters = createEncounters(events);
   /** The town has its own near misses, but a crash with a driver is told the same way. */
-  const townContacts = createContactLog();
+  let townContacts = createContactLog();
   let clock = 0;
   /** How hard the self-driving car presses traffic to move over, until the next step. */
   let push = 1;
@@ -143,6 +143,7 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
     },
     reset(car) {
       overtaker.reset();
+      townContacts = createContactLog();
       traffic.clearAround(car);
       encounters.reset();
     },
