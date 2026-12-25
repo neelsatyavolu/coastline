@@ -514,6 +514,21 @@ body.in-race .postmile { display: none; }
   .plain { margin-top: 0; font-size: 22px; font-weight: 600; }
 }
 
+/* On small screens the way to start stays in view while the choices scroll behind it. */
+@media (max-width: 720px), (max-height: 500px) {
+  body.in-patrol #start .go {
+    position: sticky; bottom: 0; z-index: 1; align-self: stretch; gap: 8px 20px;
+    margin-inline: calc(-1 * var(--edge)); padding: 12px var(--edge); background: rgb(7 19 24);
+    /* Carries the bar on to the right edge, past the column. */
+    box-shadow: 0 0 0 100vw rgb(7 19 24); clip-path: inset(0 -100vw 0 0);
+  }
+  body.in-patrol #start .go .sign { min-width: 0; padding-inline: 28px; font-size: 26px; }
+}
+@media (max-height: 500px) {
+  #start #shift-record { display: none; }
+  body.in-patrol #start .column { padding-top: 20px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
