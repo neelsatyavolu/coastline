@@ -1,6 +1,7 @@
 /** Green street-name blades on a post at each junction: one blade along each street, named for it. */
 import * as THREE from 'three';
 import { hazed } from '../../world/atmosphere';
+import { cornerSpot } from './junction';
 import { PROFILES, type Town } from './layout';
 import { sampleAt } from './path';
 import type { Instanced } from './rings';
@@ -78,12 +79,7 @@ export function streetSigns(t: Town, instanced: Instanced): void {
     const first = roads.reduce((a, b) => (PROFILES[b.cls].rank < PROFILES[a.cls].rank ? b : a));
     const cross = roads.find((r) => r.name !== first.name);
     if (!cross || !cellOf.has(first.name) || !cellOf.has(cross.name)) continue;
-    const arriving = first.to === node.id;
-    const setback = node.radius - (phases(node.id) ? 6 : 4);
-    const p = sampleAt(first.path, Math.max(0, Math.min(first.path.length, arriving ? first.path.length - setback : setback)));
-    const tx = arriving ? p.tx : -p.tx, tz = arriving ? p.tz : -p.tz;
-    const out = PROFILES[first.cls].walk - 0.5;
-    const x = p.x - tz * out, z = p.z + tx * out;
+    const { x, z } = cornerSpot(node, first, t.roads, PROFILES[first.cls].walk - 0.5, phases(node.id) ? 6 : 4);
     posts.push({ x, z });
     const along = (road: typeof first) => {
       const end = road.to === node.id ? road.path.length : 0;

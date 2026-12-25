@@ -1,10 +1,15 @@
 /** The outline of a junction's paving, following the streets that meet there and rounding the corners between them. */
-import type { Road, TownNode } from './layout';
-import { sampleAt } from './path';
+import { PROFILES, type Road, type TownNode } from './layout';
+import { project, sampleAt } from './path';
 
 /** Streets nearer to straight across than this sine have no corner between them. */
 const STRAIGHT = 0.03;
 const CORNER_STEPS = 5;
+/** How far a mast or a sign stands from the edge of a street it does not belong to. */
+const VERGE = 0.4;
+
+/** Half the width of a street's asphalt. */
+export const carriageway = (road: Road): number => (road.cls === 'highway' ? PROFILES[road.cls].walk : PROFILES[road.cls].kerb);
 
 /**
  * Points round the junction, to be filled as a fan from its centre. Each street is taken `reach` metres out and
@@ -38,4 +43,25 @@ export function junctionOutline(node: TownNode, roads: readonly Road[], half: (r
     }
   });
   return outline;
+}
+
+/**
+ * The spot beside a street, `out` metres to the right of traffic arriving at a junction, for a mast or a sign: `inside`
+ * metres past the line where the street ends, or as much further back as keeps it off the other streets.
+ */
+export function cornerSpot(node: TownNode, road: Road, roads: readonly Road[], out: number, inside: number) {
+  const arriving = road.to === node.id;
+  const others = node.roads.filter((id) => id !== road.id).map((id) => roads[id]!);
+  const spot = (back: number) => {
+    const s = arriving ? road.path.length - back : back;
+    const p = sampleAt(road.path, Math.max(0, Math.min(road.path.length, s)));
+    const tx = arriving ? p.tx : -p.tx, tz = arriving ? p.tz : -p.tz;
+    return { x: p.x - tz * out, z: p.z + tx * out, tx, tz, rx: -tz, rz: tx, yaw: Math.atan2(-tx, -tz) };
+  };
+  const nearest = node.radius - inside;
+  for (let back = nearest; back < Math.min(nearest + 30, road.path.length / 2); back += 0.5) {
+    const a = spot(back);
+    if (others.every((r) => project(r.path, a.x, a.z).distance > carriageway(r) + VERGE)) return a;
+  }
+  return spot(nearest);
 }

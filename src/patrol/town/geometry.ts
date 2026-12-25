@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CIRCLE, RING } from './frontYard';
-import { junctionOutline } from './junction';
+import { carriageway, junctionOutline } from './junction';
 import { KERB, kerbShare, PROFILES, RAMP, type Road, type Town, type Wall } from './layout';
 import { sampleAt, type Path } from './path';
 import { phases } from './signals';
@@ -87,9 +87,6 @@ class Builder {
     return geometry;
   }
 }
-
-/** Half the width of the asphalt. */
-const carriageway = (road: Road) => (road.cls === 'highway' ? PROFILES[road.cls].walk : PROFILES[road.cls].kerb);
 
 /** Carriageways with their paint, bare junctions, cul-de-sac turning circles and parking lots. */
 export function roadGeometry(town: Town): THREE.BufferGeometry {
