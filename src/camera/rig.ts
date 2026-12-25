@@ -62,7 +62,7 @@ const MOUNTED = new Set<View>(['cockpit', 'hood', 'bumper', 'wheel']);
 const FAR = { distance: 10.5 / 5.9, height: 3.1 / 1.72 };
 
 /** The shot of an arrest: how far round it swings, radians, how fast, and how near the two cars must be, m. */
-const ARREST = { swing: 1.25, pace: 0.3, near: 25, wider: 0.35, higher: 0.7 };
+const ARREST = { swing: 1.25, pace: 0.3, near: 12, wider: 0.35, higher: 0.7 };
 
 /** How much higher the chase camera goes with the chased car close ahead, m, and from how far off. */
 const OVER_ROOF = { lift: 1.1, near: 9, far: 20 };
@@ -106,9 +106,9 @@ export function createCameraRig(aspect: number): CameraRig {
   /** Share of its distance the chase camera has, less than 1 with a wall behind the car. */
   let room = 1;
   let look: CarLook | null = null;
-  /** The last car asked for, kept while the shot eases back from it, and whether it is still wanted. */
   let subject: CameraRig['subject'] = null;
-  let wanted = false;
+  /** The car last shown as caught, kept while the shot eases back from it. */
+  let caught: CameraRig['subject'] = null;
   /** How far the arrest shot has taken over, 0..1, for how long, and which way round it goes. */
   let arrest = 0;
   let arrestTime = 0;
@@ -140,10 +140,11 @@ export function createCameraRig(aspect: number): CameraRig {
 
   /** Eases the chase camera round the two stopped cars, and straight back as soon as the driver sets off. */
   const filmArrest = (car: CarState, at: THREE.Vector3, originS: number, dt: number, back: number): void => {
-    const on = wanted && !!subject?.held && !calm && speedOf(car) < 2 && car.throttle < 0.1
+    const on = !!subject?.held && !calm && speedOf(car) < 2 && car.throttle < 0.1
       && Math.hypot(subject.x - car.x, subject.z - car.z) < ARREST.near;
     if (!settled) arrest = over = 0;
-    over = damp(over, wanted && subject && !subject.held ? overRoof(car, subject) : 0, 2.5, dt);
+    over = damp(over, subject && !subject.held ? overRoof(car, subject) : 0, 2.5, dt);
+    if (on) caught = subject;
     if (on && arrest < 0.01) {
       arrestTime = 0;
       // Towards whichever side has more room.
@@ -151,7 +152,7 @@ export function createCameraRig(aspect: number): CameraRig {
         at.x - Math.sin(followYaw + side) * back * 1.4, at.z - originS + Math.cos(followYaw + side) * back * 1.4) ?? 1;
       arrestSide = open(-1) > open(1) ? -1 : 1;
     }
-    arrest = damp(arrest, on ? 1 : 0, on ? 1.1 : 5, dt);
+    arrest = damp(arrest, on ? 1 : 0, on ? 1.1 : 3.5, dt);
     arrestTime += dt;
   };
 
@@ -167,8 +168,8 @@ export function createCameraRig(aspect: number): CameraRig {
     const lift = up * distance + Math.sin(orbitPitch) * reach + ARREST.higher * arrest + over;
     const flat = Math.cos(orbitPitch) * reach;
     // Half way to the other car once the arrest is being shown.
-    const midX = subject ? (subject.x - car3.x) * 0.5 * arrest : 0;
-    const midZ = subject ? (subject.z + originS - car3.z) * 0.5 * arrest : 0;
+    const midX = caught ? (caught.x - car3.x) * 0.5 * arrest : 0;
+    const midZ = caught ? (caught.z + originS - car3.z) * 0.5 * arrest : 0;
     const ahead = 2.6 * (1 - arrest);
     eye.set(car3.x + midX - Math.sin(yaw) * flat, car3.y + lift, car3.z + midZ + Math.cos(yaw) * flat);
     aim.set(car3.x + midX + Math.sin(yaw) * ahead, car3.y + 0.92, car3.z + midZ - Math.cos(yaw) * ahead);
@@ -335,11 +336,8 @@ export function createCameraRig(aspect: number): CameraRig {
   return {
     camera,
     get view() { return view; },
-    get subject() { return wanted ? subject : null; },
-    set subject(next) {
-      wanted = !!next;
-      subject = next ?? subject;
-    },
+    get subject() { return subject; },
+    set subject(next) { subject = next; },
     get wheelSide() { return wheelSide; },
     get cut() { return cut; },
     set view(next: View) {

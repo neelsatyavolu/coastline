@@ -67,3 +67,24 @@ it('rises to see a chased car close ahead over the roof, not one beside', () => 
   run(4, { ...car, vf: 20 });
   expect(rig.camera.position.y - low).toBeLessThan(0.1);
 });
+
+it('does not lurch towards the next suspect when a call comes in', () => {
+  rig.subject = suspect;
+  run(5);
+  let last = rig.camera.position.clone(), most = 0;
+  rig.subject = { x: 600, z: -900, held: false };
+  for (let i = 0; i < 120; i++) {
+    run(1 / 61);
+    most = Math.max(most, rig.camera.position.distanceTo(last));
+    last = rig.camera.position.clone();
+  }
+  expect(most).toBeLessThan(1);
+});
+
+it('is over once the driver has left', () => {
+  rig.subject = suspect;
+  run(4);
+  root.position.z = -36;
+  run(4, { ...car, z: -36 });
+  expect(Math.abs(rig.camera.position.x - 10)).toBeLessThan(0.1);
+});

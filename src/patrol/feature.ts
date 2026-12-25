@@ -336,6 +336,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
       pursuit = undefined;
       shown = [];
       shift = null;
+      evening = null;
       suspectName = '';
       mapGuide.route = [];
       repairs.reset();
