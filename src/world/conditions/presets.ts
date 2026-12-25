@@ -70,7 +70,7 @@ export interface Preset {
 
 const DUSK: Preset = {
   light: { colour: [1, 0.5, 0.42], intensity: 0.85 },
-  environment: 0.32,
+  environment: 0.46,
   sky: {
     zenith: [0.025, 0.045, 0.13], horizon: [0.2, 0.16, 0.24], glow: [1.25, 0.42, 0.12], glowSpread: 0.35,
     stars: 0.18, moon: 0, cloud: 0.35, cloudLit: [0.9, 0.36, 0.24], cloudShade: [0.07, 0.06, 0.11],
@@ -79,7 +79,7 @@ const DUSK: Preset = {
     near: [0.13, 0.12, 0.19], sun: [0.75, 0.32, 0.14], blue: [0.07, 0.08, 0.15], glow: [0.5, 0.16, 0.04],
     density: 0.0006, start: 60, floor: 0.06, bank: 0.7,
   },
-  exposure: 1.25, glare: 0, night: 0.3, city: 0.75, wet: 0, rain: 0, lamps: 1, scatter: 0.12, glitter: 0.3,
+  exposure: 1.4, glare: 0, night: 0.3, city: 0.75, wet: 0, rain: 0, lamps: 1, scatter: 0.12, glitter: 0.3,
 };
 
 const NIGHT: Preset = {

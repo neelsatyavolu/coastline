@@ -310,7 +310,7 @@ export function drawVehicleLamps(matrix: THREE.Matrix4, layout: LampLayout, brak
 /** How the beams weaken with distance; under 2, and used by no other light. */
 const BEAM_DECAY = 1.3;
 /** Flattens the first metres of a beam, as if the eye had got used to them: a car or wall at the bumper is not burnt to white. */
-const NEAR = 45;
+const NEAR = 24;
 const FALLOFF = 'max( pow( lightDistance, decayExponent ), 0.01 )';
 THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin
   .replace(FALLOFF, `( ${FALLOFF} + ( decayExponent < 1.5 ? ${NEAR.toFixed(1)} : 0.0 ) )`);
@@ -328,7 +328,7 @@ export function createBeams(layout: LampLayout): THREE.Group {
 }
 
 /** Brightness of the player's beams at full strength. */
-export const BEAM_CANDELA = 620;
+export const BEAM_CANDELA = 560;
 
 /** Reads where traffic is drawn from its instanced meshes, so the traffic code needs no change. */
 export function scanTraffic(traffic: THREE.Object3D, lamps: Lamps): void {
