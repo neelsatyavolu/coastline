@@ -91,16 +91,20 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
   const loaded = new Map<string, Body>();
   /** Cars that could not be loaded: the shift goes on with whichever body is there. */
   const missing = new Set<string>();
+  /** Lit as the evening of this shift will be, once that is known. */
+  let evening: THREE.Scene | null = null;
   /** Makes a car ready for the graphics card before it is needed, so the game does not hitch when it first appears. */
   const warmBody = async ({ model, wear }: Body): Promise<void> => {
     if (!(group.parent instanceof THREE.Scene)) return;
     await warmUp(renderer, model.root, group.parent);
     await warmUp(renderer, wear.group, group.parent);
+    if (evening) await relight(renderer, [model.root, wear.group], evening);
   };
   /** The evening lights things another way, which takes other shaders: made a call ahead, a few at a time, so nothing waits for them. */
-  const readyForEvening = async (lit: THREE.Scene | null): Promise<void> => {
-    if (!lit || !group.parent) return;
-    await relight(renderer, [group.parent, ...[...loaded.values()].flatMap(({ model, wear }) => [model.root, wear.group])], lit);
+  const readyForEvening = async (): Promise<void> => {
+    evening = events.rehearse();
+    if (!evening || !group.parent) return;
+    await relight(renderer, [group.parent, ...[...loaded.values()].flatMap(({ model, wear }) => [model.root, wear.group])], evening);
   };
   const loadBody = (suspect: { entry: CarEntry; name: string }): Promise<Body> => {
     const id = suspect.entry.spec.id;
@@ -208,7 +212,7 @@ export const createPatrolFeature: FeatureFactory = async ({ loader, renderer, fe
     }
     pursuit = createPursuit(traffic, before, seed(), call.spec, call.cruise, { ...call, waiting: !running });
     traffic.others = shown = [source ?? asTraffic(before)];
-    if (run.number === 2) readyForEvening(events.rehearse()).catch((error: unknown) => console.warn('Some shaders compile on first sight instead.', error));
+    if (run.number === 2) readyForEvening().catch((error: unknown) => console.warn('Some shaders compile on first sight instead.', error));
     panel.say(call.report(whereabouts(where ?? { site: null, street: at.street })));
   };
 

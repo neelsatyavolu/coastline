@@ -25,7 +25,7 @@ const FEATS: readonly Feat[] = [
   { id: 'patrol-gear', name: 'Called it in', description: 'Use spikes or a roadblock in three arrests of one shift', done: (r) => caught(r).filter((c) => c.tally.gear).length >= 3 },
   { id: 'patrol-close', name: 'Needle and thread', description: 'Ten near misses in one shift', done: (r) => total(r, 'nearMisses') >= 10 },
   {
-    id: 'patrol-clean', name: 'Not a scratch', description: 'Make three arrests in one shift without hitting, breaking or scaring anything',
+    id: 'patrol-clean', name: 'Not a scratch', description: 'Make three arrests in one shift without hitting another driver, breaking anything or scaring anyone',
     done: (r) => caught(r).filter(({ tally: t }) => !t.crashes && !t.property && !t.scares).length >= 3,
   },
   { id: 'patrol-jesko', name: 'The big one', description: 'Stop the stolen Jesko', done: stopped('hypercar') },

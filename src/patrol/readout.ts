@@ -83,6 +83,7 @@ export function createChaseReadout(panel: Panel) {
   let still = 0;
   /** Seconds the cruiser has been spent trying to move, away from the suspect. */
   let stranded = 0;
+  let last: { readonly x: number; readonly z: number } = { x: 0, z: 0 };
 
   const sign = (view: ChaseView): TurnSign | null => {
     const { pursuit, gap, units, car } = view;
@@ -118,7 +119,10 @@ export function createChaseReadout(panel: Panel) {
       still = waiting ? 0 : speedOf(suspect) < 2 ? Math.min(3, still + dt) : Math.max(0, still - dt);
       // The same for a cruiser that is wedged: rocking to and fro does not clear it, driving off does.
       const wedged = gap > 35 && speedOf(car) < 2 && Math.max(car.throttle, car.brake) > 0.3;
-      stranded = gap <= 35 || speedOf(car) > 6 ? 0 : wedged ? Math.min(STRANDED + 4, stranded + dt) : Math.max(0, stranded - dt);
+      // Put back on the road since the last frame: further than a slow car could have rolled.
+      const lifted = Math.hypot(car.x - last.x, car.z - last.z) > 2;
+      last = { x: car.x, z: car.z };
+      stranded = gap <= 35 || lifted || speedOf(car) > 6 ? 0 : wedged ? Math.min(STRANDED + 4, stranded + dt) : Math.max(0, stranded - dt);
       if (patrolRoad && next <= 0) {
         next = ROUTE_EVERY;
         route = !outcome && (waiting || gap > FOLLOW * 0.7) ? routeTo(car, suspect) : null;

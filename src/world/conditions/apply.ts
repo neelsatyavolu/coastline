@@ -337,23 +337,25 @@ function frame(stage: Stage, state: State, renderer: THREE.WebGLRenderer, camera
  */
 export function rehearse(stage: Stage, id: Exclude<ConditionsId, 'golden'>, renderer: THREE.WebGLRenderer): THREE.Scene {
   const was = states.get(stage)?.id ?? 'golden';
-  applyConditions(stage, id);
-  const state = states.get(stage)!;
-  const pair = state.panoramas.get(id)!;
-  if (!state.environments.has(id)) {
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    state.environments.set(id, pmrem.fromEquirectangular(pair.flat).texture);
-    pmrem.dispose();
-  }
   const scene = new THREE.Scene();
-  scene.environment = state.environments.get(id)!;
-  scene.fog = stage.scene.fog;
-  stage.scene.traverse((object) => {
-    // Street lamps are switched on by the town, once it is dark.
-    const lit = object instanceof THREE.PointLight ? PRESETS[id].city > 0 : object.visible;
-    if (object instanceof THREE.Light && lit) scene.add(Object.assign(object.clone(), { visible: true }));
-  });
-  applyConditions(stage, was);
+  try {
+    applyConditions(stage, id);
+    const { environments, panoramas } = states.get(stage)!;
+    if (!environments.has(id)) {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      environments.set(id, pmrem.fromEquirectangular(panoramas.get(id)!.flat).texture);
+      pmrem.dispose();
+    }
+    scene.environment = environments.get(id)!;
+    scene.fog = stage.scene.fog;
+    stage.scene.traverse((object) => {
+      // Street lamps are switched on by the town, once it is dark.
+      const lit = object instanceof THREE.PointLight ? PRESETS[id].city > 0 : object.visible;
+      if (object instanceof THREE.Light && lit) scene.add(Object.assign(object.clone(), { visible: true }));
+    });
+  } finally {
+    applyConditions(stage, was);
+  }
   return scene;
 }
 
