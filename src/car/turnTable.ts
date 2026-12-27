@@ -1,6 +1,7 @@
 /**
  * How tightly each car really turns for the lock the simple steering sum gives,
- * found by driving it round a few circles on a flat plain, once per car.
+ * found by driving it round a few circles on a flat plain, once per car and
+ * road surface.
  */
 import { clamp } from '../core/math';
 import { surfaceGrip } from '../world/conditions/grip';
@@ -42,10 +43,12 @@ function measure(spec: CarSpec, speed: number, pull: number): number {
 }
 
 function tableFor(spec: CarSpec): readonly number[][] {
-  const found = tables.get(spec.id);
+  // The road's grip is part of what was measured.
+  const key = `${spec.id} ${surfaceGrip.value}`;
+  const found = tables.get(key);
   if (found) return found;
   const table = SPEEDS.map((speed) => PULLS.map((pull) => measure(spec, speed, pull)));
-  tables.set(spec.id, table);
+  tables.set(key, table);
   return table;
 }
 

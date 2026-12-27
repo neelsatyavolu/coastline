@@ -14,7 +14,7 @@ export interface Shape {
 
 /** Metres between the spots looked at. */
 export const STRIDE = 1.5;
-/** Metres moved across for each metre driven while going round something. */
+/** Metres moved across for each metre driven while going round something, unless told otherwise. */
 const VEER = 0.3;
 /** Right beside something, a driver creeps by with this much room, metres. */
 const SNUG = 0.08;
@@ -31,7 +31,7 @@ export function reaches(halfLength: number, halfWidth: number, angle: number): {
  */
 export function clearFor(
   way: readonly Step[], shift: number, target: number, own: { halfLength: number; halfWidth: number },
-  things: readonly Shape[], margin: number,
+  things: readonly Shape[], margin: number, veer = VEER,
 ): number {
   let nearest = Infinity;
   for (const thing of things) {
@@ -39,7 +39,7 @@ export function clearFor(
       const d = i * STRIDE;
       if (d >= nearest) break;
       const p = way[i]!;
-      const at = shift + clamp(target - shift, -d * VEER, d * VEER);
+      const at = shift + clamp(target - shift, -d * veer, d * veer);
       const dx = thing.x - (p.x - p.tz * at), dz = thing.z - (p.z + p.tx * at);
       const reach = own.halfLength + thing.halfLength + own.halfWidth + thing.halfWidth;
       if (dx * dx + dz * dz > reach * reach) continue;

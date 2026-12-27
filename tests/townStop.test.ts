@@ -14,7 +14,7 @@ vi.mock('../src/world/roadProfile', () => ({ patrolRoad: true, patrolWorld: 'tow
 const { spec } = PATROL;
 
 /** A chase that comes to rest over 3 s and stands there for 30: what was hit, and who got by. */
-function stop(seed: number, cls: RoadClass, { askew, fromEnd, lane = 0 }: { askew: number; fromEnd?: number; lane?: number }) {
+function stop(seed: number, cls: RoadClass, { askew, fromEnd, lane = 0, alone = false, wait = 30 }: { askew: number; fromEnd?: number; lane?: number; alone?: boolean; wait?: number }) {
   signalClock.time = 0;
   const road = town().roads.filter((r) => r.cls === cls && r.path.length > 200
     && Math.hypot(r.path.points[0]!, r.path.points[1]!) < 1500)[seed]!;
@@ -22,13 +22,15 @@ function stop(seed: number, cls: RoadClass, { askew, fromEnd, lane = 0 }: { aske
   const offset = PROFILES[cls].lanes[lane]!;
   const traffic = createTownTraffic(seed, 'busy');
   const hits = new Set<number>(), behind = new Set<number>(), past = new Set<number>();
-  for (let i = 0; i < 33 / STEP; i++) {
+  for (let i = 0; i < (3 + wait) / STEP; i++) {
     const left = Math.max(0, 3 - i * STEP), v = 28 * left / 3, back = 28 * left * left / 6;
     const at = (d: number, side: number, turned: number) => {
       const car = carAt(spec, onRoad(road, Math.max(2, s - d), 1, side));
       return { ...car, vf: v, heading: car.heading + turned * Math.max(0, 1 - left) };
     };
-    const suspect = at(back, offset, askew), cop = at(back + 9 + left * 6, offset - 1, 0);
+    const suspect = at(back, offset, askew), beside = at(back + 9 + left * 6, offset - 1, 0);
+    // Left on its own, the police are streets away: traffic is only kept near them.
+    const cop = alone ? { ...beside, x: beside.x + 200 } : beside;
     traffic.fleeing = left > 0 ? suspect : null;
     traffic.others = [asTraffic(suspect)];
     const touched = [...traffic.step(cop, STEP, spec)?.contacts ?? [], ...traffic.contact(suspect, SUPRA.spec)?.contacts ?? []];
@@ -50,6 +52,12 @@ describe('town traffic at a stop', () => {
     const scenes = [0, 1, 2].map((seed) => stop(seed, 'highway', { askew: 1.05, lane: 2 }));
     expect(scenes.map((r) => r.hits)).toEqual([0, 0, 0]);
     expect(scenes.reduce((n, r) => n + r.past, 0)).toBeGreaterThan(6);
+  });
+
+  it('gets by a car left standing in the only lane of a street', () => {
+    const scenes = [0, 1, 2, 3, 4, 5].map((seed) => stop(seed, 'local', { askew: 0, alone: true, wait: 90 }));
+    expect(scenes.map((r) => r.hits)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(scenes.reduce((n, r) => n + r.past, 0)).toBeGreaterThan(3);
   });
 
   it('does not turn into a suspect stopped just short of a junction', () => {

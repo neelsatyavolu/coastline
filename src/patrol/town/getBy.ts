@@ -13,11 +13,15 @@ export const LOOK = 75;
 const BERTH = 0.35;
 const LANE_ROOM = 1.2;
 const TURN_ROOM = 2.4;
-/** How far back from the police at work a blocked driver waits, m, and for how long before going over the line, s. */
+/** How far back from the police at work a blocked driver waits, and from anything else it must pull out round, m, and for how long before going over the line, s. */
 const STAND_OFF = 7;
+const PULL_OUT = 4;
 const OVER_AFTER = 3;
 /** The pace past them, m/s. */
 const PAST_SCENE = 8;
+/** How fast a car moves across to get round something and back to its line, m/s, and the most it does per metre driven. */
+export const SIDEWAYS = { out: 2.4, back: 1.3 };
+const SHARPEST = 0.6;
 /** Seconds two cars wait for each other in a junction. */
 const GIVE_UP = 5;
 
@@ -47,7 +51,9 @@ export function wayRound(car: Car, road: Road, near: readonly Obstacle[], lanes:
   const own = bodies[car.vehicle.kind]!;
   const way = wayOf(car, road, clamp(car.v * car.v / 5 + 28, 34, LOOK));
   if (way.length === 0) return null;
-  const free = (target: number) => clearFor(way, car.shift, target, own, near, BERTH);
+  // As fast across as `traffic.ts` steers it: a car at speed needs a longer run, one at a crawl hardly any.
+  const veer = (target: number) => Math.min(SHARPEST, (target === 0 ? SIDEWAYS.back : SIDEWAYS.out) / Math.max(car.v, 1));
+  const free = (target: number) => clearFor(way, car.shift, target, own, near, BERTH, veer(target));
   if (car.shift === 0 && free(0) === Infinity) return null;
   const { lanes: offsets, kerb } = PROFILES[road.cls];
   const here = offsets[car.lane]!;
@@ -75,8 +81,9 @@ export function wayRound(car: Car, road: Road, near: readonly Obstacle[], lanes:
   if (car.lane === 0 && car.waited > OVER_AFTER && nothingComing(car, road, lanes)) {
     for (let off = inside - 0.4; off > -here * 2 - 1; off -= 0.4) if (consider(off)) return best;
   }
-  // No way by: wait well back, with room for whoever is working there.
-  return { target: car.v < 2 ? car.shift : best.target, gap: best.gap - (near.some((o) => o.police) ? STAND_OFF : 2) };
+  // No way by: wait well back, with room for whoever is working there, or to pull out over the line later.
+  const back = near.some((o) => o.police) ? STAND_OFF : car.lane === 0 ? PULL_OUT : 2;
+  return { target: car.v < 2 ? car.shift : best.target, gap: best.gap - back };
 }
 
 /** Whether the other side of the road is free for long enough to go round something on this one. */
@@ -122,8 +129,8 @@ export function meetInJunction(car: Car, turning: readonly Car[], lanes: Map<str
     const setback = turn.road === car.road ? 14 : town().nodes[turn.node]!.radius;
     found = { gap: left + last.s - setback - own.halfLength - bodies[last.vehicle.kind]!.halfLength, speed: last.v };
   }
-  // Stood here too long, each waiting for the other: someone has to go.
-  if (car.waited > GIVE_UP) return found;
+  // Stood here too long, each waiting for the other: someone has to go, though not through anyone.
+  const patient = car.waited <= GIVE_UP;
   let way: Step[] | null = null;
   for (const o of turning) {
     if (o === car || !o.turn || o.turn.node !== turn.node) continue;
@@ -136,7 +143,7 @@ export function meetInJunction(car: Car, turning: readonly Car[], lanes: Map<str
     };
     way ??= wayOf(car, town().roads[car.road]!, Math.min(left + 3, 24));
     if (way.length === 0) break;
-    const gap = clearFor(way, car.shift, car.shift, own, o.v > 1 ? [shape(0), shape(0.6), shape(1.2)] : [shape(0)], 0.3) - 1;
+    const gap = clearFor(way, car.shift, car.shift, own, patient && o.v > 1 ? [shape(0), shape(0.6), shape(1.2)] : [shape(0)], patient ? 0.3 : 0.1) - (patient ? 1 : 0.3);
     if (gap < found.gap) found = { gap: Math.max(0, gap), speed: o.turn.approach === turn.approach ? o.v : 0 };
   }
   return found;

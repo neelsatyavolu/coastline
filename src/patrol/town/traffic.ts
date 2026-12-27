@@ -16,7 +16,7 @@ import { VEHICLES, specOf } from '../../traffic/specs';
 import { isPolice } from '../../car/catalog';
 import { clearanceAt, nearestRoad } from './ground';
 import { bodies, endNode, lanePoint, turnFor, type Car, type Dir, type Obstacle, type Plan } from './car';
-import { LOOK, meetInJunction, pastScene, roomBeyond, wayRound } from './getBy';
+import { LOOK, meetInJunction, pastScene, roomBeyond, wayRound, SIDEWAYS } from './getBy';
 import { PROFILES, town, type Road, type RoadClass } from './layout';
 import { sampleAt } from './path';
 import { reaches } from './sight';
@@ -418,7 +418,7 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
 
       // Ease sideways towards the target, faster when something is coming head-on.
       const returning = target === 0 && car.hold === 0;
-      const maxSide = car.headOn ? 4.2 : returning ? 1.3 : 2.4;
+      const maxSide = car.headOn ? 4.2 : returning ? SIDEWAYS.back : SIDEWAYS.out;
       car.shiftV = clamp((target - car.shift) * 1.8, -maxSide, maxSide) * Math.min(1, car.v / 3 + 0.2);
       car.shift += car.shiftV * dt;
 
