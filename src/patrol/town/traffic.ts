@@ -296,7 +296,7 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
       const h = v.yaw + (v.dir < 0 ? Math.PI : 0);
       const body = bodies[v.kind]!;
       list.push({ x: v.u, z: -v.s, vx: Math.sin(h) * v.v + Math.cos(h) * v.vu, vz: -Math.cos(h) * v.v + Math.sin(h) * v.vu,
-        halfLength: body.halfLength, halfWidth: body.halfWidth, heading: h, still: Math.hypot(v.v, v.vu) < STILL, police: v.id === -2, player: v.id < 0 || v.id === (others[0]?.id ?? NaN), id: v.id });
+        halfLength: body.halfLength, halfWidth: body.halfWidth, heading: h, still: Math.hypot(v.v, v.vu) < STILL, police: v.id < -1, player: v.id < 0 || v.id === (others[0]?.id ?? NaN), id: v.id });
     }
     return list;
   }
