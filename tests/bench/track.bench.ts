@@ -1,7 +1,7 @@
 /** How closely every car holds a line, straight and weaving: npx vitest run --config tests/bench/vitest.config.mts track */
 import { it } from 'vitest';
 import { CARS } from '../../src/car/catalog';
-import { followLine, onLine } from '../../src/car/pathFollow';
+import { onLine } from '../../src/car/pathFollow';
 import { spawn, speedOf, stepCar } from '../../src/car/physics';
 import { cornerSpeed } from '../../src/world/bendSpeed';
 import { toRoadCoords } from '../../src/world/road';
@@ -29,4 +29,3 @@ it.each([[10, 0, 72], [10, 1.75, 72], [10, 1.75, 40], [12, 0, 72]])('grip %d wea
   }
   console.log(`grip ${grip} weave ${size} top ${top}\n  ` + out.join('\n  '));
 });
-void followLine;

@@ -26,7 +26,7 @@ export interface Preferences {
 
 export const DEFAULTS: Preferences = {
   assist: 'full', transmission: 'auto', units: 'mph', quality: 'auto', volume: 0.8, traffic: 'light', conditions: 'golden',
-  damage: 'on', sirenVolume: 1, selfDrive: 'standard', frameRate: 'display',
+  damage: 'on', sirenVolume: 1, selfDrive: 'madmax', frameRate: 'display',
 };
 
 const KEY = 'coastline.preferences';

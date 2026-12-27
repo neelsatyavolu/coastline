@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { GT3 } from '../src/car/catalog/gt3';
 import { DRIVE_STYLES, driveStyle, nextDriveStyle, type DriveStyle } from '../src/car/driveStyle';
 import { spawn, speedOf, type CarState } from '../src/car/physics';
 import { createSimulation } from '../src/game/simulation';
 import { createOvertaker, passTime } from '../src/traffic/sim/overtake';
+import { createSelfDriver } from '../src/traffic/sim/selfDriver';
+import { surfaceGrip } from '../src/world/conditions/grip';
 import { createVehicle, createRandom } from '../src/traffic/sim/spawn';
 import { createTraffic, playerOn } from '../src/traffic/sim/traffic';
 import type { TrafficLevel, Vehicle } from '../src/traffic/sim/state';
@@ -13,6 +15,10 @@ const NO_KEYS = { steer: 0, throttle: 0, brake: 0, handbrake: false, shiftUp: fa
 
 interface Run {
   readonly hits: number;
+  /** Times it touched a barrier. */
+  readonly walls: number;
+  /** Lowest speed once it had got going, m/s. */
+  readonly slowest: number;
   /** Vehicles going our way that began ahead and ended behind. */
   readonly passed: number;
   /** Metres covered. */
@@ -30,11 +36,11 @@ function selfDrive(
   const { level = 'busy', seed = 7, start = 4000, place } = options;
   const traffic = createTraffic(() => true, seed, level);
   if (place) traffic.place(place);
-  const overtaker = createOvertaker();
-  let hits = 0;
+  const driver = createSelfDriver();
+  let hits = 0, walls = 0, slowest = Infinity;
   const simulation = createSimulation(start, [{
     autopilotLimit: (c, s, lane) => traffic.limit(c, s, lane),
-    autopilotPass: (c, s, dt) => overtaker.plan(playerOn(c, GT3.spec), traffic.vehicles, s, dt),
+    autopilotPass: (c, s, dt, spec) => driver.plan(c, spec, traffic.vehicles, [], s, dt),
     collide: (c, dt) => {
       const hit = traffic.step(c, dt, GT3.spec, style.push);
       if (hit) hits++;
@@ -45,7 +51,8 @@ function selfDrive(
   const passed = new Set<number>();
   let across = 0;
   for (let frame = 0; frame < seconds * 60; frame++) {
-    simulation.advance(1 / 60, NO_KEYS, SETTINGS, true, style);
+    if (simulation.advance(1 / 60, NO_KEYS, SETTINGS, true, style).impact > 0.5) walls++;
+    if (frame > 600) slowest = Math.min(slowest, speedOf(simulation.view));
     const me = playerOn(simulation.view, GT3.spec);
     if (me.u < 0) across += 1 / 60;
     for (const c of traffic.vehicles) {
@@ -54,7 +61,7 @@ function selfDrive(
       else if (c.s < me.s - 8 && ahead.has(c.id)) passed.add(c.id);
     }
   }
-  return { hits, passed: passed.size, distance: simulation.distance, across, traffic, car: simulation.view };
+  return { hits, walls, slowest, passed: passed.size, distance: simulation.distance, across, traffic, car: simulation.view };
 }
 
 const slowCar = (id: number, s: number, v: number, kind = 5): Vehicle => {
@@ -98,12 +105,34 @@ describe('self-driving in each style', () => {
   }, 120_000);
 });
 
+describe('the styles that never wait', () => {
+  afterEach(() => { surfaceGrip.value = 1; });
+
+  it.each(['standard', 'hurry', 'madmax'] as const)('%s keeps moving through busy traffic', (id) => {
+    for (const seed of [3, 11]) {
+      const run = selfDrive(driveStyle(id), 150, { seed });
+      expect(run.hits).toBe(0);
+      expect(run.walls).toBe(0);
+      expect(run.slowest).toBeGreaterThan(8);
+      expect(run.distance / 150).toBeGreaterThan(driveStyle(id).cruise * (id === 'madmax' ? 0.6 : 0.85));
+    }
+  }, 120_000);
+
+  it('Mad Max stays clear of everything in the rain', () => {
+    surfaceGrip.value = 0.8;
+    const run = selfDrive(driveStyle('madmax'), 150, { seed: 5 });
+    expect(run.hits).toBe(0);
+    expect(run.walls).toBe(0);
+    expect(run.slowest).toBeGreaterThan(8);
+  }, 120_000);
+});
+
 describe('passing across the centre line', () => {
   // The first 1800 m of road have one lane each way.
   const lorry = (): Vehicle[] => [slowCar(1, 260, 17, 10)];
 
-  it('Standard pulls out round a slow lorry on an empty road and tucks back in', () => {
-    const run = selfDrive(driveStyle('standard'), 40, { start: 150, place: lorry() });
+  it('Chill pulls out round a slow lorry on an empty road and tucks back in', () => {
+    const run = selfDrive(driveStyle('chill'), 60, { start: 150, place: lorry() });
     const me = playerOn(run.car, GT3.spec);
     expect(run.hits).toBe(0);
     expect(run.across).toBeGreaterThan(2);
@@ -111,18 +140,16 @@ describe('passing across the centre line', () => {
     expect(me.u).toBeCloseTo(1.9, 0);
   });
 
-  it('Mad Max crosses the line in light traffic and still touches nothing', () => {
+  it('Mad Max gets past everything in light traffic and still touches nothing', () => {
     const run = selfDrive(driveStyle('madmax'), 200, { level: 'light', seed: 1, start: 2800 });
     expect(run.hits).toBe(0);
-    expect(run.across).toBeGreaterThan(1);
     expect(run.passed).toBeGreaterThan(6);
   }, 120_000);
 
-  it('Mad Max keeps well over 100 km/h through light traffic, passing across the line', () => {
+  it('Mad Max keeps well over 100 km/h through light traffic', () => {
     const run = selfDrive(driveStyle('madmax'), 240, { level: 'light', seed: 13, start: 40800 });
     expect(run.hits).toBe(0);
     expect(run.distance / 240 * 3.6).toBeGreaterThan(105);
-    expect(run.across).toBeGreaterThan(8);
   }, 120_000);
 
   it('Sloth stays behind it', () => {
@@ -133,7 +160,7 @@ describe('passing across the centre line', () => {
 
   it('waits while something is coming the other way', () => {
     const coming = { ...createVehicle(2, -1, 520, createRandom(2), [], 0), v: 26, cruise: 26 };
-    const run = selfDrive(driveStyle('standard'), 6, { start: 150, place: [...lorry(), coming] });
+    const run = selfDrive(driveStyle('chill'), 6, { start: 150, place: [...lorry(), coming] });
     expect(run.across).toBe(0);
     expect(run.hits).toBe(0);
   });
