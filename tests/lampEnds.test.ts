@@ -40,8 +40,10 @@ it('finds a traffic model’s lamps by the part each vertex belongs to', () => {
   // Body corners, then a pair of headlamps set back from the nose and a pair of tail lamps.
   geometry.setAttribute('position', new THREE.Float32BufferAttribute([
     -1, 0, -2.4, 1, 1.2, 2.1, -0.7, 0.6, -2, 0.7, 0.6, -2, -0.8, 0.9, 2, 0.8, 0.9, 2,
+    // Marker lamps along its sides.
+    -1, 1.4, 0, 1, 1.4, 0,
   ], 3));
-  const parts = [0, 0, 1, 1, 2, 2];
+  const parts = [0, 0, 1, 1, 2, 2, 2, 2];
   const { heads, tails } = lampsWithin(geometry, (i) => parts[i] === 1, (i) => parts[i] === 2);
   const flat = (points: readonly THREE.Vector3[]) => points.map((p) => p.toArray().map((x) => +x.toFixed(2)));
   expect(flat(heads)).toEqual([[-0.7, 0.6, -2], [0.7, 0.6, -2]]);

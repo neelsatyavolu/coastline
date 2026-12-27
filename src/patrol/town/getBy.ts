@@ -52,8 +52,8 @@ export function wayRound(car: Car, road: Road, near: readonly Obstacle[], lanes:
   const way = wayOf(car, road, clamp(car.v * car.v / 5 + 28, 34, LOOK));
   if (way.length === 0) return null;
   // As fast across as `traffic.ts` steers it: a car at speed needs a longer run, one at a crawl hardly any.
-  const veer = (target: number) => Math.min(SHARPEST, (target === 0 ? SIDEWAYS.back : SIDEWAYS.out) / Math.max(car.v, 1));
-  const free = (target: number) => clearFor(way, car.shift, target, own, near, BERTH, veer(target));
+  const free = (target: number, pace = target === 0 ? SIDEWAYS.back : SIDEWAYS.out) =>
+    clearFor(way, car.shift, target, own, near, BERTH, Math.min(SHARPEST, pace / Math.max(car.v, 1)));
   if (car.shift === 0 && free(0) === Infinity) return null;
   const { lanes: offsets, kerb } = PROFILES[road.cls];
   const here = offsets[car.lane]!;
@@ -75,7 +75,7 @@ export function wayRound(car: Car, road: Road, near: readonly Obstacle[], lanes:
   if (car.turn) return { ...best, gap: best.gap - STAND_OFF / 3 };
   for (const lane of [car.lane - 1, car.lane + 1]) {
     const at = offsets[lane];
-    if (at === undefined || free(at - here) < best.gap + 12) continue;
+    if (at === undefined || free(at - here, SIDEWAYS.back) < best.gap + 12) continue;
     if (changeLane(car, lane, offsets, lanes)) return { target: 0, gap: Infinity };
   }
   if (car.lane === 0 && car.waited > OVER_AFTER && nothingComing(car, road, lanes)) {

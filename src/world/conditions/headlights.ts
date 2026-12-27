@@ -102,14 +102,21 @@ export function lampsOf(object: THREE.Object3D): LampLayout {
   };
 }
 
+/** How far a lamp reaches back round the corner of a car, m. */
+const LAMP_DEPTH = 0.6;
+
 /** Lamps for a shape drawn in one piece, whose vertices say which part they belong to: `isHead` and `isTail` pick out its lamps. */
 export function lampsWithin(geometry: THREE.BufferGeometry, isHead: (vertex: number) => boolean, isTail: (vertex: number) => boolean): LampLayout {
   if (!geometry.boundingBox) geometry.computeBoundingBox();
   const layout = layoutLamps(geometry.boundingBox!);
   const at = geometry.getAttribute('position');
-  const picked = (wanted: (vertex: number) => boolean): THREE.Vector3[] => Array.from({ length: at.count }, (_, i) => i)
-    .filter(wanted).map((i) => new THREE.Vector3().fromBufferAttribute(at, i));
-  return { ...layout, heads: endsOf(picked(isHead), -1) ?? layout.heads, tails: endsOf(picked(isTail), 1) ?? layout.tails };
+  // Only those at that end: a trailer has marker lamps of the same kind all along its sides.
+  const picked = (wanted: (vertex: number) => boolean, end: 1 | -1): THREE.Vector3[] => {
+    const points = Array.from({ length: at.count }, (_, i) => i).filter(wanted).map((i) => new THREE.Vector3().fromBufferAttribute(at, i));
+    const last = points.reduce((most, p) => Math.max(most, p.z * end), -Infinity);
+    return points.filter((p) => p.z * end > last - LAMP_DEPTH);
+  };
+  return { ...layout, heads: endsOf(picked(isHead, -1), -1) ?? layout.heads, tails: endsOf(picked(isTail, 1), 1) ?? layout.tails };
 }
 
 export interface LampSettings {
