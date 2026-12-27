@@ -23,7 +23,7 @@ import { curveThrough, smooth } from './smooth';
 
 /** Seconds between plans. */
 const EVERY = 0.1;
-/** Braking counted on for the bends, and the hardest used for traffic, on a dry road, m/s². */
+/** The most braking counted on for the bends, and the hardest used for traffic, on a dry road, m/s². */
 const BEND_BRAKING = 7;
 const HARDEST = 11;
 /** Room kept beside anything, whatever happens, metres; more for each m/s of difference in speed. */
@@ -43,10 +43,14 @@ const LOST = 0.09;
 /** Costs, each tick: out of the middle of a lane, and across the centre line. */
 const OFF_LANE = 0.02;
 const WRONG_SIDE = 0.05;
+/** And away from the way it chose last time, at most, so it does not dither between two. */
+const CHANGE = 0.03;
 /** Seconds after the plan's end within which something in the way counts against it. */
 const BEYOND = 3.5;
 /** Vehicles further off than this are left out, metres; something coming is met sooner. */
 const NEAR_BEHIND = 60;
+/** Most the line may cross the road for each metre along it: a car cannot move across at a standstill. */
+const STEEPEST = 0.5;
 /** How far the car may be off its line before the next plan starts from where it is, metres. */
 const LOST_LINE = 0.4;
 
@@ -85,7 +89,7 @@ export function createThreader(): Threader {
   let side = 0;
 
   /** Marks what is taken and what each place costs, for driving at `pace` from offset `origin`. */
-  function layOut(origin: number, pace: Pace, cars: readonly Forecast[], me: Player, style: DriveStyle): void {
+  function layOut(origin: number, pace: Pace, cars: readonly Forecast[], me: Player, style: DriveStyle, kept: Line | null): void {
     const { taken, cost, last } = field;
     const stretch = 1 / perMetre(me.s);
     const comfort = COMFORT * (style.berth ?? 1);
@@ -95,6 +99,7 @@ export function createThreader(): Threader {
       const low = landLimit(s) + me.halfWidth + RAIL;
       const high = barrierSea(s) - me.halfWidth - RAIL;
       const lanes = laneCount(s);
+      const before = kept?.(s) ?? NaN;
       for (let c = 0; c < CELLS; c++) {
         const u = origin + (c - MIDDLE) * CELL_U;
         // Already closer to a barrier than it should be, it has a moment to come away.
@@ -102,7 +107,8 @@ export function createThreader(): Threader {
         taken[row + c] = (u < low || u > high) && !back ? WALL : 0;
         const lane = clamp(Math.round((u - 1.9) / 3.5), 0, Math.max(0, Math.floor(lanes + 0.1) - 1));
         const off = Math.min(2, Math.abs(u - (1.9 + lane * 3.5)));
-        cost[row + c] = OFF_LANE * off * off + (u < 0.9 ? WRONG_SIDE * Math.min(3, 0.9 - u) : 0);
+        cost[row + c] = OFF_LANE * off * off + WRONG_SIDE * Math.max(0, 0.9 - u)
+          + (kept ? CHANGE * Math.min(1, Math.abs(u - before)) : 0);
       }
     }
     last.fill(0);
@@ -110,6 +116,8 @@ export function createThreader(): Threader {
     for (const car of cars) {
       const wide = car.halfWidth + me.halfWidth;
       const long = car.halfLength + me.halfLength;
+      // A driver behind in the same strip of road follows, and does not run into the back of the car.
+      if (!car.steered && car.dir > 0 && (car.s[0]! - me.s) * stretch < -long && Math.abs(car.u[0]! - me.u) < wide) continue;
       for (let i = 0; i < TICKS; i++) {
         // Distance to it along the road at the start and the end of the tick.
         const d0 = (car.s[i]! - pace.s[i]!) * stretch;
@@ -186,10 +194,10 @@ export function createThreader(): Threader {
     const relative = wrapAngle(car.heading + Math.atan2(car.vr, Math.max(4, car.vf)) - roadHeading(me.s));
     const u = kept ? planned : me.u;
     const slope = kept
-      ? (chosen!.line(me.s + 0.5) - chosen!.line(me.s - 0.5))
+      ? clamp(chosen!.line(me.s + 0.5) - chosen!.line(me.s - 0.5), -STEEPEST, STEEPEST)
       : clamp(Math.tan(clamp(relative, -1, 1)), -0.3, 0.3) / perMetre(me.s);
     const across = slope * speed * perMetre(me.s);
-    const limits = bendLimits(me.s, speed, style.cruise, bendPull(style.cornering), BEND_BRAKING * surfaceGrip.value);
+    const limits = bendLimits(me.s, speed, style.cruise, bendPull(style.cornering), Math.min(BEND_BRAKING, style.braking) * surfaceGrip.value);
     const most = mostPull(style.cornering);
     const options = tactics(speed, me, cars);
     /** The quickest pace with a way through; `forced` takes the way that touches the least. */
@@ -201,7 +209,7 @@ export function createThreader(): Threader {
         furthest = Math.max(furthest, pace.s[TICKS]!);
         const lost = (furthest - pace.s[TICKS]!) * LOST;
         if (best && lost >= best.score) continue;
-        layOut(u, pace, cars, me, style);
+        layOut(u, pace, cars, me, style, kept ? chosen!.line : null);
         for (let i = 0; i <= TICKS; i++) bend[i] = pace.v[i]! ** 2 * curvatureNear(pace.s[i]!);
         const way = search({ origin: u, ...field }, across, pace.v, bend, most, forced);
         if (way.reach === TICKS && way.cost + lost < (best?.score ?? Infinity)) best = { way, pace, score: way.cost + lost };
@@ -210,7 +218,7 @@ export function createThreader(): Threader {
     };
     const { way, pace } = pick(false) ?? pick(true) ?? NOWHERE;
     if (!way || !pace) return null;
-    layOut(u, pace, cars, me, style);
+    layOut(u, pace, cars, me, style, kept ? chosen!.line : null);
     const home = (i: number, x: number): number => {
       const lane = clamp(Math.round((x - 1.9) / 3.5), 0, Math.floor(laneCount(pace.s[i]!) + 0.1) - 1);
       const middle = 1.9 + lane * 3.5;

@@ -10,6 +10,8 @@ export const TICKS = 17;
 
 export interface Forecast {
   readonly dir: 1 | -1;
+  /** Driven by someone who is not ordinary traffic: the police, a rival. */
+  readonly steered: boolean;
   /** Speed along increasing distance at the end of the plan. */
   readonly vs: number;
   readonly halfLength: number;
@@ -58,7 +60,7 @@ export function forecast(car: Vehicle, me: Player, steered: boolean): Forecast {
   // One who sees the car coming up on that side lets it by first.
   const wavering = car.dir > 0 && !over && car.held > PATIENCE - WAVERING * (me.push ?? 1) && me.u - car.u < SEEN;
   return {
-    dir: car.dir, vs: v * car.dir, halfLength: halfLength(car), s, u,
+    dir: car.dir, steered, vs: v * car.dir, halfLength: halfLength(car), s, u,
     // The ends of a long vehicle stand out of its lane in a bend.
     halfWidth: halfWidth(car) + (halfLength(car) ** 2 * Math.abs(roadCurvature(car.s))) / 2
       + (car.stun > 0 ? (halfLength(car) - halfWidth(car)) * Math.abs(Math.sin(car.yaw)) : 0),

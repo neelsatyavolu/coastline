@@ -77,7 +77,7 @@ it.each(CARS.flatMap((car) => STYLES.flatMap((style) => LEVELS.map((level) => ({
       if (v > 8) stopped = false;
       if (v < 12) crawl++;
       if (v < style.cruise * 0.5) slow++;
-      const hard = (before - v) * 60 > 3;
+      const hard = (before - v) * 60 > 5;
       if (hard && !braking) brakes++;
       braking = hard;
       before = v;

@@ -54,7 +54,7 @@ export const DRIVE_STYLES: readonly DriveStyle[] = [
   },
   {
     id: 'standard', name: 'Standard', cruise: 31, cornering: 1, braking: 3, pedal: 0.82, headway: 0.45, trafficBraking: 3.8,
-    passes: true, push: 1, worth: 3, gapTime: 2, oncoming: { margin: 1.5, spare: 2, cars: 1, accel: 4, swing: 1.2 },
+    passes: true, threads: true, push: 1, worth: 3, gapTime: 2, oncoming: { margin: 1.5, spare: 2, cars: 1, accel: 4, swing: 1.2 },
   },
   {
     id: 'hurry', name: 'Hurry', cruise: 41.5, cornering: 1.1, braking: 4.5, pedal: 0.95, headway: 0.35, trafficBraking: 5,
