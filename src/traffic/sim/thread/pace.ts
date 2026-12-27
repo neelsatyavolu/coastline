@@ -8,6 +8,8 @@ import { TICK, TICKS } from './forecast';
 const AIR = 1.2;
 const CELL = 6;
 const KEEP = 4000;
+/** Hardest braking for a bend come upon late, on a dry road, m/s². */
+const BEND_MOST = 9;
 const curvatures = new Map<number, number>();
 
 /** The road's curvature near `s`, remembered: it is asked for again on every plan. */
@@ -82,7 +84,7 @@ export function rollOut(spec: CarSpec, s: number, speed: number, limits: Float64
     v = Math.max(0, v);
     const limit = limits[Math.min(limits.length - 1, Math.max(0, Math.round((at - s) / CELL)))]!;
     // Over the limit, it brakes for the bend as hard as it may.
-    if (v > limit) v = Math.max(limit, Math.min(v, before - 9 * TICK));
+    if (v > limit) v = Math.max(limit, Math.min(v, before - BEND_MOST * surfaceGrip.value * TICK));
     v = Math.max(0, v);
     at += ((before + v) / 2) * TICK * along;
     out.s[i] = at;

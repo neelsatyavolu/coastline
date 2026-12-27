@@ -67,5 +67,5 @@ export function forecast(car: Vehicle, me: Player, steered: boolean): Forecast {
 }
 
 /** Sideways acceleration counted on for the road's bends, and for those and moving across together, m/s². */
-export const bendPull = (cornering: number): number => 8.2 * cornering * surfaceGrip.value;
-export const mostPull = (cornering: number): number => 10 * cornering * surfaceGrip.value;
+export const bendPull = (cornering: number): number => 9.3 * cornering * surfaceGrip.value;
+export const mostPull = (cornering: number): number => 11 * cornering * surfaceGrip.value;

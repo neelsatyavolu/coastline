@@ -12,6 +12,7 @@ import type { Line } from '../../../car/pathFollow';
 import { speedOf, type CarState } from '../../../car/physics';
 import { clamp, wrapAngle } from '../../../core/math';
 import { barrierSea, laneCount } from '../../../world/lanes';
+import { surfaceGrip } from '../../../world/conditions/grip';
 import { roadHeading } from '../../../world/road';
 import { laneU, type Lane } from '../lanes';
 import { perMetre, type Player, type Vehicle } from '../state';
@@ -22,7 +23,7 @@ import { curveThrough, smooth } from './smooth';
 
 /** Seconds between plans. */
 const EVERY = 0.1;
-/** Braking counted on for the bends, and the hardest used for traffic, m/s². */
+/** Braking counted on for the bends, and the hardest used for traffic, on a dry road, m/s². */
 const BEND_BRAKING = 7;
 const HARDEST = 11;
 /** Room kept beside anything, whatever happens, metres; more for each m/s of difference in speed. */
@@ -38,7 +39,7 @@ const BEHIND = 2;
 /** Room kept from a barrier, metres. */
 const RAIL = 0.35;
 /** What a metre lost against driving flat out costs. */
-const LOST = 0.05;
+const LOST = 0.09;
 /** Costs, each tick: out of the middle of a lane, and across the centre line. */
 const OFF_LANE = 0.02;
 const WRONG_SIDE = 0.05;
@@ -162,14 +163,15 @@ export function createThreader(): Threader {
   function tactics(speed: number, me: Player, cars: readonly Forecast[]): Tactic[] {
     const list: Tactic[] = [FLAT_OUT];
     for (const seconds of [0.6, 1.5, 3]) list.push({ accel: 0, seconds });
-    for (const accel of [-3, -6, -HARDEST]) for (const seconds of [0.6, 1.2, 2.1]) list.push({ accel, seconds });
+    const hardest = HARDEST * surfaceGrip.value;
+    for (const accel of [-3, -hardest / 2, -hardest]) for (const seconds of [0.6, 1.2, 2.1]) list.push({ accel, seconds });
     // Falling in behind something ahead at its own speed.
     const leaders = cars
       .filter((c) => c.dir > 0 && c.s[0]! > me.s && c.s[0]! < me.s + 40 + speed * 3 && c.vs < speed)
       .sort((a, b) => a.s[0]! - b.s[0]!)
       .slice(0, 3);
-    for (const { vs } of leaders) for (const accel of [-5, -HARDEST]) list.push({ accel, seconds: Infinity, until: Math.max(0, vs) });
-    list.push({ accel: -HARDEST, seconds: Infinity });
+    for (const { vs } of leaders) for (const accel of [-5, -hardest]) list.push({ accel, seconds: Infinity, until: Math.max(0, vs) });
+    list.push({ accel: -hardest, seconds: Infinity });
     return list;
   }
 
@@ -187,7 +189,7 @@ export function createThreader(): Threader {
       ? (chosen!.line(me.s + 0.5) - chosen!.line(me.s - 0.5))
       : clamp(Math.tan(clamp(relative, -1, 1)), -0.3, 0.3) / perMetre(me.s);
     const across = slope * speed * perMetre(me.s);
-    const limits = bendLimits(me.s, speed, style.cruise, bendPull(style.cornering), BEND_BRAKING);
+    const limits = bendLimits(me.s, speed, style.cruise, bendPull(style.cornering), BEND_BRAKING * surfaceGrip.value);
     const most = mostPull(style.cornering);
     const options = tactics(speed, me, cars);
     /** The quickest pace with a way through; `forced` takes the way that touches the least. */
