@@ -15,7 +15,7 @@ import { createTrafficSound } from './sound';
 import { pitTargets } from '../pit/targets';
 import { createContactLog } from '../game/events';
 import { createEncounters } from './sim/encounters';
-import { createOvertaker } from './sim/overtake';
+import { createSelfDriver } from './sim/selfDriver';
 import { createTraffic, playerOn, type Body } from './sim/traffic';
 import { createVehicle, createRandom } from './sim/spawn';
 import { headroom, roomBehind } from './sim/headroom';
@@ -36,7 +36,7 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
   let clock = 0;
   /** How hard the self-driving car presses traffic to move over, until the next step. */
   let push = 1;
-  const overtaker = createOvertaker();
+  const selfDriver = createSelfDriver();
   /** The middle of the sun's shadow map. */
   const sunlit = new THREE.Vector3();
   const forward = new THREE.Vector3();
@@ -140,20 +140,20 @@ export const createTrafficFeature: FeatureFactory = async ({ loader, sky, events
       return hit;
     },
     autopilotLimit: (car, style, lane) => traffic.limit(car, style, lane),
-    autopilotPass(car, style, dt) {
+    autopilotPass(car, style, dt, spec) {
       push = style.push;
-      const plan = overtaker.plan(playerOn(car, body), traffic.others.length > 0 ? traffic.vehicles.concat(traffic.others) : traffic.vehicles, style, dt);
-      if (overtaker.began !== 0) events.emit({ type: 'overtake', side: overtaker.began });
+      const plan = selfDriver.plan(car, spec, traffic.vehicles, traffic.others, style, dt);
+      if (selfDriver.began !== 0) events.emit({ type: 'overtake', side: selfDriver.began });
       return plan;
     },
     reset(car) {
-      overtaker.reset();
+      selfDriver.reset();
       townContacts = createContactLog();
       traffic.clearAround(car);
       encounters.reset();
     },
     takeOver() {
-      overtaker.reset();
+      selfDriver.reset();
       encounters.forgetPasses();
     },
     headroom: (x, z) => headroom(shown, x, z),

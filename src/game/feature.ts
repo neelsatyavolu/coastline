@@ -11,6 +11,7 @@ import type { PatrolReport } from '../car/patrolDash';
 import type { PatrolMode } from '../patrol/feature';
 import type { GearKind } from '../patrol/gear';
 import type { DriveStyle } from '../car/driveStyle';
+import type { AutopilotPass } from '../game/autopilotPass';
 import type { CarState, Controls } from '../car/physics';
 import type { PitTarget } from '../car/pit';
 import type { Damage } from '../car/damage/state';
@@ -144,7 +145,7 @@ export interface Feature {
    * to hold while passing traffic, and a speed to keep under (to drop back from
    * a pass it has given up); null to keep its lane. `autopilotLane` comes first.
    */
-  autopilotPass?(car: CarState, style: DriveStyle, dt: number): { readonly u: number; readonly limit?: number } | null;
+  autopilotPass?(car: CarState, style: DriveStyle, dt: number, spec: CarSpec): AutopilotPass | null;
   /**
    * Offset across the road the self-driving car should hold instead of its lane
    * (`now`), and where it is heading (`ahead`: the gap in a roadblock, past the

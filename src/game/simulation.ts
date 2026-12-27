@@ -1,5 +1,7 @@
 /** Runs the car at a fixed rate and blends between steps for smooth frames. */
 import { autopilot } from '../car/autopilot';
+import { onLine } from '../car/pathFollow';
+import type { CarSpec } from '../car/catalog/types';
 import { STANDARD, type DriveStyle } from '../car/driveStyle';
 import { sideOf, type Bump } from '../car/damage/state';
 import { spawn, speedOf, stepCar, type CarState, type Controls, type Settings, type Telemetry } from '../car/physics';
@@ -10,6 +12,7 @@ import { createBendWatch } from './bendWatch';
 import { createDriftWatch } from './drift';
 import { createContactLog, createEventBus, type EventBus } from './events';
 import type { Feature } from './feature';
+import type { AutopilotPass } from './autopilotPass';
 
 export const STEP = 1 / 120;
 const MAX_STEPS = 10;
@@ -85,9 +88,9 @@ function laneFor(features: readonly Feature[], car: CarState): { now: number; ah
 }
 
 /** Where the first feature with a view on passing traffic wants the self-driving car, else null. */
-function passFor(features: readonly Feature[], car: CarState, style: DriveStyle): { u: number; limit?: number } | null {
+function passFor(features: readonly Feature[], car: CarState, style: DriveStyle, spec: CarSpec): AutopilotPass | null {
   for (const feature of features) {
-    const pass = feature.autopilotPass?.(car, style, STEP);
+    const pass = feature.autopilotPass?.(car, style, STEP, spec);
     if (pass) return pass;
   }
   return null;
@@ -142,10 +145,11 @@ export function createSimulation(
         carry -= STEP;
         previous = current;
         const lane = auto ? laneFor(features, current) : null;
-        const pass = auto && !lane ? passFor(features, current, style) : null;
+        const pass = auto && !lane ? passFor(features, current, style, settings.spec) : null;
         const probe = lane ? across(current, lane.ahead) : current;
-        const input = auto
-          ? autopilot(
+        const input = pass?.drive
+          ? onLine(settings.spec, current, pass.drive.line, pass.drive.throttle, pass.drive.brake)
+          : auto ? autopilot(
             settings.spec, current,
             Math.min(style.cruise, pass?.limit ?? Infinity, ...features.map((f) => f.autopilotLimit?.(probe, style, pass?.u) ?? Infinity)),
             lane?.now ?? pass?.u, style,

@@ -19,6 +19,8 @@ export interface DriveStyle {
   readonly trafficBraking: number;
   /** Whether it changes lane to pass slower traffic. */
   readonly passes: boolean;
+  /** Never waits behind traffic: goes through any gap there is, wherever it is across the road. */
+  readonly threads?: boolean;
   /** How hard it presses traffic it is stuck behind to move over: 1 waits as a patient driver does. */
   readonly push: number;
   /** How much faster another lane must let it go to be worth moving to, m/s. */
@@ -56,11 +58,11 @@ export const DRIVE_STYLES: readonly DriveStyle[] = [
   },
   {
     id: 'hurry', name: 'Hurry', cruise: 41.5, cornering: 1.1, braking: 4.5, pedal: 0.95, headway: 0.35, trafficBraking: 5,
-    passes: true, push: 1, worth: 2, gapTime: 1.4, oncoming: { margin: 1.35, spare: 1.5, cars: 2, accel: 5.4, swing: 1.2 },
+    passes: true, threads: true, push: 1, worth: 2, gapTime: 1.4, oncoming: { margin: 1.35, spare: 1.5, cars: 2, accel: 5.4, swing: 1.2 },
   },
   {
     id: 'madmax', name: 'Mad Max', cruise: 72, cornering: 1.35, braking: 7.5, pedal: 1, headway: 0.18, trafficBraking: 8,
-    passes: true, push: 3, worth: 1.5, gapTime: 0.9, oncoming: { margin: 1.05, spare: 0.4, cars: 6, accel: 8, swing: 0.7 },
+    passes: true, threads: true, push: 3, worth: 1.5, gapTime: 0.9, oncoming: { margin: 1.05, spare: 0.4, cars: 6, accel: 8, swing: 0.7 },
   },
 ];
 
