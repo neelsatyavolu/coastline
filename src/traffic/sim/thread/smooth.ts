@@ -1,7 +1,7 @@
 /** Turns a way found on the grid into a line a car can follow: evenly curved, and still inside its gaps. */
 import type { Line } from '../../../car/pathFollow';
 import { TICK, TICKS } from './forecast';
-import { CELLS, CELL_U, type Field, type Way } from './search';
+import { CELLS, CELL_U, WALL, type Field, type Way } from './search';
 
 const PASSES = 120;
 /** How firmly the line is held to the way found, against how evenly it curves. */
@@ -11,8 +11,11 @@ const HOLD = 0.012;
 function room(field: Field, way: Way, i: number): [number, number] {
   let low = way.cells[i]!;
   let high = low;
-  const free = (c: number): boolean =>
-    c >= 0 && c < CELLS && !(i > 0 && field.taken[(i - 1) * CELLS + c]) && !(i < TICKS && field.taken[i * CELLS + c]);
+  const at = (c: number): number =>
+    Math.max(i > 0 ? field.taken[(i - 1) * CELLS + c]! : 0, i < TICKS ? field.taken[i * CELLS + c]! : 0);
+  // Where the way itself goes through something, only the barriers hold it.
+  const most = at(low);
+  const free = (c: number): boolean => c >= 0 && c < CELLS && at(c) <= most && at(c) !== WALL;
   while (free(low - 1)) low--;
   while (free(high + 1)) high++;
   const middle = (CELLS - 1) / 2;

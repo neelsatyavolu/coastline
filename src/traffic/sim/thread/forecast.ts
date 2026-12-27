@@ -31,6 +31,8 @@ const DODGE = 2.1;
 const PERSISTS = 1.2;
 /** A driver about this close to losing patience, seconds, may pull over at any moment. */
 const WAVERING = 1.6;
+/** How far to the outside of a driver the car must be for them to see it there, metres. */
+const SEEN = 0.7;
 
 export function forecast(car: Vehicle, me: Player, steered: boolean): Forecast {
   const s = new Float64Array(TICKS + 1);
@@ -53,7 +55,8 @@ export function forecast(car: Vehicle, me: Player, steered: boolean): Forecast {
     else across += (Math.max(-reach, Math.min(reach, (target - u[i - 1]!) * 0.9)) - across) * 0.78;
     u[i] = u[i - 1]! + across * TICK;
   }
-  const wavering = car.dir > 0 && !over && car.held > PATIENCE - WAVERING * (me.push ?? 1);
+  // One who sees the car coming up on that side lets it by first.
+  const wavering = car.dir > 0 && !over && car.held > PATIENCE - WAVERING * (me.push ?? 1) && me.u - car.u < SEEN;
   return {
     dir: car.dir, vs: v * car.dir, halfLength: halfLength(car), s, u,
     // The ends of a long vehicle stand out of its lane in a bend.

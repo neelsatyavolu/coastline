@@ -36,8 +36,9 @@ export function createSelfDriver(): SelfDriver {
         threader.reset();
         threading = threads;
       }
-      if (threads) {
-        const { line, throttle, brake, u } = threader.plan(car, spec, me, vehicles, others, style, dt);
+      const through = threads ? threader.plan(car, spec, me, vehicles, others, style, dt) : null;
+      if (through) {
+        const { line, throttle, brake, u } = through;
         began = threader.began;
         return { u, drive: { line, throttle, brake } };
       }

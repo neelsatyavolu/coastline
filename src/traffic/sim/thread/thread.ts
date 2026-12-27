@@ -17,7 +17,7 @@ import { laneU, type Lane } from '../lanes';
 import { perMetre, type Player, type Vehicle } from '../state';
 import { bendPull, forecast, mostPull, TICK, TICKS, type Forecast } from './forecast';
 import { bendLimits, curvatureNear, FLAT_OUT, pull, rollOut, type Pace, type Tactic } from './pace';
-import { CELL_U, CELLS, createField, search, type Way } from './search';
+import { CELL_U, CELLS, createField, search, VEHICLE, WALL, type Way } from './search';
 import { curveThrough, smooth } from './smooth';
 
 /** Seconds between plans. */
@@ -58,8 +58,8 @@ export interface ThreadPlan {
 }
 
 export interface Threader {
-  /** Once a physics step. `others` are vehicles that are not ordinary traffic. */
-  plan(car: CarState, spec: CarSpec, me: Player, vehicles: readonly Vehicle[], others: readonly Vehicle[], style: DriveStyle, dt: number): ThreadPlan;
+  /** Once a physics step; null if it cannot see any way on. `others` are vehicles that are not ordinary traffic. */
+  plan(car: CarState, spec: CarSpec, me: Player, vehicles: readonly Vehicle[], others: readonly Vehicle[], style: DriveStyle, dt: number): ThreadPlan | null;
   /** Which way a pass has just begun, for the cameras. */
   readonly began: -1 | 0 | 1;
   reset(): void;
@@ -73,6 +73,7 @@ interface Chosen {
 }
 
 const MIDDLE = (CELLS - 1) / 2;
+const NOWHERE = { way: null, pace: null };
 
 export function createThreader(): Threader {
   const field = createField();
@@ -95,7 +96,9 @@ export function createThreader(): Threader {
       const lanes = laneCount(s);
       for (let c = 0; c < CELLS; c++) {
         const u = origin + (c - MIDDLE) * CELL_U;
-        taken[row + c] = u < low || u > high ? 1 : 0;
+        // Already closer to a barrier than it should be, it has a moment to come away.
+        const back = i < 5 && (u < low ? u >= origin : u <= origin);
+        taken[row + c] = (u < low || u > high) && !back ? WALL : 0;
         const lane = clamp(Math.round((u - 1.9) / 3.5), 0, Math.max(0, Math.floor(lanes + 0.1) - 1));
         const off = Math.min(2, Math.abs(u - (1.9 + lane * 3.5)));
         cost[row + c] = OFF_LANE * off * off + (u < 0.9 ? WRONG_SIDE * Math.min(3, 0.9 - u) : 0);
@@ -147,7 +150,7 @@ export function createThreader(): Threader {
     const b = (right - origin) / CELL_U + MIDDLE;
     const more = comfort / CELL_U;
     for (let c = Math.max(0, Math.floor(a - more)); c <= Math.min(CELLS - 1, Math.ceil(b + more)); c++) {
-      if (c > a && c < b) field.taken[row + c] = 1;
+      if (c > a && c < b) field.taken[row + c]! ||= VEHICLE;
       else {
         const short = 1 - (c <= a ? a - c : c - b) / more;
         if (short > 0) field.cost[row + c]! += CLOSE * short * short;
@@ -170,7 +173,7 @@ export function createThreader(): Threader {
     return list;
   }
 
-  function decide(car: CarState, spec: CarSpec, me: Player, vehicles: readonly Vehicle[], others: readonly Vehicle[], style: DriveStyle): Chosen {
+  function decide(car: CarState, spec: CarSpec, me: Player, vehicles: readonly Vehicle[], others: readonly Vehicle[], style: DriveStyle): Chosen | null {
     const speed = speedOf(car);
     const range = 80 + (speed + 35) * TICK * TICKS;
     const near = (c: Vehicle): boolean => c.s - me.s > -NEAR_BEHIND && c.s - me.s < range;
@@ -186,23 +189,25 @@ export function createThreader(): Threader {
     const across = slope * speed * perMetre(me.s);
     const limits = bendLimits(me.s, speed, style.cruise, bendPull(style.cornering), BEND_BRAKING);
     const most = mostPull(style.cornering);
-    let best: { way: Way; pace: Pace; score: number } | null = null;
-    let furthest = 0;
-    for (const tactic of tactics(speed, me, cars)) {
-      const pace = rollOut(spec, me.s, speed, limits, tactic);
-      furthest = Math.max(furthest, pace.s[TICKS]!);
-      const lost = (furthest - pace.s[TICKS]!) * LOST;
-      if (best && best.way.reach === TICKS && lost >= best.score) continue;
-      layOut(u, pace, cars, me, style);
-      for (let i = 0; i <= TICKS; i++) bend[i] = pace.v[i]! ** 2 * curvatureNear(pace.s[i]!);
-      const way = search({ origin: u, ...field }, across, pace.v, bend, most);
-      const score = way.cost + lost;
-      if (!best || way.reach > best.way.reach
-        || (way.reach === best.way.reach && (way.reach === TICKS ? score < best.score : pace.v[way.reach]! < best.pace.v[way.reach]! - 0.5))) {
-        best = { way, pace, score };
+    const options = tactics(speed, me, cars);
+    /** The quickest pace with a way through; `forced` takes the way that touches the least. */
+    const pick = (forced: boolean): { way: Way; pace: Pace } | null => {
+      let best: { way: Way; pace: Pace; score: number } | null = null;
+      let furthest = 0;
+      for (const tactic of options) {
+        const pace = rollOut(spec, me.s, speed, limits, tactic);
+        furthest = Math.max(furthest, pace.s[TICKS]!);
+        const lost = (furthest - pace.s[TICKS]!) * LOST;
+        if (best && lost >= best.score) continue;
+        layOut(u, pace, cars, me, style);
+        for (let i = 0; i <= TICKS; i++) bend[i] = pace.v[i]! ** 2 * curvatureNear(pace.s[i]!);
+        const way = search({ origin: u, ...field }, across, pace.v, bend, most, forced);
+        if (way.reach === TICKS && way.cost + lost < (best?.score ?? Infinity)) best = { way, pace, score: way.cost + lost };
       }
-    }
-    const { way, pace } = best!;
+      return best;
+    };
+    const { way, pace } = pick(false) ?? pick(true) ?? NOWHERE;
+    if (!way || !pace) return null;
     layOut(u, pace, cars, me, style);
     const home = (i: number, x: number): number => {
       const lane = clamp(Math.round((x - 1.9) / 3.5), 0, Math.floor(laneCount(pace.s[i]!) + 0.1) - 1);
@@ -231,6 +236,7 @@ export function createThreader(): Threader {
       began = 0;
       if (!chosen || clock - chosen.at >= EVERY) {
         chosen = decide(car, spec, me, vehicles, others, style);
+        if (!chosen) return null;
         const next = chosen.u[5]!;
         const now: Lane | -1 = next < 0.4 ? -1 : clamp(Math.round((next - laneU(0, 1)) / 3.5), 0, 2) as Lane;
         if (now !== side) began = now > side ? 1 : -1;

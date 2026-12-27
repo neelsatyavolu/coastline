@@ -19,11 +19,16 @@ const JERK = 2;
 const STEEPEST = 0.2;
 const MOVING = 0.05;
 const TURNING = 0.09;
+/** What each tick spent where a vehicle will be costs when there is no way round it. */
+const THROUGH = 6;
+
+export const WALL = 1;
+export const VEHICLE = 2;
 
 export interface Field {
   /** Offset of the middle cell. */
   readonly origin: number;
-  /** For each tick, whether a cell is taken by something, 1 or 0. */
+  /** For each tick, whether a cell is free (0), beyond a barrier (WALL) or taken by a vehicle (VEHICLE). */
   readonly taken: Uint8Array;
   /** For each tick, what being in a cell costs. */
   readonly cost: Float32Array;
@@ -52,9 +57,9 @@ const counts = new Int32Array(CELLS + 1);
 /**
  * `across` is the sideways speed now, `v` the pace at each moment, `bend` the
  * sideways acceleration the road's own curve takes at each, and `most` how much
- * there is in all.
+ * there is in all. `forced` finds the way that touches the least when none is clear.
  */
-export function search(field: Field, across: number, v: Float64Array, bend: Float64Array, most: number): Way {
+export function search(field: Field, across: number, v: Float64Array, bend: Float64Array, most: number, forced = false): Way {
   here.fill(Infinity);
   const start = Math.max(-FASTEST, Math.min(FASTEST, Math.round(across / SPEED_STEP)));
   here[SIDE * SPEEDS + start + FASTEST] = 0;
@@ -64,7 +69,7 @@ export function search(field: Field, across: number, v: Float64Array, bend: Floa
   for (let i = 0; i < TICKS; i++) {
     there.fill(Infinity);
     const row = i * CELLS;
-    for (let c = 0; c < CELLS; c++) counts[c + 1] = counts[c]! + field.taken[row + c]!;
+    for (let c = 0; c < CELLS; c++) counts[c + 1] = counts[c]! + (forced ? +(field.taken[row + c]! === WALL) : field.taken[row + c]!);
     const fastest = Math.max(1, Math.min(FASTEST, Math.floor((v[i]! * STEEPEST) / SPEED_STEP)));
     let nextLow = CELLS;
     let nextHigh = -1;
@@ -84,7 +89,7 @@ export function search(field: Field, across: number, v: Float64Array, bend: Floa
           const a = Math.min(c, to);
           const b = Math.max(c, to);
           if (counts[b + 1]! - counts[a]! > 0) continue;
-          const total = cost + field.cost[row + to]! + (MOVING * next * next + TURNING * j * j) * 0.3
+          const total = cost + (forced && field.taken[row + to]! === VEHICLE ? THROUGH : 0) + field.cost[row + to]! + (MOVING * next * next + TURNING * j * j) * 0.3
             + (i === TICKS - 1 ? field.last[to]! + 0.12 * next * next : 0);
           const target = to * SPEEDS + next + FASTEST;
           if (total < there[target]!) {

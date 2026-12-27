@@ -62,6 +62,10 @@ export function hearsChase(car: Vehicle, chase: Player | null, cop: Player | nul
   return fromCop > -14 && fromCop < 400;
 }
 
+/** Seconds off that a driver minds a faster car coming up beside, and how far to that side it must be, metres. */
+const MIRROR = 2.5;
+const MIRROR_SIDE = 0.7;
+
 export interface Leader {
   /** Bumper-to-bumper distance, metres. */
   readonly gap: number;
@@ -148,6 +152,8 @@ function alongside(
       && Math.abs(s - car.s) < length + halfLength(car) + 0.5;
   };
   if (player && inTheWay(player.s, player.u, player.halfLength, player.halfWidth)) return 'yield';
+  // A look in the mirror: someone coming up fast on that side is let by first.
+  if (player && comingUp(car, side, player)) return 'yield';
   let found: 'clear' | 'go' = 'clear';
   for (const other of others) {
     if (other.id === car.id || !inTheWay(other.s, other.u, reachAlong(other), reachAcross(other))) continue;
@@ -157,6 +163,14 @@ function alongside(
     found = 'go';
   }
   return found;
+}
+
+/** Whether the player will come by on `side` before this driver could be across. */
+function comingUp(car: Vehicle, side: number, player: Player): boolean {
+  const behind = (car.s - player.s) * car.dir - halfLength(car) - player.halfLength;
+  const closing = player.vs * car.dir - car.v;
+  return behind > 0 && closing > 3 && behind < closing * MIRROR
+    && (player.u - car.u) * side > MIRROR_SIDE;
 }
 
 /** Holds a vehicle, however it is turned, between the barriers. */
