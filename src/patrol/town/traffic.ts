@@ -6,7 +6,7 @@
  */
 import { PATROL } from '../../car/catalog/patrol';
 import type { CarSpec } from '../../car/catalog/types';
-import type { CarState } from '../../car/physics';
+import { speedOf, type CarState } from '../../car/physics';
 import { approach, clamp, wrapAngle } from '../../core/math';
 import { randomStream } from '../../core/noise';
 import { bump } from '../../net/contact';
@@ -18,6 +18,7 @@ import { isPolice } from '../../car/catalog';
 import { clearanceAt, nearestRoad } from './ground';
 import { PROFILES, town, type Road, type RoadClass } from './layout';
 import { bezier3, makePath, sampleAt, type Path, type Sample } from './path';
+import { clearFor, reaches, STRIDE, type Shape, type Step } from './sight';
 import { phases, signal, signalClock } from './signals';
 
 const REACH = 620;
@@ -51,7 +52,9 @@ const bodies: CarSpec[] = VEHICLES.map(({ width, length, mass }) => ({
 
 type Dir = 1 | -1;
 interface Turn { path: Path; node: number; approach: string; road: number; dir: Dir; lane: number; speed: number }
-interface Plan { road: number; dir: Dir; lane: number }
+interface Plan { road: number; dir: Dir; lane: number; left: boolean }
+/** How a driver means to get by something standing in the way: how far across, and how far there is until it. */
+interface Round { target: number; gap: number }
 interface Car {
   vehicle: Vehicle;
   road: number; dir: Dir; lane: number;
@@ -71,11 +74,21 @@ interface Car {
   x: number; z: number; heading: number;
   /** Angle the body is turned off the lane while it moves across, radians. */
   lean: number;
+  /** The turn it will make at the end of its lane, once it has looked that far. */
+  next: Turn | null;
+  round: Round | null;
+  /** When it looks again. */
+  look: number;
+  /** Seconds it has stood in front of something, or in a junction. */
+  waited: number;
 }
 interface Obstacle {
   x: number; z: number; vx: number; vz: number; halfLength: number; halfWidth: number;
-  police: boolean; player: boolean; id: number;
+  heading: number; police: boolean; player: boolean; id: number;
+  /** Standing, or as good as. */
+  still: boolean;
 }
+interface Approach { rank: number; eta: number; approach: string; road: number; left: boolean; moving: boolean }
 interface NodeState { holder: string | null; inside: number; since: number }
 
 const scratch: Sample = { x: 0, z: 0, tx: 0, tz: 1 };
@@ -105,9 +118,25 @@ const NUDGE = 9;
 const SHAKEN = 3;
 /** Most a knocked car can be turned off its lane and still drive off, radians. */
 const ASKEW = 0.7;
-/** How far ahead drivers see a wreck in their lane and move over, and the room they want beside them to do it, m. */
-const SEES_WRECK = 90;
+/** The room drivers want beside them to change lane, m. */
 const BESIDE = { ahead: 11, behind: 14 };
+/** Slower than this something in the road is as good as parked, m/s. */
+const STILL = 3;
+/** How far off drivers look for a way round what stands ahead, m, and how often, s. */
+const LOOK = 75;
+const LOOK_EVERY = 0.12;
+/** Room left beside it, and how far off its line a car goes inside its own lane or in a turn, m. */
+const BERTH = 0.35;
+const LANE_ROOM = 1.2;
+const TURN_ROOM = 2.4;
+/** How far back from the police at work a blocked driver waits, m, and for how long before going over the line, s. */
+const STAND_OFF = 7;
+const OVER_AFTER = 3;
+/** The pace past them, m/s. */
+const PAST_SCENE = 8;
+/** Seconds off that oncoming traffic must be for a left turn, and that two cars wait for each other in a junction. */
+const LEFT_GAP = 3.2;
+const GIVE_UP = 5;
 
 /** Nobody pulls out or changes lane with a chase this close, m. */
 const CHASE_NEAR = 160;
@@ -141,7 +170,7 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
     const node = t.nodes[nodeId]!;
     const inLane = lanePoint(road, dir, road.path.length, 0);
     const inHeading = Math.atan2(inLane.tx, -inLane.tz);
-    if (node.roads.length === 1) return { road: road.id, dir: (-dir) as Dir, lane: 0 };
+    if (node.roads.length === 1) return { road: road.id, dir: (-dir) as Dir, lane: 0, left: false };
     const options = node.roads.filter((r) => r !== road.id).map((r) => {
       const next = t.roads[r]!;
       const d: Dir = next.from === nodeId ? 1 : -1;
@@ -155,7 +184,7 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
     const choice = options.find((o) => (pick -= o.weight) <= 0) ?? options[0]!;
     const count = PROFILES[t.roads[choice.r]!.cls].lanes.length;
     const exit = choice.turn > 0.5 ? count - 1 : choice.turn < -0.5 ? 0 : Math.min(lane, count - 1);
-    return { road: choice.r, dir: choice.d, lane: exit };
+    return { road: choice.r, dir: choice.d, lane: exit, left: choice.turn < -0.5 };
   }
 
   function turnFor(car: Car, road: Road): Turn {
@@ -182,7 +211,8 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
     const base = createVehicle(nextId++, 1, 0, rolls, [], kind);
     const cruise = PROFILES[road.cls].speed * (0.86 + 0.24 * random());
     const car: Car = { vehicle: { ...base, cruise, lane: Math.min(lane, 2) as 0 | 1 | 2 }, road: road.id, dir, lane, s, turn: null,
-      plan: null, v: cruise * 0.92, cruise, shift: 0, shiftV: 0, leaving: -1, hold: 0, headOn: false, stuck: 0, honked: 0, x: 0, z: 0, heading: 0, lean: 0 };
+      plan: null, v: cruise * 0.92, cruise, shift: 0, shiftV: 0, leaving: -1, hold: 0, headOn: false, stuck: 0, honked: 0, x: 0, z: 0, heading: 0, lean: 0,
+      next: null, round: null, look: 0, waited: 0 };
     car.plan = plan(road, dir, lane);
     pose(car, 0);
     return car;
@@ -260,13 +290,13 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
     if (cop && spec) {
       const sin = Math.sin(cop.heading), cos = Math.cos(cop.heading);
       list.push({ x: cop.x, z: cop.z, vx: sin * cop.vf + cos * cop.vr, vz: -cos * cop.vf + sin * cop.vr,
-        halfLength: spec.halfLength, halfWidth: spec.halfWidth, police: isPolice(spec.id) && !watching, player: true, id: 0 });
+        halfLength: spec.halfLength, halfWidth: spec.halfWidth, heading: cop.heading, still: speedOf(cop) < STILL, police: isPolice(spec.id) && !watching, player: true, id: 0 });
     }
     for (const v of [...others, ...wrecks]) {
       const h = v.yaw + (v.dir < 0 ? Math.PI : 0);
       const body = bodies[v.kind]!;
       list.push({ x: v.u, z: -v.s, vx: Math.sin(h) * v.v + Math.cos(h) * v.vu, vz: -Math.cos(h) * v.v + Math.sin(h) * v.vu,
-        halfLength: body.halfLength, halfWidth: body.halfWidth, police: v.id === -2, player: v.id < 0 || v.id === (others[0]?.id ?? NaN), id: v.id });
+        halfLength: body.halfLength, halfWidth: body.halfWidth, heading: h, still: Math.hypot(v.v, v.vu) < STILL, police: v.id === -2, player: v.id < 0 || v.id === (others[0]?.id ?? NaN), id: v.id });
     }
     return list;
   }
@@ -275,7 +305,8 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
     const obstacles = obstaclesFor(cop, spec, others);
     // Lanes and who is approaching each junction, for following and right of way.
     const lanes = new Map<string, Car[]>();
-    const approaching = new Map<number, { rank: number; eta: number; approach: string }[]>();
+    const approaching = new Map<number, Approach[]>();
+    const standing = obstacles.filter((o) => o.still);
     for (const c of cars) {
       if (c.turn) continue;
       const key = `${c.road}:${c.dir}:${c.lane}`;
@@ -291,7 +322,8 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
       const toStop = road.path.length - t.nodes[node]!.radius - c.s;
       if (toStop < 90) {
         (approaching.get(node) ?? approaching.set(node, []).get(node)!).push({
-          rank: PROFILES[road.cls].rank, eta: toStop / Math.max(1, c.v), approach: `${c.road}:${c.dir}` });
+          rank: PROFILES[road.cls].rank, eta: toStop / Math.max(1, c.v), approach: `${c.road}:${c.dir}`,
+          road: c.road, left: !!c.plan?.left, moving: c.v > 1 });
       }
     }
     for (const list of lanes.values()) list.sort((a, b) => a.s - b.s);
@@ -356,7 +388,7 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
         // chase. A two-lane road is too narrow for that; the chase goes round them there.
         aside = road.cls === 'highway' && cleared.has(nodeId) && toStop < SIREN_ASIDE && car.v < ASIDE_SPEED;
         if (toStop < Math.max(14, car.v * car.v / 4 + 6) && node.roads.length > 2
-          && (yielding || !mayEnter(car, road, nodeId, approaching, toStop))) {
+          && (yielding || !mayEnter(car, road, nodeId, approaching, toStop) || !roomBeyond(car, lanes))) {
           if (toStop - 1 < gap) { gap = Math.max(0, toStop - 1); leadSpeed = 0; }
         }
         if (car.plan) {
@@ -365,21 +397,37 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
         }
       } else {
         limit = Math.min(limit, car.turn.speed);
+        const met = meetInJunction(car, turning, lanes);
+        if (met.gap < gap) { gap = met.gap; leadSpeed = met.speed; }
       }
+
+      // What stands on the way ahead, and how to get by.
+      const near = standing.filter((o) => (o.x - car.x) ** 2 + (o.z - car.z) ** 2 < LOOK * LOOK);
+      if (near.length === 0) car.round = null;
+      else {
+        if (now >= car.look) {
+          car.look = now + LOOK_EVERY;
+          car.round = wayRound(car, road, near, lanes);
+        } else if (car.round) car.round.gap -= car.v * dt;
+        limit = Math.min(limit, pastScene(car, near));
+        if (car.round && car.round.gap < gap) { gap = Math.max(0, car.round.gap); leadSpeed = 0; }
+      }
+      car.waited = car.v < 0.5 && (car.turn || (car.round && car.round.gap < 20)) ? car.waited + dt : car.v > 3 ? 0 : car.waited;
 
       // Everything not on the lanes: the cruiser, the suspect, backup and wrecks.
       const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
       const at = (car.turn ? 0 : prof.lanes[car.lane]!) + car.shift;
       let meet = Infinity;
-      let blocked = false;
       for (const o of obstacles) {
+        if (o.still) continue;
         const dx = o.x - car.x, dz = o.z - car.z;
         if (dx * dx + dz * dz > 240 * 240) continue;
         const ahead = dx * sin - dz * cos;
         const lateral = dx * cos + dz * sin;
         const along = o.vx * sin - o.vz * cos;
         const across = o.vx * cos + o.vz * sin;
-        const room = body.halfWidth + o.halfWidth + 0.7;
+        const size = reaches(o.halfLength, o.halfWidth, o.heading - car.heading);
+        const room = body.halfWidth + size.across + 0.7;
         const fromCentre = at + lateral;
         // Police, and the suspect running from them, coming up behind: move over to the right and slow right down.
         const chase = o.police || (o.player && o.id !== 0);
@@ -426,21 +474,18 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
           target = -Math.sign(lateral) * Math.min(1.6, room + 0.2 - Math.abs(lateral));
         }
         // Something stopped only needs to be cleared; a moving car gets a proper margin.
-        const touching = body.halfWidth + o.halfWidth + (Math.abs(along) < 3 ? 0.15 : 0.7);
+        const touching = body.halfWidth + size.across + (Math.abs(along) < 3 ? 0.15 : 0.7);
         if (Math.abs(lateral) < touching && ahead < 160) {
-          const g = ahead - body.halfLength - o.halfLength;
+          const g = ahead - body.halfLength - size.along;
           if (g < gap) { gap = g; leadSpeed = along; }
-          if (ahead < SEES_WRECK && Math.abs(along) < 1 && knocks.has(o.id)) blocked = true;
-          if (o.player && car.v < 0.6 && g < 18) {
-            car.stuck += dt;
-            if (car.stuck > 2.5 && car.honked === 0) { horn = 0.35; car.stuck = 0; }
-          }
         }
       }
       if (!car.headOn && (car.hold > 0 || aside) && !car.turn) {
         const count = prof.lanes.length;
         target = Math.max(0, prof.pullOver - body.halfWidth - 0.3 - (count - 1 - car.lane) * 2.35 - prof.lanes[car.lane]!);
       }
+
+      if (car.round && !car.headOn && (car.round.target !== 0 || car.hold === 0)) target = car.round.target;
 
       // Intelligent-driver following, with the pull-over pace when yielding.
       const desired = car.hold > 0 && !car.headOn ? car.cruise * 0.4 : car.cruise;
@@ -465,7 +510,7 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
         const uTurn = car.plan?.road === road.id;
         const stop = road.path.length - (uTurn ? 14 : node.radius);
         if (car.s >= stop && car.plan) {
-          car.turn = turnFor(car, road);
+          car.turn = car.next ?? turnFor(car, road);
           car.s -= stop;
           const state = nodeState(car.turn.node);
           if (!phases(car.turn.node)) {
@@ -481,10 +526,10 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
         car.s = setback + car.s - turn.path.length;
         car.leaving = -1;
         car.road = turn.road; car.dir = turn.dir; car.lane = turn.lane;
-        car.turn = null;
+        car.turn = car.next = null;
+        car.look = 0;
         car.plan = plan(next, car.dir, car.lane);
       }
-      if (blocked && !car.turn && Math.abs(car.shift) < 1 && !chaseNear(car.x, car.z, obstacles)) changeLane(car, prof, lanes);
       const yawRate = pose(car, dt);
       if (horn) car.honked = 8;
       car.vehicle = {
@@ -522,33 +567,143 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
   const chaseNear = (x: number, z: number, obstacles: readonly Obstacle[]): boolean =>
     obstacles.some((o) => (o.police || o.player) && Math.hypot(o.vx, o.vz) > 4 && Math.hypot(o.x - x, o.z - z) < CHASE_NEAR);
 
-  /** Whether a wreck stands in a lane just ahead of a car. */
-  function wreckIn(car: Car, offset: number, within = SEES_WRECK): boolean {
-    const p = lanePoint(t.roads[car.road]!, car.dir, car.s, offset);
-    return wrecks.some((w) => {
-      const dx = w.u - p.x, dz = -w.s - p.z, ahead = dx * p.tx + dz * p.tz;
-      return ahead > -8 && ahead < within && Math.abs(dz * p.tx - dx * p.tz) < 1.9;
+  /** The spots the car will drive through next: down its lane, round the corner and on. */
+  function wayOf(car: Car, road: Road, reach: number): Step[] {
+    const way: Step[] = [];
+    let { s } = car;
+    let turn = car.turn;
+    if (!turn) {
+      const stop = road.path.length - (car.plan?.road === road.id ? 14 : t.nodes[endNode(road, car.dir)]!.radius);
+      const offset = PROFILES[road.cls].lanes[car.lane]!;
+      for (; s < stop && way.length * STRIDE < reach; s += STRIDE) way.push(lanePoint(road, car.dir, s, offset));
+      if (way.length * STRIDE >= reach || !car.plan) return way;
+      turn = car.next ??= turnFor(car, road);
+      s = Math.max(0, s - stop);
+    }
+    for (; s < turn.path.length && way.length * STRIDE < reach; s += STRIDE) way.push({ ...sampleAt(turn.path, s, scratch) });
+    const next = t.roads[turn.road]!;
+    const offset = PROFILES[next.cls].lanes[turn.lane]!;
+    s = (turn.road === car.road ? 14 : t.nodes[turn.node]!.radius) + s - turn.path.length;
+    for (; s < next.path.length && way.length * STRIDE < reach; s += STRIDE) way.push(lanePoint(next, turn.dir, s, offset));
+    return way;
+  }
+
+  /** How to get by whatever stands ahead: across its own lane, in the next one, or over the line once nothing is coming. */
+  function wayRound(car: Car, road: Road, near: readonly Obstacle[], lanes: Map<string, Car[]>): Round | null {
+    const own = bodies[car.vehicle.kind]!;
+    const way = wayOf(car, road, clamp(car.v * car.v / 5 + 28, 34, LOOK));
+    if (way.length === 0) return null;
+    const free = (target: number) => clearFor(way, car.shift, target, own, near, BERTH);
+    if (car.shift === 0 && free(0) === Infinity) return null;
+    const { lanes: offsets, kerb } = PROFILES[road.cls];
+    const here = offsets[car.lane]!;
+    // Within its lane, and onto the shoulder from the outside one.
+    const inside = car.turn ? -TURN_ROOM : car.lane > 0 ? -LANE_ROOM : own.halfWidth + 0.2 - here;
+    const outside = car.turn ? TURN_ROOM : car.lane < offsets.length - 1 ? LANE_ROOM : kerb - own.halfWidth - 0.25 - here;
+    let best = { target: clamp(car.shift, Math.min(inside, car.shift), Math.max(outside, car.shift)), gap: 0 };
+    const consider = (target: number): boolean => {
+      const gap = free(target);
+      if (gap > best.gap + 1) best = { target, gap };
+      return gap === Infinity;
+    };
+    if (consider(0)) return best;
+    if (consider(car.shift)) return best;
+    for (let off = 0.4; off < Math.max(-inside, outside) + 0.4; off += 0.4) {
+      if (off <= outside && consider(off)) return best;
+      if (-off >= inside && consider(-off)) return best;
+    }
+    if (car.turn) return { ...best, gap: best.gap - STAND_OFF / 3 };
+    for (const lane of [car.lane - 1, car.lane + 1]) {
+      const at = offsets[lane];
+      if (at === undefined || free(at - here) < best.gap + 12) continue;
+      if (changeLane(car, lane, offsets, lanes)) return { target: 0, gap: Infinity };
+    }
+    if (car.lane === 0 && car.waited > OVER_AFTER && nothingComing(car, road, lanes)) {
+      for (let off = inside - 0.4; off > -here * 2 - 1; off -= 0.4) if (consider(off)) return best;
+    }
+    // No way by: wait well back, with room for whoever is working there.
+    return { target: car.v < 2 ? car.shift : best.target, gap: best.gap - (near.some((o) => o.police) ? STAND_OFF : 2) };
+  }
+
+  /** Whether the other side of the road is free for long enough to go round something on this one. */
+  function nothingComing(car: Car, road: Road, lanes: Map<string, Car[]>): boolean {
+    const oncoming = lanes.get(`${car.road}:${-car.dir}:0`) ?? [];
+    return !oncoming.some((o) => {
+      const ahead = road.path.length - o.s - car.s;
+      return ahead > -8 && ahead < 40 + o.v * 6;
     });
   }
 
-  /** Moves a car one lane towards the nearest without a wreck in it, if there is room beside, without shifting where it is now. */
-  function changeLane(car: Car, prof: { lanes: readonly number[] }, lanes: Map<string, Car[]>): void {
-    const key = (lane: number) => `${car.road}:${car.dir}:${lane}`;
-    const from = lanes.get(key(car.lane));
-    // Not on the step it came out of a junction, when it is not in this list yet.
-    if (!from?.includes(car)) return;
-    const open = prof.lanes.map((_, lane) => lane).filter((lane) => lane !== car.lane && !wreckIn(car, prof.lanes[lane]!))
-      .sort((a, b) => Math.abs(a - car.lane) - Math.abs(b - car.lane))[0];
-    if (open === undefined) return;
-    const lane = car.lane + Math.sign(open - car.lane);
+  /** The most a driver does past flashing lights and stopped cars, less the closer it goes by; Infinity with none near. */
+  function pastScene(car: Car, near: readonly Obstacle[]): number {
+    const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
+    let limit = Infinity;
+    for (const o of near) {
+      const dx = o.x - car.x, dz = o.z - car.z;
+      const ahead = dx * sin - dz * cos, aside = Math.abs(dx * cos + dz * sin);
+      if (ahead < -4 || aside > 14) continue;
+      const slow = PAST_SCENE + Math.max(0, aside - 4) * 1.5;
+      limit = Math.min(limit, Math.sqrt(slow * slow + 2 * 2.4 * Math.max(0, ahead - 10)));
+    }
+    return limit;
+  }
+
+  /** Whether there is space for the car on the far side of the junction, so it will not be left standing in the middle. */
+  function roomBeyond(car: Car, lanes: Map<string, Car[]>): boolean {
+    if (!car.plan) return true;
+    const last = lanes.get(`${car.plan.road}:${car.plan.dir}:${car.plan.lane}`)?.[0];
+    if (!last || last.v > 2) return true;
+    const node = t.nodes[endNode(t.roads[car.road]!, car.dir)]!;
+    return last.s - node.radius > bodies[last.vehicle.kind]!.halfLength + bodies[car.vehicle.kind]!.halfLength * 2 + 2;
+  }
+
+  /** The gap to whoever a turning car would run into: on the road it comes out on, or crossing its way and further round. */
+  function meetInJunction(car: Car, turning: readonly Car[], lanes: Map<string, Car[]>): { gap: number; speed: number } {
+    const turn = car.turn!;
+    const own = bodies[car.vehicle.kind]!;
+    const left = turn.path.length - car.s;
+    let found = { gap: Infinity, speed: 0 };
+    const last = lanes.get(`${turn.road}:${turn.dir}:${turn.lane}`)?.find((o) => o !== car);
+    if (last) {
+      const setback = turn.road === car.road ? 14 : t.nodes[turn.node]!.radius;
+      found = { gap: left + last.s - setback - own.halfLength - bodies[last.vehicle.kind]!.halfLength, speed: last.v };
+    }
+    // Stood here too long, each waiting for the other: someone has to go.
+    if (car.waited > GIVE_UP) return found;
+    let way: Step[] | null = null;
+    for (const o of turning) {
+      if (o === car || !o.turn || o.turn.node !== turn.node) continue;
+      const theirs = o.turn.path.length - o.s;
+      if (theirs > left || (theirs === left && o.vehicle.id > car.vehicle.id)) continue;
+      const body = bodies[o.vehicle.kind]!;
+      const shape = (seconds: number): Shape => {
+        const p = sampleAt(o.turn!.path, o.s + o.v * seconds, scratch);
+        return { x: p.x - p.tz * o.shift, z: p.z + p.tx * o.shift, heading: Math.atan2(p.tx, -p.tz), halfLength: body.halfLength, halfWidth: body.halfWidth };
+      };
+      way ??= wayOf(car, t.roads[car.road]!, Math.min(left + 3, 24));
+      if (way.length === 0) break;
+      const gap = clearFor(way, car.shift, car.shift, own, o.v > 1 ? [shape(0), shape(0.6), shape(1.2)] : [shape(0)], 0.3) - 1;
+      if (gap < found.gap) found = { gap: Math.max(0, gap), speed: o.turn.approach === turn.approach ? o.v : 0 };
+    }
+    return found;
+  }
+
+  /** Moves a car into the next lane if there is room beside, without shifting where it is now. */
+  function changeLane(car: Car, lane: number, offsets: readonly number[], lanes: Map<string, Car[]>): boolean {
+    const key = (n: number) => `${car.road}:${car.dir}:${n}`;
+    // Not on the step it came out of a junction, when it is not in this list yet, nor while still changing.
+    if (car.leaving >= 0 || !lanes.get(key(car.lane))?.includes(car)) return false;
     const into = lanes.get(key(lane)) ?? lanes.set(key(lane), []).get(key(lane))!;
-    if (wreckIn(car, prof.lanes[lane]!, BESIDE.ahead)) return;
-    if (into.some((o) => o.s - car.s < BESIDE.ahead && car.s - o.s < BESIDE.behind + Math.max(0, o.v - car.v) * 2)) return;
+    if (into.some((o) => o.s - car.s < BESIDE.ahead && car.s - o.s < BESIDE.behind + Math.max(0, o.v - car.v) * 2)) return false;
     car.leaving = car.lane;
-    car.shift += prof.lanes[car.lane]! - prof.lanes[lane]!;
+    car.shift += offsets[car.lane]! - offsets[lane]!;
     car.lane = lane;
+    car.next = null;
+    // The way out of the junction ahead follows the lane it arrives in.
+    if (car.plan && !car.plan.left) car.plan = { ...car.plan, lane: Math.min(lane, PROFILES[t.roads[car.plan.road]!.cls].lanes.length - 1) };
     const at = into.findIndex((o) => o.s > car.s);
     into.splice(at < 0 ? into.length : at, 0, car);
+    return true;
   }
 
   /** Puts a knocked car that can still drive back into the lane it is nearest to. */
@@ -569,7 +724,8 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
     if (cars.some((c) => !c.turn && c.road === road.id && c.dir === dir && c.lane === lane && c.s >= s && c.s - s < 9)) return null;
     const cruise = w.cruise || prof.speed;
     return { vehicle: { ...w, stun: 0, v: 0, vu: 0, yawRate: 0 }, road: road.id, dir, lane, s, turn: null, plan: plan(road, dir, lane),
-      v: 0, cruise, shift: side - prof.lanes[lane]!, shiftV: 0, leaving: -1, hold: 0, headOn: false, stuck: 0, honked: 0, x: w.u, z: -w.s, heading: w.yaw, lean };
+      v: 0, cruise, shift: side - prof.lanes[lane]!, shiftV: 0, leaving: -1, hold: 0, headOn: false, stuck: 0, honked: 0, x: w.u, z: -w.s, heading: w.yaw, lean,
+      next: null, round: null, look: 0, waited: 0 };
   }
 
   function moveWrecks(cop: CarState, spec: CarSpec, others: readonly Vehicle[], dt: number): void {
@@ -588,12 +744,15 @@ export function createTownTraffic(seed = 20261127, initial: TrafficLevel = 'ligh
   }
 
   function mayEnter(car: Car, road: Road, nodeId: number,
-    approaching: Map<number, { rank: number; eta: number; approach: string }[]>, toStop: number) {
+    approaching: Map<number, Approach[]>, toStop: number) {
     const mine = `${car.road}:${car.dir}`;
     if (phases(nodeId)) {
       const light = signal(nodeId, road.id);
       // Too close to stop comfortably on amber: carry on through.
-      return light === 'green' || (light === 'amber' && toStop < car.v * car.v / 12 + 2);
+      if (light !== 'green' && !(light === 'amber' && toStop < Math.max(3, car.v * car.v / 12 + 2))) return false;
+      // Turning left waits for whoever is coming the other way, until the light is going.
+      return !car.plan?.left || light === 'amber' || !(approaching.get(nodeId) ?? []).some((o) =>
+        o.approach !== mine && !o.left && o.moving && o.eta < LEFT_GAP && signal(nodeId, o.road) !== 'red');
     }
     // Quiet streets: first come, first served, and the bigger road first.
     const rank = PROFILES[road.cls].rank;

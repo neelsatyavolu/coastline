@@ -82,7 +82,11 @@ it.each(['highway', 'arterial', 'local', 'junction'] as const)('%s', (where) => 
         else if (along2 > 8 && ahead.has(c.id)) through.add(c.id);
       }
       for (let m = 0; m < near.length; m++) for (let n = m + 1; n < near.length; n++) {
-        if (overlap(vehicleBox(near[m]!), vehicleBox(near[n]!))) clipped++;
+        if (!overlap(vehicleBox(near[m]!), vehicleBox(near[n]!))) continue;
+        clipped++;
+        const [p, q] = [near[m]!, near[n]!];
+        const pair = `clip${Math.min(p.id, q.id)}-${Math.max(p.id, q.id)}`;
+        if (!touched.has(pair)) { touched.add(pair); lines.push(`  seed ${seed} t${(i * STEP).toFixed(1)} clip lanes ${p.lane}/${q.lane} v ${p.v.toFixed(1)}/${q.v.toFixed(1)} turned ${((p.yaw - q.yaw) * 57).toFixed(0)} apart ${Math.hypot(p.u - q.u, p.s - q.s).toFixed(1)} stun ${p.stun}/${q.stun}`); }
       }
       if (seed === TRACE && i % 120 === 0) {
         console.log(`t${(i * STEP).toFixed(0)} askew ${(askew * 57).toFixed(0)} off ${offset.toFixed(1)}: ${near.map((c) => {
