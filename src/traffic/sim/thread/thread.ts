@@ -17,10 +17,13 @@ import { roadHeading } from '../../../world/road';
 import { laneU, type Lane } from '../lanes';
 import { perMetre, type Player, type Vehicle } from '../state';
 import { bendPull, forecast, mostPull, TICK, TICKS, type Forecast } from './forecast';
-import { bendLimits, curvatureNear, FLAT_OUT, pull, rollOut, type Pace, type Tactic } from './pace';
+import { curvatureNear } from './curvature';
+import { bendLimits, FLAT_OUT, pull, rollOut, type Pace, type Tactic } from './pace';
 import { CELL_U, CELLS, createField, search, VEHICLE, WALL, type Way } from './search';
 import { curveThrough, smooth } from './smooth';
 
+/** Someone ahead this much quicker, m/s, is still worth falling in behind. */
+const CATCH_UP = 8;
 /** Seconds between plans. */
 const EVERY = 0.1;
 /** The most braking counted on for the bends, and the hardest used for traffic, on a dry road, m/s². */
@@ -114,11 +117,11 @@ export function createThreader(): Threader {
     last.fill(0);
     const v = pace.v[TICKS]!;
     for (const car of cars) {
-      const wide = car.halfWidth + me.halfWidth;
       const long = car.halfLength + me.halfLength;
       // A driver behind in the same strip of road follows, and does not run into the back of the car.
-      if (!car.steered && car.dir > 0 && (car.s[0]! - me.s) * stretch < -long && Math.abs(car.u[0]! - me.u) < wide) continue;
+      if (!car.steered && car.dir > 0 && (car.s[0]! - me.s) * stretch < -long && Math.abs(car.u[0]! - me.u) < car.halfWidth[0]! + me.halfWidth) continue;
       for (let i = 0; i < TICKS; i++) {
+        const wide = Math.max(car.halfWidth[i]!, car.halfWidth[i + 1]!) + me.halfWidth;
         // Distance to it along the road at the start and the end of the tick.
         const d0 = (car.s[i]! - pace.s[i]!) * stretch;
         const d1 = (car.s[i + 1]! - pace.s[i + 1]!) * stretch;
@@ -145,7 +148,7 @@ export function createThreader(): Threader {
       const time = Math.max(0, gap) / closing;
       if (time > BEYOND) continue;
       const worth = (BEYOND - time) * (car.dir < 0 ? 1.2 : 0.5);
-      const reach = wide + BESIDE;
+      const reach = car.halfWidth[TICKS]! + me.halfWidth + BESIDE;
       for (let c = toCell(origin, car.u[TICKS]! - reach); c <= toCell(origin, car.u[TICKS]! + reach); c++) {
         if (c >= 0 && c < CELLS) last[c] = Math.max(last[c]!, worth);
       }
@@ -175,10 +178,12 @@ export function createThreader(): Threader {
     for (const accel of [-3, -hardest / 2, -hardest]) for (const seconds of [0.6, 1.2, 2.1]) list.push({ accel, seconds });
     // Falling in behind something ahead at its own speed.
     const leaders = cars
-      .filter((c) => c.dir > 0 && c.s[0]! > me.s && c.s[0]! < me.s + 40 + speed * 3 && c.vs < speed)
+      .filter((c) => c.dir > 0 && c.s[0]! > me.s && c.s[0]! < me.s + 40 + speed * 3 && c.vs < speed + CATCH_UP)
       .sort((a, b) => a.s[0]! - b.s[0]!)
       .slice(0, 3);
     for (const { vs } of leaders) for (const accel of [-5, -hardest]) list.push({ accel, seconds: Infinity, until: Math.max(0, vs) });
+    // Or getting clear of someone alongside first, to slot in between the two.
+    for (const { vs } of leaders) for (const after of [0.9, 1.8]) list.push({ accel: -hardest, seconds: Infinity, until: Math.max(0, vs), after });
     list.push({ accel: -hardest, seconds: Infinity });
     return list;
   }

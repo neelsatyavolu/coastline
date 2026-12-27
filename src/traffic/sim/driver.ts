@@ -15,7 +15,7 @@ const MIN_GAP = 3;
 /** Extra room left behind the player, where the chase camera rides. */
 const PLAYER_BERTH = 8;
 const HEADWAY = 1.35;
-const COMFORT_BRAKE = 3;
+export const COMFORT_BRAKE = 3;
 /** Braking per m/s over the speed a driver wants, 1/s. */
 const OVER_SPEED = 3;
 /** Share of its usual cornering a driver accepts in a sharp bend. */
@@ -87,17 +87,17 @@ export function idm(v: number, wanted: number, gap: number, leaderSpeed: number,
   return clamp(accel * (free - interaction), -HARD_BRAKE, accel);
 }
 
-/** The speed a driver wants here: their cruise, less for bends coming up. */
-export function bendSpeed(car: Vehicle): number {
+/** The speed a driver wants at `s`, here if not told: their cruise, less for bends coming up. */
+export function bendSpeed(car: Vehicle, s = car.s, curvature = roadCurvature): number {
   const { cornering } = specOf(car.kind);
   let limit = car.cruise;
   for (let ahead = 8; ahead <= 92; ahead += 28) {
-    const bend = Math.abs(roadCurvature(car.s + car.dir * ahead));
+    const bend = Math.abs(curvature(s + car.dir * ahead));
     limit = Math.min(limit, Math.sqrt(cornering / Math.max(bend, 0.0004) + ahead * 3.5));
   }
   // Sharp bends are slowed for from further off, at a comfortable rate and well
   // inside what the vehicle could do, near the advisory speed on the signs.
-  return Math.min(limit, bendLimit(car.s, car.dir, Math.min(cornering * SHARP_SHARE, SHARP_MOST), COMFORT_BRAKE));
+  return Math.min(limit, bendLimit(s, car.dir, Math.min(cornering * SHARP_SHARE, SHARP_MOST), COMFORT_BRAKE));
 }
 
 /** The nearest thing ahead that shares this driver's strip of road. */

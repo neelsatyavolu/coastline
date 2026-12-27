@@ -1,8 +1,9 @@
 /** Where every vehicle near the car will be over the next few seconds. */
 import { surfaceGrip } from '../../../world/conditions/grip';
-import { roadCurvature } from '../../../world/road';
+import { bendSpeed, COMFORT_BRAKE } from '../driver';
 import { laneU } from '../lanes';
 import { halfLength, halfWidth, PATIENCE, perMetre, pulledOver, type Player, type Vehicle } from '../state';
+import { curvatureNear } from './curvature';
 
 /** The plan is made at moments this far apart, seconds, this many of them after now. */
 export const TICK = 0.3;
@@ -15,7 +16,8 @@ export interface Forecast {
   /** Speed along increasing distance at the end of the plan. */
   readonly vs: number;
   readonly halfLength: number;
-  readonly halfWidth: number;
+  /** At each moment: the ends of a long vehicle stand out of its lane in a bend. */
+  readonly halfWidth: Float64Array;
   /** Extra room to its own right that it may move into, metres. */
   readonly outward: number;
   /** Distance and offset at each moment, now first. */
@@ -51,6 +53,8 @@ export function forecast(car: Vehicle, me: Player, steered: boolean): Forecast {
     const before = v;
     if (car.stun > 0) v = Math.sign(v) * Math.max(0, Math.abs(v) - 5.5 * TICK);
     else if (i * TICK <= PERSISTS) v = Math.min(Math.max(v, car.cruise), Math.max(0, v + car.accel * TICK));
+    // Everyone slows for the bends.
+    else if (!steered) v = Math.max(v - COMFORT_BRAKE * TICK, Math.min(v, bendSpeed(car, s[i - 1]!, curvatureNear)));
     s[i] = s[i - 1]! + (along * (before + v) * TICK) / 2;
     if (car.stun > 0) across *= Math.exp(-3.2 * TICK);
     else if (steered) across = i * TICK > PERSISTS ? 0 : across;
@@ -59,11 +63,11 @@ export function forecast(car: Vehicle, me: Player, steered: boolean): Forecast {
   }
   // One who sees the car coming up on that side lets it by first.
   const wavering = car.dir > 0 && !over && car.held > PATIENCE - WAVERING * (me.push ?? 1) && me.u - car.u < SEEN;
+  const long = halfLength(car);
+  const body = halfWidth(car) + (car.stun > 0 ? (long - halfWidth(car)) * Math.abs(Math.sin(car.yaw)) : 0);
   return {
-    dir: car.dir, steered, vs: v * car.dir, halfLength: halfLength(car), s, u,
-    // The ends of a long vehicle stand out of its lane in a bend.
-    halfWidth: halfWidth(car) + (halfLength(car) ** 2 * Math.abs(roadCurvature(car.s))) / 2
-      + (car.stun > 0 ? (halfLength(car) - halfWidth(car)) * Math.abs(Math.sin(car.yaw)) : 0),
+    dir: car.dir, steered, vs: v * car.dir, halfLength: long, s, u,
+    halfWidth: s.map((at) => body + (long ** 2 * Math.abs(curvatureNear(at))) / 2),
     outward: car.dir < 0 ? DODGE : wavering ? TURNOUT : 0,
   };
 }

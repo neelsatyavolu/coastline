@@ -1,27 +1,13 @@
 /** How the car's speed may develop over the plan: what its engine, its brakes and the bends ahead allow. */
 import type { CarSpec } from '../../../car/catalog/types';
 import { surfaceGrip } from '../../../world/conditions/grip';
-import { roadCurvature } from '../../../world/road';
 import { perMetre } from '../state';
+import { CELL, curvatureNear } from './curvature';
 import { TICK, TICKS } from './forecast';
 
 const AIR = 1.2;
-const CELL = 6;
-const KEEP = 4000;
 /** Hardest braking for a bend come upon late, on a dry road, m/s². */
 const BEND_MOST = 9;
-const curvatures = new Map<number, number>();
-
-/** The road's curvature near `s`, remembered: it is asked for again on every plan. */
-export function curvatureNear(s: number): number {
-  const cell = Math.round(s / CELL);
-  let k = curvatures.get(cell);
-  if (k === undefined) {
-    if (curvatures.size > KEEP) curvatures.clear();
-    curvatures.set(cell, k = roadCurvature(cell * CELL));
-  }
-  return k;
-}
 
 const powers = new Map<string, number>();
 function power(spec: CarSpec): number {
@@ -58,11 +44,12 @@ export interface Pace {
   readonly v: Float64Array;
 }
 
-/** Change speed by `accel` for `seconds`, or until `until` m/s is reached, which is then held; then go again. */
+/** Change speed by `accel` for `seconds`, or until `until` m/s is reached, which is then held; then go again. Flat out for `after` seconds first. */
 export interface Tactic {
   readonly accel: number;
   readonly seconds: number;
   readonly until?: number;
+  readonly after?: number;
 }
 
 export const FLAT_OUT: Tactic = { accel: Infinity, seconds: Infinity };
@@ -78,9 +65,11 @@ export function rollOut(spec: CarSpec, s: number, speed: number, limits: Float64
   for (let i = 1; i <= TICKS; i++) {
     const before = v;
     const most = v + pull(spec, v) * TICK;
-    if ((i - 1) * TICK >= tactic.seconds - 1e-6) v = most;
+    const early = (i - 1) * TICK < (tactic.after ?? 0) - 1e-6;
+    if (early || (i - 1) * TICK >= tactic.seconds - 1e-6) v = most;
     else v = Math.min(most, v + tactic.accel * TICK);
-    if (tactic.until !== undefined && (i - 1) * TICK < tactic.seconds) v = tactic.accel < 0 ? Math.max(v, Math.min(before, tactic.until)) : Math.min(v, Math.max(before, tactic.until));
+    // Up to that speed as well as down to it: behind someone quicker it does not dawdle.
+    if (!early && tactic.until !== undefined && (i - 1) * TICK < tactic.seconds) v = before < tactic.until ? Math.min(most, tactic.until) : Math.max(v, tactic.until);
     v = Math.max(0, v);
     const limit = limits[Math.min(limits.length - 1, Math.max(0, Math.round((at - s) / CELL)))]!;
     // Over the limit, it brakes for the bend as hard as it may.
