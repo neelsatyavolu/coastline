@@ -43,6 +43,9 @@ const BEHIND = 2;
 const RAIL = 0.35;
 /** What a metre lost against driving flat out costs. */
 const LOST = 0.09;
+/** Under this pace, m/s, it looks as if it is stopping: what each m/s less costs, so it does not drop back that far to take a run at a pass. */
+const ROLLING = 6;
+const DAWDLE = 0.6;
 /** Costs, each tick: out of the middle of a lane, and across the centre line. */
 const OFF_LANE = 0.02;
 const WRONG_SIDE = 0.05;
@@ -212,7 +215,7 @@ export function createThreader(): Threader {
       for (const tactic of options) {
         const pace = rollOut(spec, me.s, speed, limits, tactic);
         furthest = Math.max(furthest, pace.s[TICKS]!);
-        const lost = (furthest - pace.s[TICKS]!) * LOST;
+        const lost = (furthest - pace.s[TICKS]!) * LOST + Math.max(0, ROLLING - Math.min(...pace.v)) * DAWDLE;
         if (best && lost >= best.score) continue;
         layOut(u, pace, cars, me, style, kept ? chosen!.line : null);
         for (let i = 0; i <= TICKS; i++) bend[i] = pace.v[i]! ** 2 * curvatureNear(pace.s[i]!);
