@@ -89,18 +89,17 @@ export const CONE_VERTEX = /* glsl */ `
 uniform float uScatter;
 ${HAZE}
 varying float vAlong;
-varying float vEdge;
-varying float vNear;
+varying vec3 vNormal;
+varying vec3 vToEye;
 varying float vFade;
 void main() {
   vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0);
-  vec3 normalWorld = normalize(mat3(modelMatrix * instanceMatrix) * normal);
-  vec3 toEye = cameraPosition - world.xyz;
-  float dist = length(toEye);
+  // Stretched along the beam, so the normal is squeezed by as much.
+  mat3 turn = mat3(modelMatrix * instanceMatrix);
+  vNormal = turn * (normal / vec3(dot(turn[0], turn[0]), dot(turn[1], turn[1]), dot(turn[2], turn[2])));
+  vToEye = cameraPosition - world.xyz;
   vAlong = -position.z;
-  vEdge = abs(dot(normalWorld, toEye / max(dist, 0.001)));
-  vNear = smoothstep(0.6, 5.0, dist);
-  vFade = hazeThrough(dist);
+  vFade = hazeThrough(length(vToEye));
   gl_Position = projectionMatrix * viewMatrix * world;
 }`;
 
@@ -108,11 +107,15 @@ export const CONE_FRAGMENT = /* glsl */ `
 uniform vec3 uColour;
 uniform float uScatter;
 varying float vAlong;
-varying float vEdge;
-varying float vNear;
+varying vec3 vNormal;
+varying vec3 vToEye;
 varying float vFade;
 void main() {
   float along = clamp(vAlong, 0.0, 1.0);
-  float body = pow(clamp(vEdge, 0.0, 1.0), 2.5) * smoothstep(0.0, 0.08, along) * pow(1.0 - along, 1.6);
-  gl_FragColor = vec4(uColour * body * uScatter * vNear * vFade, 0.0);
+  // Worked out for every pixel: a beam passing close by is a few huge triangles.
+  float dist = length(vToEye);
+  float edge = abs(dot(normalize(vNormal), vToEye / max(dist, 0.001)));
+  float near = smoothstep(1.0, 14.0, dist);
+  float body = pow(clamp(edge, 0.0, 1.0), 2.5) * smoothstep(0.0, 0.08, along) * pow(1.0 - along, 1.6);
+  gl_FragColor = vec4(uColour * body * uScatter * near * vFade, 0.0);
 }`;

@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 
 const VERTEX = /* glsl */ `
+  uniform float uRect;
   varying vec2 vUv;
   varying vec3 vTint;
   void main() {
@@ -18,7 +19,11 @@ const VERTEX = /* glsl */ `
     #ifdef USE_INSTANCING
       p = instanceMatrix * p;
     #endif
-    gl_Position = projectionMatrix * modelViewMatrix * p;
+    vec4 view = modelViewMatrix * p;
+    // Light is drawn a little towards the eye, so a road that stands a few centimetres
+    // proud of the car's own plane does not cut the pool off in a straight line.
+    if (uRect < 0.5) view.xyz *= 1.0 - (0.3 / max(length(view.xyz), 1.0) + 0.01);
+    gl_Position = projectionMatrix * view;
   }
 `;
 

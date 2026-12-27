@@ -75,6 +75,11 @@ function lampEnds(object: THREE.Object3D, frame: THREE.Object3D, name: string, e
       for (let i = 0; i < at.count; i++) points.push(new THREE.Vector3().fromBufferAttribute(at, i).applyMatrix4(local));
     });
   });
+  return endsOf(points, end);
+}
+
+/** The outer ends of a cloud of lamp points; one place for a lamp in the middle, none where there is only half a pair. */
+function endsOf(points: readonly THREE.Vector3[], end: 1 | -1): THREE.Vector3[] | null {
   if (!points.length) return null;
   const middleOf = (own: readonly THREE.Vector3[]): THREE.Vector3 => {
     const middle = own.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(own.length);
@@ -95,6 +100,16 @@ export function lampsOf(object: THREE.Object3D): LampLayout {
     heads: lampEnds(object, object, 'lamps_head', -1) ?? layout.heads,
     tails: lampEnds(object, object, 'lamps_brake', 1) ?? layout.tails,
   };
+}
+
+/** Lamps for a shape drawn in one piece, whose vertices say which part they belong to: `isHead` and `isTail` pick out its lamps. */
+export function lampsWithin(geometry: THREE.BufferGeometry, isHead: (vertex: number) => boolean, isTail: (vertex: number) => boolean): LampLayout {
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  const layout = layoutLamps(geometry.boundingBox!);
+  const at = geometry.getAttribute('position');
+  const picked = (wanted: (vertex: number) => boolean): THREE.Vector3[] => Array.from({ length: at.count }, (_, i) => i)
+    .filter(wanted).map((i) => new THREE.Vector3().fromBufferAttribute(at, i));
+  return { ...layout, heads: endsOf(picked(isHead), -1) ?? layout.heads, tails: endsOf(picked(isTail), 1) ?? layout.tails };
 }
 
 export interface LampSettings {
@@ -307,7 +322,6 @@ export function drawVehicleLamps(matrix: THREE.Matrix4, layout: LampLayout, brak
   current?.vehicle(matrix, layout, { braking });
 }
 
-/** The player's two spot lights, aimed a little down the road from the headlamps. */
 /** How the beams weaken with distance; under 2, and used by no other light. */
 const BEAM_DECAY = 1.3;
 /**
@@ -319,7 +333,29 @@ const NEAR = patrolRoad ? '24.0 + 120.0 * exp( lightDistance / -9.0 )' : '24.0';
 const FALLOFF = 'max( pow( lightDistance, decayExponent ), 0.01 )';
 THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin
   .replace(FALLOFF, `( ${FALLOFF} + ( decayExponent < 1.5 ? ${NEAR} : 0.0 ) )`);
+/**
+ * A round beam gives whatever stands up thirty times the light of the road it passes over, which is seen
+ * almost edge on. Real dipped beams put most of their light just under the horizon and cut it off above:
+ * these do too, so the road shows and the fences and signs along it are not burnt white.
+ * AXIS is how far the beams point down; the rest are slopes from the lamp to what it lights.
+ */
+const AXIS = 0.044;
+const ROAD = patrolRoad ? 1 : 2.8;
+const ABOVE = 0.35;
+/** The light on the road keeps to the car's own lane, out of the faces of those coming. */
+const NARROW = 60;
+const IN_CONE = 'light.color = spotLight.color * spotAttenuation;';
+THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replace(IN_CONE, `${IN_CONE}
+			if ( spotLight.decay < 1.5 ) {
+				vec3 off = spotLight.direction - light.direction;
+				float up = dot( off, viewMatrix[ 1 ].xyz );
+				float rise = up - ${AXIS.toFixed(3)};
+				light.color *= mix( 1.0, ${ABOVE.toFixed(3)}, smoothstep( -0.005, 0.02, rise ) )
+					+ ${ROAD.toFixed(3)} * smoothstep( -0.11, -0.045, rise ) * ( 1.0 - smoothstep( -0.012, 0.0, rise ) )
+						* exp( -${NARROW.toFixed(1)} * ( dot( off, off ) - up * up ) );
+			}`);
 
+/** The player's two spot lights, aimed a little down the road from the headlamps. */
 export function createBeams(layout: LampLayout): THREE.Group {
   const group = new THREE.Group();
   group.name = 'headlamp beams';
@@ -350,7 +386,7 @@ export function scanTraffic(traffic: THREE.Object3D, lamps: Lamps): void {
       const box = mesh.geometry.boundingBox!;
       const size = box.getSize(scanSize);
       // Bodies only: wheels and flat shadows are too small.
-      layout = size.y > 0.8 && size.z > 1.6 ? layoutLamps(box) : null;
+      layout = size.y > 0.8 && size.z > 1.6 ? (mesh.geometry.userData.lamps as LampLayout | undefined) ?? layoutLamps(box) : null;
       layouts.set(mesh.geometry, layout);
     }
     if (!layout) continue;

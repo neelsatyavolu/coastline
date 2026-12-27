@@ -7,6 +7,7 @@ import type { Quality } from '../../render/quality';
 import { roadY, lateralX } from '../../world/road';
 import { castsIntoBox, sunVisibility, type SunDirection } from '../../world/sunShadow';
 import { VEHICLES, specOf } from '../specs';
+import { lampsWithin } from '../../world/conditions/headlights';
 import { pulledOver, type Vehicle } from '../sim/state';
 import type { TrafficAssets } from './assets';
 import { createBikeShadow } from './bikeShadow';
@@ -99,8 +100,15 @@ export function createFleet(assets: TrafficAssets, sun: SunDirection): Fleet {
     const parts = v.near.getAttribute('_surf');
     return batch(lighter(v.near, undefined, false, (corner) => parts !== undefined && lamps.has(Math.round(parts.getY(corner)))), skin(i), CAPACITY);
   });
+  // Glows sit on each model's own lamps, at every level of detail.
+  const [headlamp, taillamp] = [assets.parts.indexOf('headlamp'), assets.parts.indexOf('taillamp')];
+  const lampLayouts = assets.vehicles.map((v) => {
+    const parts = v.near.getAttribute('_surf');
+    return parts && lampsWithin(v.near, (i) => Math.round(parts.getY(i)) === headlamp, (i) => Math.round(parts.getY(i)) === taillamp);
+  });
   const glass = assets.vehicles.map((v) => batch(v.glass, materials.glass, CAPACITY));
   const far = assets.vehicles.map((v, i) => batch(v.far, skin(i), CAPACITY));
+  for (const set of [near, middle, far]) set.forEach((b, i) => { b.mesh.geometry.userData.lamps = lampLayouts[i]; });
   const wheels = assets.wheels.map((w) => detailedBatch(w.geometry, materials.body, CAPACITY * 4));
   const middleWheels = assets.wheels.map((w) => batch(lighter(w.geometry), materials.body, CAPACITY * 4));
   const wheelbases = assets.vehicles.map((v) => {

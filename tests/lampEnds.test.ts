@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { lampsOf } from '../src/world/conditions/headlights';
+import { lampsOf, lampsWithin } from '../src/world/conditions/headlights';
 
 const box = (name: string, w: number, h: number, d: number, x: number, y: number, z: number): THREE.Mesh => {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d));
@@ -33,4 +33,18 @@ describe('where a car’s lamps glow', () => {
     expect(tails).toHaveLength(1);
     expect(tails[0]!.x).toBeCloseTo(0);
   });
+});
+
+it('finds a traffic model’s lamps by the part each vertex belongs to', () => {
+  const geometry = new THREE.BufferGeometry();
+  // Body corners, then a pair of headlamps set back from the nose and a pair of tail lamps.
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([
+    -1, 0, -2.4, 1, 1.2, 2.1, -0.7, 0.6, -2, 0.7, 0.6, -2, -0.8, 0.9, 2, 0.8, 0.9, 2,
+  ], 3));
+  const parts = [0, 0, 1, 1, 2, 2];
+  const { heads, tails } = lampsWithin(geometry, (i) => parts[i] === 1, (i) => parts[i] === 2);
+  const flat = (points: readonly THREE.Vector3[]) => points.map((p) => p.toArray().map((x) => +x.toFixed(2)));
+  expect(flat(heads)).toEqual([[-0.7, 0.6, -2], [0.7, 0.6, -2]]);
+  expect(flat(tails)).toEqual([[-0.8, 0.9, 2], [0.8, 0.9, 2]]);
+  expect(lampsWithin(geometry, () => false, () => false).heads).toHaveLength(2);
 });
